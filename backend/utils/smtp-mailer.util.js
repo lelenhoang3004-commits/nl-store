@@ -19,6 +19,8 @@ export async function verifyBrevoSmtpConnection() {
     return;
   }
 
+  if (!hasRequiredSmtpConfig()) return;
+
   try {
     await getTransporter().verify();
     console.log("Brevo SMTP connection verified");

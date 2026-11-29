@@ -10,7 +10,9 @@ import { logger } from "../utils/logger.util.js";
 export function errorHandler(error, request, response, next) {
   const normalizedError = error instanceof AppError
     ? error
-    : new AppError("Internal server error.", 500, "INTERNAL_SERVER_ERROR");
+    : error?.type === "entity.parse.failed"
+      ? new AppError("Request body contains invalid JSON.", 400, "INVALID_JSON")
+      : new AppError("Internal server error.", 500, "INTERNAL_SERVER_ERROR");
   const details = normalizedError.statusCode < 500 || appConfig.env === "development"
     ? normalizedError.details
     : null;

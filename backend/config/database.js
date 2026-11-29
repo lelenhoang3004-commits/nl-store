@@ -9,6 +9,7 @@ const {
   acquireTimeout,
   healthCheckTimeout,
   reconnectDelay,
+  source,
   ...poolConfig
 } = databaseConfig;
 

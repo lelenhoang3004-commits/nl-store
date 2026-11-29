@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AuthController } from "../controllers/auth.controller.js";
+
+function responseStub() {
+  return {
+    cookies: [],
+    redirects: [],
+    setHeader() {},
+    cookie(...args) { this.cookies.push(args); },
+    clearCookie(...args) { this.clearedCookie = args; },
+    redirect(url) { this.redirects.push(url); return url; }
+  };
+}
+
+test("OAuth callback rejects a valid signed state that is not bound to the initiating browser", async () => {
+  let issuedState = "";
+  let callbackCount = 0;
+  const controller = new AuthController({
+    getOAuthAuthorization(_provider, state) {
+      issuedState = state;
+      return `https://provider.example/authorize?state=${encodeURIComponent(state)}`;
+    },
+    async handleOAuthCallback() {
+      callbackCount += 1;
+      throw new Error("callback should not run");
+    }
+  });
+  const startResponse = responseStub();
+  await controller.oauthStart("google")({}, startResponse, assert.fail);
+
+  assert.equal(startResponse.cookies[0][0], "fashion_oauth_google_state");
+  assert.equal(startResponse.cookies[0][1], issuedState);
+
+  const callbackResponse = responseStub();
+  await controller.oauthCallback("google")({
+    query: { code: "authorization-code", state: issuedState },
+    signedCookies: { fashion_oauth_google_state: "state-from-another-browser" }
+  }, callbackResponse, assert.fail);
+
+  assert.equal(callbackCount, 0);
+  assert.equal(callbackResponse.clearedCookie[0], "fashion_oauth_google_state");
+  const errorQuery = callbackResponse.redirects[0].split("#")[1].split("?")[1];
+  assert.match(new URLSearchParams(errorQuery).get("error"), /OAuth/);
+});
+
+test("OAuth callback accepts the state cookie issued to the initiating browser", async () => {
+  let issuedState = "";
+  let callbackCount = 0;
+  const controller = new AuthController({
+    getOAuthAuthorization(_provider, state) {
+      issuedState = state;
+      return "https://provider.example/authorize";
+    },
+    async handleOAuthCallback() {
+      callbackCount += 1;
+      return {
+        user: { id: 1 }, accessToken: "access", refreshToken: "refresh",
+        tokenType: "Bearer", expiresIn: 900
+      };
+    }
+  });
+  await controller.oauthStart("google")({}, responseStub(), assert.fail);
+  const callbackResponse = responseStub();
+
+  await controller.oauthCallback("google")({
+    query: { code: "authorization-code", state: issuedState },
+    signedCookies: { fashion_oauth_google_state: issuedState }
+  }, callbackResponse, assert.fail);
+
+  assert.equal(callbackCount, 1);
+  assert.equal(callbackResponse.clearedCookie[0], "fashion_oauth_google_state");
+  assert.match(callbackResponse.redirects[0], /#auth-callback/);
+});

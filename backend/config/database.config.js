@@ -11,9 +11,12 @@ const databaseUrl = process.env.TIDB_DATABASE_URL
   || process.env.MYSQL_PUBLIC_URL
   || "";
 const urlConfig = parseMysqlUrl(databaseUrl);
+const configuredHost = process.env.TIDB_HOST || process.env.DB_HOST || urlConfig.host || "127.0.0.1";
+const sslDefault = process.env.NODE_ENV === "production"
+  || !["localhost", "127.0.0.1", "::1"].includes(configuredHost.toLowerCase());
 const sslEnabled = parseBoolean(
   process.env.TIDB_ENABLE_SSL ?? process.env.DB_SSL_ENABLED,
-  true
+  sslDefault
 );
 const caPath = process.env.TIDB_CA_PATH || process.env.DB_SSL_CA_PATH || "";
 
@@ -26,7 +29,7 @@ const ssl = sslEnabled
   : false;
 
 export const databaseConfig = Object.freeze({
-  host: process.env.TIDB_HOST || process.env.DB_HOST || urlConfig.host || "127.0.0.1",
+  host: configuredHost,
   port: Number(process.env.TIDB_PORT || process.env.DB_PORT || urlConfig.port || (process.env.TIDB_HOST ? 4000 : 3306)),
   user: process.env.TIDB_USER || process.env.DB_USER || urlConfig.user || "root",
   password: process.env.TIDB_PASSWORD ?? process.env.DB_PASSWORD ?? urlConfig.password ?? "",

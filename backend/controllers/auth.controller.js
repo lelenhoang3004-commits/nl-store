@@ -26,6 +26,14 @@ export class AuthController extends BaseController {
   oauthStart = provider => asyncHandler(async (req, res) => {
     res.setHeader("Cross-Origin-Opener-Policy", "unsafe-none");
     const state = createOAuthState(provider);
+    res.cookie(oauthStateCookieName(provider), state, {
+      httpOnly: true,
+      secure: appConfig.isProduction,
+      sameSite: "lax",
+      signed: true,
+      maxAge: OAUTH_STATE_TTL_MS,
+      path: `${appConfig.apiPrefix}/auth/${provider}/callback`
+    });
     const authorizationUrl = this.service.getOAuthAuthorization(provider, state);
     return res.redirect(authorizationUrl);
   });
@@ -41,13 +49,17 @@ export class AuthController extends BaseController {
       return redirectOAuthError(res, "OAuth không trả về mã xác thực.", provider);
     }
 
-    if (!isValidOAuthState(req.query.state, provider)) {
-      logger.warn(
-        provider === "google"
-          ? "[Google OAuth] state mismatch but continuing"
-          : `[${oauthProviderLabel(provider)} OAuth] state mismatch but continuing`,
-        { hasState: Boolean(req.query.state) }
-      );
+    const stateCookieName = oauthStateCookieName(provider);
+    const expectedState = req.signedCookies?.[stateCookieName];
+    res.clearCookie(stateCookieName, {
+      httpOnly: true,
+      secure: appConfig.isProduction,
+      sameSite: "lax",
+      path: `${appConfig.apiPrefix}/auth/${provider}/callback`
+    });
+
+    if (!isValidOAuthState(req.query.state, provider) || !safeEqual(req.query.state, expectedState)) {
+      return redirectOAuthError(res, "Phiên đăng nhập OAuth không hợp lệ hoặc đã hết hạn.", provider);
     }
 
     try {
@@ -132,6 +144,17 @@ function signOAuthState(payload) {
     .createHmac("sha256", appConfig.cookieSecret)
     .update(payload)
     .digest("base64url");
+}
+
+function oauthStateCookieName(provider) {
+  return `fashion_oauth_${provider}_state`;
+}
+
+function safeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string") return false;
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
 function oauthProviderLabel(provider) {
