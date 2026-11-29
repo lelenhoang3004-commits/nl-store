@@ -1,20 +1,37 @@
 /**
-- MySQL configuration.
-- This file only normalizes database environment variables; no connection is opened and no SQL is executed here.
+ * MySQL-compatible database configuration for local MySQL/MariaDB and TiDB Cloud.
+ * This file only normalizes database environment variables; no connection is opened and no SQL is executed here.
  */
-const railwayUrl = process.env.MYSQL_URL || process.env.DATABASE_URL || process.env.MYSQL_PUBLIC_URL || "";
-const railwayConfig = parseMysqlUrl(railwayUrl);
+import { readFileSync } from "node:fs";
+
+const databaseUrl = process.env.TIDB_DATABASE_URL
+  || process.env.TIDB_URL
+  || process.env.MYSQL_URL
+  || process.env.DATABASE_URL
+  || process.env.MYSQL_PUBLIC_URL
+  || "";
+const urlConfig = parseMysqlUrl(databaseUrl);
+const sslEnabled = parseBoolean(
+  process.env.TIDB_ENABLE_SSL ?? process.env.DB_SSL_ENABLED,
+  true
+);
+const caPath = process.env.TIDB_CA_PATH || process.env.DB_SSL_CA_PATH || "";
+
+const ssl = sslEnabled
+  ? {
+      minVersion: "TLSv1.2",
+      rejectUnauthorized: true,
+      ...(caPath ? { ca: readCaCertificate(caPath) } : {})
+    }
+  : false;
 
 export const databaseConfig = Object.freeze({
-  host: process.env.DB_HOST || railwayConfig.host || "127.0.0.1",
-  port: Number(process.env.DB_PORT || railwayConfig.port || 3306),
-  user: process.env.DB_USER || railwayConfig.user || "root",
-  password: process.env.DB_PASSWORD || railwayConfig.password || "",
-  database: process.env.DB_NAME || railwayConfig.database || "n_l_shop",
-  ssl: {
-    minVersion: "TLSv1.2",
-    rejectUnauthorized: true
-  },
+  host: process.env.TIDB_HOST || process.env.DB_HOST || urlConfig.host || "127.0.0.1",
+  port: Number(process.env.TIDB_PORT || process.env.DB_PORT || urlConfig.port || (process.env.TIDB_HOST ? 4000 : 3306)),
+  user: process.env.TIDB_USER || process.env.DB_USER || urlConfig.user || "root",
+  password: process.env.TIDB_PASSWORD ?? process.env.DB_PASSWORD ?? urlConfig.password ?? "",
+  database: process.env.TIDB_DATABASE || process.env.DB_NAME || urlConfig.database || "n_l_shop",
+  ssl,
   waitForConnections: true,
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 10),
   maxIdle: Number(process.env.DB_MAX_IDLE || 10),
@@ -28,27 +45,47 @@ export const databaseConfig = Object.freeze({
   keepAliveInitialDelay: 0,
   charset: "utf8mb4",
   timezone: "Z",
-  source: railwayConfig.source || (process.env.DB_HOST || process.env.DB_NAME ? "DB_*" : "default")
+  source: getDatabaseSource(urlConfig.source)
 });
 
-function parseMysqlUrl(value) {
-  if (!value) {
-    return {};
+function readCaCertificate(path) {
+  if (!path) return undefined;
+
+  try {
+    return readFileSync(path);
+  } catch {
+    throw new Error("Could not read the TiDB TLS CA certificate. Check TIDB_CA_PATH on the hosting service.");
   }
+}
+
+function getDatabaseSource(urlSource) {
+  if (process.env.TIDB_HOST || process.env.TIDB_DATABASE) return "TIDB_*";
+  if (process.env.DB_HOST || process.env.DB_NAME) return "DB_*";
+  return urlSource || "default";
+}
+
+function parseBoolean(value, fallback) {
+  if (value === undefined || value === "") return fallback;
+  return String(value).toLowerCase() === "true";
+}
+
+function parseMysqlUrl(value) {
+  if (!value) return {};
 
   try {
     const url = new URL(value);
-    if (!["mysql:", "mysql2:"].includes(url.protocol)) {
-      return {};
-    }
+    if (!["mysql:", "mysql2:"].includes(url.protocol)) return {};
 
     return {
       host: url.hostname,
-      port: url.port ? Number(url.port) : 3306,
+      port: url.port ? Number(url.port) : (process.env.TIDB_DATABASE_URL || process.env.TIDB_URL ? 4000 : 3306),
       user: decodeURIComponent(url.username || ""),
       password: decodeURIComponent(url.password || ""),
       database: decodeURIComponent(url.pathname.replace(/^\//, "")),
-      source: process.env.MYSQL_URL ? "MYSQL_URL" : process.env.DATABASE_URL ? "DATABASE_URL" : "MYSQL_PUBLIC_URL"
+      source: process.env.TIDB_DATABASE_URL ? "TIDB_DATABASE_URL"
+        : process.env.TIDB_URL ? "TIDB_URL"
+          : process.env.MYSQL_URL ? "MYSQL_URL"
+            : process.env.DATABASE_URL ? "DATABASE_URL" : "MYSQL_PUBLIC_URL"
     };
   } catch {
     return {};

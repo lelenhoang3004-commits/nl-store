@@ -12,13 +12,7 @@ const {
   ...poolConfig
 } = databaseConfig;
 
-export const databasePool = mysql.createPool({
-  ...poolConfig,
-  ssl: {
-    minVersion: "TLSv1.2",
-    rejectUnauthorized: true,
-  },
-});
+export const databasePool = mysql.createPool(poolConfig);
 
 export async function testDatabaseConnection() {
   const connection = await databasePool.getConnection();
