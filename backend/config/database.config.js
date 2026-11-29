@@ -1,6 +1,6 @@
 /**
- * MySQL configuration.
- * This file only normalizes database environment variables; no connection is opened and no SQL is executed here.
+- MySQL configuration.
+- This file only normalizes database environment variables; no connection is opened and no SQL is executed here.
  */
 const railwayUrl = process.env.MYSQL_URL || process.env.DATABASE_URL || process.env.MYSQL_PUBLIC_URL || "";
 const railwayConfig = parseMysqlUrl(railwayUrl);
@@ -11,6 +11,10 @@ export const databaseConfig = Object.freeze({
   user: process.env.DB_USER || railwayConfig.user || "root",
   password: process.env.DB_PASSWORD || railwayConfig.password || "",
   database: process.env.DB_NAME || railwayConfig.database || "n_l_shop",
+  ssl: {
+    minVersion: "TLSv1.2",
+    rejectUnauthorized: true
+  },
   waitForConnections: true,
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT || 10),
   maxIdle: Number(process.env.DB_MAX_IDLE || 10),
