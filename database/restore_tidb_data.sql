@@ -1,0 +1,380 @@
+-- N&L Store data restore from the original n_l_shop.sql snapshot.
+-- Safe to re-run: INSERT IGNORE inserts rows only when their primary/unique keys are absent.
+-- Existing rows are never updated or deleted. Review this historical snapshot before execution.
+-- User refresh-token and last-login fields are intentionally omitted so expired sessions are not restored.
+-- phone_otps are intentionally omitted because one-time verification codes must never be revived.
+-- This file contains data only; run repair_tidb_schema.sql first.
+USE `n_l_shop`;
+SELECT DATABASE() AS restore_target_database;
+
+-- users: 12 historical row(s).
+INSERT IGNORE INTO `users` (`id`, `email`, `full_name`, `phone`, `avatar_url`, `provider`, `provider_id`, `phone_verified_at`, `email_verified_at`, `password_hash`, `role`, `permissions`, `status`, `address_json`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'admin@gmail.com','Quản trị viên','0900000000',NULL,NULL,NULL,NULL,NULL,'$2b$10$axOvn0MXcGLtIAdpT0QPSuMbE466WwiIrTlXIYW/hqSBM.3PYZN26','ADMIN','[\"dashboard:view\", \"product:view\", \"product:manage\", \"category:view\", \"category:manage\", \"order:view\", \"order:manage\", \"user:view\", \"user:manage\", \"payment:view\", \"payment:manage\", \"voucher:view\", \"voucher:manage\", \"email:view\", \"setting:manage\"]','active',NULL,'2026-07-09 19:04:06','2026-07-14 15:05:40',NULL),
+(2,'customer@gmail.com','Khách hàng mẫu','0911111111',NULL,NULL,NULL,NULL,NULL,'$2b$10$axOvn0MXcGLtIAdpT0QPSuMbE466WwiIrTlXIYW/hqSBM.3PYZN26','CUSTOMER','[]','active',NULL,'2026-07-09 19:04:06','2026-07-13 20:37:23',NULL),
+(3,'web.tester@example.com','Web Tester','0901111111',NULL,NULL,NULL,NULL,NULL,'$2b$12$L9lSv/4w1zSz3sZaiSzG.ucclrM9y2T0Lv0bOfZjutfV737gC/hOe','CUSTOMER','[]','active','null','2026-07-09 19:05:02','2026-07-09 19:05:08',NULL),
+(4,'verify20260709132341@example.com','Verification User','0901234567',NULL,NULL,NULL,NULL,NULL,'$2b$12$A/RzIrLtZu7Z/668.vswgub3UKKtySH4lm74VvykyixSWsihP3rNS','CUSTOMER','[]','active','null','2026-07-09 20:23:41','2026-07-10 00:14:59',NULL),
+(5,'lelenhoang3004@gmail.com','le hoang len','0793244405','https://lh3.googleusercontent.com/a/ACg8ocINPXSu4dMjYwhQWBnEqPSfBPUmB_CRQAuJED6pofe-WYFvfCS6=s96-c','google','102210693681249632482',NULL,'2026-07-16 17:11:43','$2b$12$Zc3obxMLa3zPagTZO05Qf.LlAdzegFsL1amVcVF3yw35VUPFfodcG','ADMIN','[\"dashboard:view\",\"product:view\",\"product:create\",\"product:update\",\"product:delete\",\"product:manage\",\"category:view\",\"category:create\",\"category:update\",\"category:delete\",\"category:manage\",\"order:view\",\"order:update\",\"order:manage\",\"payment:view\",\"payment:update\",\"payment:manage\",\"user:view\"]','active','null','2026-07-09 20:31:23','2026-07-16 18:30:42',NULL),
+(6,'nguyentrannn0609@gmail.com','Mình bình thường','0772155898',NULL,NULL,NULL,NULL,NULL,'$2b$12$a1vHbr789ke2NIjoYMY/oOoc6Dh1A8Bv/k6XX2EuwNbuZBX.EMXTO','CUSTOMER','[]','active','null','2026-07-14 15:47:24','2026-07-16 00:25:05',NULL),
+(7,'codex.auth.1784190162460@example.com','Kh?ch h?ng ki?m th?','0990162460',NULL,NULL,NULL,'2026-07-16 15:23:22',NULL,'$2b$12$Htk/XjZpv/p7zE8XBhdjrO0fDdHRnngm9RvgXwDRhw9Eg7juh0Ire','CUSTOMER','[]','active','{\"line1\":\"123 Nguy?n Hu?, TP.HCM\",\"line2\":null,\"ward\":null,\"district\":null,\"city\":null,\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','2026-07-16 15:22:42','2026-07-16 15:23:22',NULL),
+(8,NULL,'Khách hàng 9178','0890209178',NULL,'phone',NULL,'2026-07-16 15:24:06',NULL,'$2b$12$BNOoDAZCiHDKC2MhRJP3nOWzXIX3HdRrPaafI/ZoKW8IaqC.7./c6','CUSTOMER','[]','active',NULL,'2026-07-16 15:24:06','2026-07-16 15:24:06',NULL),
+(9,'accsxgo19@gmail.com','Bích Ngọc','0965984232','https://lh3.googleusercontent.com/a/ACg8ocJtcfrPxRJdVfGwX3xUKZb29YzpRoorNjMFJkt5dZH6wCwtQg=s96-c','google','110707535793694484130',NULL,'2026-07-16 17:24:11','$2b$12$cyLEiYMBfa5MUV9qOoP4zujtnOz7jzPTTHVzB8yIqGEHEEJPJUq2q','CUSTOMER','[]','active','{\"line1\":\"Đường 3/2 Ninh Kiều Cần Thơ\",\"line2\":null,\"ward\":null,\"district\":null,\"city\":null,\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','2026-07-16 15:38:00','2026-07-16 17:24:12',NULL),
+(10,'lendc23v7n032@vlvh.ctu.edu.vn','Le Hoang Len DC23V7N032',NULL,'https://lh3.googleusercontent.com/a/ACg8ocJ01wFrg4r6awa73bEgENKJD-N_DL-bvsJhDoiBoWCCSFqupw=s96-c','google','104284269014966618996',NULL,'2026-07-16 17:17:02',NULL,'CUSTOMER','[]','active',NULL,'2026-07-16 17:17:02','2026-07-16 17:17:02',NULL),
+(11,'4lennguyen7i0@gmail.com','nguyễnn lenn',NULL,'https://lh3.googleusercontent.com/a/ACg8ocLuculx50jcLhpNSqaGXxGwGV6ONQVruLJPn1CnUXuQw-PA2A=s96-c','google','106973612739022048276',NULL,'2026-07-16 17:25:05',NULL,'CUSTOMER','[]','active',NULL,'2026-07-16 17:25:05','2026-07-16 17:25:05',NULL),
+(12,'lenhuhu155@gmail.com','Bn Le',NULL,'https://lh3.googleusercontent.com/a/ACg8ocKYaCHxRFt3QFTL_VFX6cgyzCAOiSbcAulS3l08dY_j0c2h4A=s96-c','google','117434854476938837418',NULL,'2026-07-16 17:27:42',NULL,'CUSTOMER','[]','active',NULL,'2026-07-16 17:27:42','2026-07-16 17:27:42',NULL);
+
+-- carts: 8 historical row(s).
+INSERT IGNORE INTO `carts` (`id`, `user_id`, `status`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,3,'active','2026-07-09 19:05:14','2026-07-09 19:05:23',NULL),
+(3,5,'active','2026-07-09 20:36:02','2026-07-16 13:00:53',NULL),
+(4,4,'active','2026-07-09 20:49:37','2026-07-10 00:13:46',NULL),
+(23,2,'active','2026-07-13 14:58:24','2026-07-13 15:01:22',NULL),
+(36,6,'active','2026-07-14 16:00:11','2026-07-16 00:36:33',NULL),
+(58,9,'active','2026-07-16 15:39:29','2026-07-16 15:39:29',NULL),
+(59,11,'active','2026-07-16 17:25:06','2026-07-16 17:25:06',NULL),
+(60,12,'active','2026-07-16 17:27:42','2026-07-16 17:27:42',NULL);
+
+-- categories: 5 historical row(s).
+INSERT IGNORE INTO `categories` (`id`, `name`, `slug`, `description`, `parent_id`, `image_url`, `status`, `sort_order`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'Áo nam','ao-nam','Danh mục áo dành cho nam',NULL,NULL,'active',1,'2026-07-09 19:04:06','2026-07-09 19:04:06',NULL),
+(2,'Áo nữ','ao-nu','Danh mục áo dành cho nữ',NULL,NULL,'active',2,'2026-07-09 19:04:06','2026-07-09 19:04:06',NULL),
+(3,'Quần nam','quan-nam','Danh mục quần dành cho nam',NULL,NULL,'active',3,'2026-07-09 19:04:06','2026-07-14 14:14:51',NULL),
+(4,'Phụ kiện','phu-kien','Phụ kiện thời trang',NULL,NULL,'active',0,'2026-07-09 19:04:06','2026-07-15 14:40:28',NULL),
+(5,'nón','non','nón thời trang',NULL,NULL,'active',0,'2026-07-14 14:12:16','2026-07-14 14:14:55','2026-07-14 14:14:55');
+
+-- products: 11 historical row(s).
+INSERT IGNORE INTO `products` (`id`, `name`, `slug`, `sku`, `category_id`, `brand`, `short_description`, `description`, `price`, `sale_price`, `stock`, `sold`, `status`, `thumbnail_url`, `gallery_urls`, `tags`, `product_attributes`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'Áo thun nam basic','ao-thun-nam-basic','SP001',1,'Fashion Shop','Áo thun nam đơn giản, dễ mặc','Sản phẩm phù hợp đi học, đi chơi, mặc hằng ngày.',150000.00,120000.00,160,0,'active','/uploads/images/anh1-1784092759603-fba296a8-bbee-4f67-893b-72b5fcbe0a31.png','[\"/uploads/images/anh8-1784098859891-dbe7182d-37f6-48d8-aae0-77baa6a3c0af.png\",\"/uploads/images/anh7-1784098859902-2f953a78-82b1-4e8b-a762-c7397fd47f01.png\",\"/uploads/images/anh2-1784098859911-bea44ccb-2438-42e3-964f-59a95c730371.png\",\"/uploads/images/anh1-1784098859920-596c35be-f8c3-4bbd-8da2-ea057daf6418.png\"]','[\"ao-thun\",\"nam\",\"basic\"]',NULL,'2026-07-09 19:04:06','2026-07-15 16:17:26',NULL),
+(2,'Áo sơ mi nữ công sở','ao-so-mi-nu-cong-so','SP002',2,'Fashion Shop','Áo sơ mi nữ thanh lịch','Phù hợp đi làm, đi học hoặc gặp khách hàng.',250000.00,220000.00,160,0,'active','/uploads/images/anh6-1784098385002-579d1c00-3fb9-4355-a175-8d747978d252.png','[\"/uploads/images/anh6-1784098385002-579d1c00-3fb9-4355-a175-8d747978d252.png\",\"/uploads/images/anh4-1784098385014-24c8f512-7fec-4b43-b99c-334a60619b09.png\",\"/uploads/images/anh5-1784098385019-1f3d32cd-0b1c-41a4-b873-055da6fb8870.png\",\"/uploads/images/anh3-1784098385024-f6b5af95-c049-43c0-bed7-6f5155dde4bd.png\"]','[\"ao-so-mi\",\"nu\",\"cong-so\"]',NULL,'2026-07-09 19:04:06','2026-07-15 13:57:23',NULL),
+(3,'Quần jean nam','quan-jean-nam','SP003',3,'Fashion Shop','Quần jean nam trẻ trung','Chất liệu jean co giãn nhẹ, dễ phối đồ.',350000.00,299000.00,160,0,'active','/uploads/images/anh12-1784126338611-41336de4-df5d-4481-be84-244a227ad59b.png','[\"/uploads/images/anh12-1784126338611-41336de4-df5d-4481-be84-244a227ad59b.png\",\"/uploads/images/anh10-1784126338630-450311aa-fb21-4e4e-bd59-709873cc7707.png\",\"/uploads/images/anh11-1784126338639-890aae0f-1e68-413a-bab1-8b92a86f1cc0.png\",\"/uploads/images/anh9-1784126338649-4044c2c0-fb4d-4a00-a538-4a770b913be1.png\"]','[\"quan-jean\",\"nam\"]',NULL,'2026-07-09 19:04:06','2026-07-15 21:39:51',NULL),
+(4,'�o test admin','o-test-admin','TEST-ADMIN-1783949609',1,'Fashion Store Updated','S?n ph?m test admin','M� t? s?n ph?m test',260000.00,200000.00,50,0,'inactive','/uploads/products/ao-thun-nam.jpg','[]','[\"test\",\"admin\"]',NULL,'2026-07-13 20:33:29','2026-07-13 20:33:29','2026-07-13 20:33:29'),
+(5,'Admin UI Test Product','admin-ui-test-product','UI-ADMIN-1783949758889',1,'Fashion Store UI Updated','UI integration test product','Created from real admin products form',300000.00,250000.00,7,0,'inactive',NULL,'[]','[]',NULL,'2026-07-13 20:35:58','2026-07-13 20:36:06','2026-07-13 20:36:06'),
+(6,'Ki?m th? upload ?nh ?? s?a','kiem-thu-upload-anh-1783951869763','IMG1783951869763',1,'Fashion Store',NULL,NULL,199000.00,NULL,5,0,'active','/uploads/images/product-flow-1783951869763-89ceb6b4-6111-4bfe-a912-13ecc07153f4.jpg','[\"/uploads/images/product-flow-1783951869763-89ceb6b4-6111-4bfe-a912-13ecc07153f4.jpg\"]','[\"upload-test\"]',NULL,'2026-07-13 21:11:09','2026-07-13 21:11:09','2026-07-13 21:11:09'),
+(7,'?nh customer ki?m th?','anh-customer-1783952036300','CUSIMG1783952036300',1,NULL,NULL,NULL,159000.00,NULL,3,0,'active','/uploads/images/img50-1783952008605-b2723433-29cf-4aba-ad35-f16912bb4418.jpg','[]','[]',NULL,'2026-07-13 21:13:56','2026-07-13 21:14:02','2026-07-13 21:14:02'),
+(8,'Áo hoodie cao cấp','ao-khoac-phao-hoodie','SP004',1,'N&L  Shop','Hàng new','chất liệu mới nhất',250000.00,199999.00,16,6,'active','/uploads/images/chatgpt-image-20-59-01-13-thg-7-2026-1783952832613-99961a74-f4f8-4010-aa47-0a83058f018d.png','[]','[\"#sanphammoi\",\"#ao\"]',NULL,'2026-07-13 21:27:32','2026-07-15 14:32:35',NULL),
+(9,'Mũ','mu','SP005',4,'N&L Store',NULL,NULL,199000.00,169000.00,230,10,'active','/uploads/images/anh18-1784127310255-b35d9f16-2f24-4627-8da6-8e1377288ec6.png','[\"/uploads/images/anh18-1784127310255-b35d9f16-2f24-4627-8da6-8e1377288ec6.png\",\"/uploads/images/anh16-1784127310263-6d6bf845-8e9d-4dcd-9a93-c7391aa3c3da.png\",\"/uploads/images/anh17-1784127310269-ea015e3f-7832-43c0-bfdd-c7e06a1159e7.png\",\"/uploads/images/anh15-1784127310273-10869f48-7153-4664-8f32-2c4c40ad6983.png\",\"/uploads/images/anh13-1784127310280-ec63f4d9-50c0-4815-b904-05c726c34a6c.png\",\"/uploads/images/anh14-1784127310284-7990fbac-c0fd-4fac-8de2-282f59e87903.png\"]','[\"#mũ\",\"#phụ kiện\"]','{}','2026-07-15 21:54:17','2026-07-16 13:14:00',NULL),
+(10,'Dây chuyền','day-chuyen','SP006',4,NULL,NULL,NULL,15000000.00,9999000.00,16,16,'active','/uploads/images/anh23-1784131275114-9ddf0d1f-eaf5-46e2-8ecd-83ab6bdea740.png','[\"/uploads/images/anh23-1784131275114-9ddf0d1f-eaf5-46e2-8ecd-83ab6bdea740.png\",\"/uploads/images/anh24-1784131275125-1635f6ae-bf36-422d-be85-eab1be704f97.png\",\"/uploads/images/anh21-1784131275133-0222cebc-55ca-470b-98df-c7997e89420a.png\",\"/uploads/images/anh22-1784131275142-a08b5ebc-97e2-49b2-a8e7-feb476bfde5b.png\",\"/uploads/images/anh20-1784131275163-2f4e7c99-5046-4f69-8c77-bb511a6657c4.png\",\"/uploads/images/anh19-1784131275179-3e424985-26c0-402c-8edc-eab0353217eb.png\"]','[]','{\"material\":\"Bạc titan\",\"chain_length\":\"45 cm\",\"pendant_type\":\"Mặt Kim Cương\",\"stone_color\":\"Trắng\",\"pendant_size\":\"1.5 cm\",\"warranty\":\"365 ngày\"}','2026-07-15 23:00:22','2026-07-16 17:28:38',NULL),
+(11,'Đồng hồ','dong-ho','SP007',4,'N&L Store',NULL,NULL,799000.00,599000.00,30,2,'active','/uploads/images/a1-1784135263892-e3d8114f-6215-414a-919c-48d01cd99be1.png','[\"/uploads/images/a1-1784135263892-e3d8114f-6215-414a-919c-48d01cd99be1.png\",\"/uploads/images/a5-1784135269003-abbacc01-31e7-436c-bdd1-94176a991421.png\",\"/uploads/images/a6-1784135269014-6aab6e63-c1f6-4df0-8188-35c52df40f1b.png\",\"/uploads/images/a2-1784135269023-072f425a-2335-4634-8699-39fc3971529a.png\",\"/uploads/images/a3-1784135269033-f0332041-90bc-4317-a696-760e6c84d5d9.png\",\"/uploads/images/a4-1784135269043-cf984534-9482-4eab-b577-6a4a395ee471.png\"]','[]','{}','2026-07-16 00:07:13','2026-07-16 13:00:53',NULL);
+
+-- cart_items: 3 historical row(s).
+INSERT IGNORE INTO `cart_items` (`id`, `cart_id`, `product_id`, `variant_id`, `variant_key`, `size`, `color`, `product_name`, `product_sku`, `product_image_url`, `unit_price`, `quantity`, `total_price`, `is_selected`, `created_at`, `updated_at`) VALUES
+(21,36,10,NULL,'10|base|image:f31212c9d01ad678816b9276',NULL,NULL,'Dây chuyền','SP006','/uploads/images/anh22-1784131275142-a08b5ebc-97e2-49b2-a8e7-feb476bfde5b.png',9999000.00,1,9999000.00,0,'2026-07-16 00:26:45','2026-07-16 00:27:29'),
+(25,36,9,'319','9|319|l|trắng','L','Trắng','Mũ','SP005-TRANG-L','/uploads/images/anh18-1784127310255-b35d9f16-2f24-4627-8da6-8e1377288ec6.png',125000.00,1,125000.00,1,'2026-07-16 00:35:12','2026-07-16 00:35:12'),
+(26,36,9,'318','9|318|m|trắng','M','Trắng','Mũ','SP005-TRANG-M','/uploads/images/anh18-1784127310255-b35d9f16-2f24-4627-8da6-8e1377288ec6.png',99000.00,1,99000.00,1,'2026-07-16 00:36:33','2026-07-16 00:36:33');
+
+-- newsletter_subscribers: 3 historical row(s).
+INSERT IGNORE INTO `newsletter_subscribers` (`id`, `email`, `full_name`, `source`, `status`, `unsubscribe_token`, `subscribed_at`, `unsubscribed_at`, `created_at`, `updated_at`) VALUES
+(1,'test@gmail.com','Người đăng ký mẫu','website','subscribed','sample-token','2026-07-09 19:04:06',NULL,'2026-07-09 19:04:06','2026-07-09 19:04:06'),
+(2,'nguyentrannn0609@gmail.com',NULL,'website','subscribed',NULL,'2026-07-14 21:43:03',NULL,'2026-07-14 21:43:03','2026-07-14 21:43:03'),
+(3,'lendc23v7n032@vlvh.ctu.edu.vn',NULL,'website','subscribed',NULL,'2026-07-14 21:49:51',NULL,'2026-07-14 21:49:51','2026-07-14 21:49:51');
+
+-- orders: 19 historical row(s).
+INSERT IGNORE INTO `orders` (`id`, `order_code`, `customer_id`, `customer_name`, `customer_email`, `customer_phone`, `shipping_address`, `status`, `payment_status`, `payment_method`, `subtotal`, `discount_total`, `shipping_fee`, `tax_total`, `grand_total`, `paid_amount`, `note`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'ORD-1783598723020-FBE17DCA',3,'Web Tester','web.tester@example.com','0901111111','{\"fullName\":\"Web Tester\",\"phone\":\"0901111111\",\"line1\":\"123 Nguyễn Huệ\",\"ward\":null,\"district\":null,\"city\":\"TP. HCM\",\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','completed','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,NULL,'2026-07-09 19:05:23','2026-07-14 18:17:56',NULL),
+(2,'ORD-1783605603585-B26756C7',4,'Verification User','verify20260709132341@example.com','0901234567','{\"fullName\":\"Verification User\",\"phone\":\"0901234567\",\"line1\":\"123 Nguyễn Huệ\",\"ward\":null,\"district\":null,\"city\":\"TP. Hồ Chí Minh\",\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','completed','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,NULL,'2026-07-09 21:00:03','2026-07-14 18:18:04',NULL),
+(3,'ORD-1783607791930-86B6FBAE',4,'Verification User','verify20260709132341@example.com','0901234567','{\"fullName\":\"Verification User\",\"phone\":\"0901234567\",\"line1\":\"123 Nguy?n Hu?\",\"ward\":null,\"district\":\"Phu?ng B?n Ngh�\",\"city\":\"Th�nh ph? H? Ch� Minh\",\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','completed','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,NULL,'2026-07-09 21:36:31','2026-07-14 18:18:13',NULL),
+(4,'ORD-1783608660944-1120402C',5,'Lê Hoàng Lên','lelenhoang3004@gmail.com','0333654180','{\"fullName\":\"Lê Hoàng Lên\",\"phone\":\"0333654180\",\"line1\":\"hẻm 1\",\"ward\":null,\"district\":\"Thành phố Cao Bằng\",\"city\":\"Tỉnh Cao Bằng\",\"province\":null,\"country\":\"Vietnam\",\"postalCode\":null}','completed','paid','vnpay',1540000.00,0.00,30000.00,0.00,1570000.00,1570000.00,NULL,'2026-07-09 21:51:00','2026-07-14 18:18:26',NULL),
+(5,'ORD-1783615921259-81B1CCBB',4,'Nguyễn Văn Test','verify20260709132341@example.com','0900000001','{\"fullName\":\"Nguyễn Văn Test\",\"phone\":\"0900000001\",\"line1\":\"hẻm 1\",\"ward\":\"Phường An Bình\",\"district\":null,\"city\":\"Thành phố Cần Thơ\",\"province\":\"Thành phố Cần Thơ\",\"country\":\"Vietnam\",\"postalCode\":null}','completed','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,'Check address flow','2026-07-09 23:52:01','2026-07-14 18:18:21',NULL),
+(6,'ORD-1783617226972-0E6D27E3',4,'Nguyen Van A','verify20260709132341@example.com','0900000001','{\"receiver_name\":\"Nguyen Van A\",\"receiver_phone\":\"0900000001\",\"detail_address\":\"123 Test Street\",\"province_code\":\"01\",\"province_name\":\"H� N?i\",\"ward_code\":\"00001\",\"ward_name\":\"Phu?ng Ph�c X�\",\"full_address\":\"123 Test Street, Phu?ng Ph�c X�, H� N?i, Vietnam\",\"country\":\"Vietnam\"}','completed','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,'verify address payload','2026-07-10 00:13:46','2026-07-14 18:17:46',NULL),
+(7,'ORD-1783702568608-F3279A48',5,'Lê Hoàng Lên','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Lê Hoàng Lên\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"hẻm 1\",\"province_code\":\"06\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"06001\",\"ward_name\":\"Phường An Bình\",\"full_address\":\"hẻm 1, Phường An Bình, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','cancelled','paid','cod',120000.00,0.00,30000.00,0.00,150000.00,150000.00,NULL,'2026-07-10 23:56:08','2026-07-13 20:23:31',NULL),
+(8,'ORD-1783928730354-D0F9014E',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 1, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','vnpay',598000.00,0.00,30000.00,0.00,628000.00,628000.00,'đường hàng cao','2026-07-13 14:45:30','2026-07-13 16:58:16',NULL),
+(9,'ORD-1783929513667-7E437F1C',2,'Khách hàng mẫu','customer@gmail.com','0911111111','{\"receiver_name\":\"Khách hàng mẫu\",\"receiver_phone\":\"0911111111\",\"detail_address\":\"123 Nguyễn Huệ\",\"province_code\":\"79\",\"province_name\":\"Thành phố Hồ Chí Minh\",\"ward_code\":\"26734\",\"ward_name\":\"Phường Bến Nghé\",\"full_address\":\"123 Nguyễn Huệ, Phường Bến Nghé, Thành phố Hồ Chí Minh, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','vnpay',120000.00,0.00,30000.00,0.00,150000.00,150000.00,'Payment module end-to-end verification','2026-07-13 14:58:33','2026-07-14 18:17:36',NULL),
+(10,'ORD-1783929682540-0D1C2C3D',2,'Khách hàng mẫu','customer@gmail.com','0911111111','{\"receiver_name\":\"Khách hàng mẫu\",\"receiver_phone\":\"0911111111\",\"detail_address\":\"456 Lê Lợi\",\"province_code\":\"79\",\"province_name\":\"Thành phố Hồ Chí Minh\",\"ward_code\":\"26732\",\"ward_name\":\"Đặc khu Côn Đảo\",\"full_address\":\"456 Lê Lợi, Đặc khu Côn Đảo, Thành phố Hồ Chí Minh, Việt Nam\",\"country\":\"Vietnam\"}','cancelled','paid','vnpay',120000.00,0.00,30000.00,0.00,150000.00,150000.00,NULL,'2026-07-13 15:01:22','2026-07-13 20:13:35',NULL),
+(11,'ORD-1783929890557-27F1BA89',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 1, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','vnpay',1000000.00,0.00,30000.00,0.00,1030000.00,1030000.00,NULL,'2026-07-13 15:04:50','2026-07-13 15:41:16',NULL),
+(12,'ORD-1784010706156-D46295B0',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 1, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','cod',340000.00,0.00,30000.00,0.00,370000.00,370000.00,'đường hàng cao','2026-07-14 13:31:46','2026-07-14 16:06:34',NULL),
+(13,'ORD-1784011327669-6438D440',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 1, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','cod',199999.00,0.00,30000.00,0.00,229999.00,229999.00,'giao buổi chiều giúp em','2026-07-14 13:42:07','2026-07-14 18:18:33',NULL),
+(14,'ORD-1784019670625-CAA79D3F',6,'Mình bình thường','nguyentrannn0609@gmail.com','0772155898','{\"receiver_name\":\"Mình bình thường\",\"receiver_phone\":\"0772155898\",\"detail_address\":\"ấp 2\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 2, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','vnpay',999995.00,0.00,30000.00,0.00,1029995.00,1029995.00,'đường kênh bờ tre','2026-07-14 16:01:10','2026-07-14 18:16:40',NULL),
+(15,'ORD-1784027437345-5E2C422C',6,'Mình bình thường','nguyentrannn0609@gmail.com','0772155898','{\"receiver_name\":\"Mình bình thường\",\"receiver_phone\":\"0772155898\",\"detail_address\":\"ấp 2\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 2, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','cod',2640000.00,50000.00,30000.00,0.00,2620000.00,2620000.00,NULL,'2026-07-14 18:10:37','2026-07-15 09:48:46',NULL),
+(16,'ORD-1784134526224-833D8D76',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 1, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','bank_transfer',99990000.00,0.00,30000.00,0.00,100020000.00,100020000.00,NULL,'2026-07-15 23:55:26','2026-07-16 00:09:10',NULL),
+(17,'ORD-1784135316367-3D3CE373',6,'Le Hoang Len DC23V7N032','nguyentrannn0609@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"ấp 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31459\",\"ward_name\":\"Xã Vĩnh Tường\",\"full_address\":\"ấp 1, Xã Vĩnh Tường, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','momo',599000.00,0.00,30000.00,0.00,629000.00,629000.00,NULL,'2026-07-16 00:08:36','2026-07-16 00:09:03',NULL),
+(18,'ORD-1784181653106-5B08C7ED',5,'Le Hoang Len DC23V7N032','lelenhoang3004@gmail.com','0333654180','{\"receiver_name\":\"Le Hoang Len DC23V7N032\",\"receiver_phone\":\"0333654180\",\"detail_address\":\"hẻm 1\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31150\",\"ward_name\":\"Phường An Bình\",\"full_address\":\"hẻm 1, Phường An Bình, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','completed','paid','cod',11588000.00,0.00,30000.00,0.00,11618000.00,11618000.00,NULL,'2026-07-16 13:00:53','2026-07-16 17:29:27',NULL),
+(19,'ORD-1784197718906-B0DC8411',12,'Bn Le','lenhuhu155@gmail.com','0772155898','{\"receiver_name\":\"Bn Le\",\"receiver_phone\":\"0772155898\",\"detail_address\":\"ấp 2\",\"province_code\":\"92\",\"province_name\":\"Thành phố Cần Thơ\",\"ward_code\":\"31453\",\"ward_name\":\"Xã Vĩnh Thuận Đông\",\"full_address\":\"ấp 2, Xã Vĩnh Thuận Đông, Thành phố Cần Thơ, Việt Nam\",\"country\":\"Vietnam\"}','processing','unpaid','cod',49995000.00,0.00,30000.00,0.00,50025000.00,0.00,'giao hàng vào buổi sáng giúp em','2026-07-16 17:28:38','2026-07-16 17:29:09',NULL);
+
+-- order_details: 24 historical row(s).
+INSERT IGNORE INTO `order_details` (`id`, `order_id`, `product_id`, `product_name`, `product_sku`, `product_image_url`, `variant_id`, `size`, `color`, `quantity`, `unit_price`, `discount_amount`, `total_price`) VALUES
+(1,1,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(2,2,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(3,3,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(4,4,2,'Áo sơ mi nữ công sở (Black / M)','SP002','/uploads/products/ao-so-mi-nu.jpg',NULL,NULL,NULL,7,220000.00,0.00,1540000.00),
+(5,5,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(6,6,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(7,7,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(8,8,3,'Quần jean nam (Black / M)','SP003','/uploads/products/quan-jean-nam.jpg',NULL,NULL,NULL,2,299000.00,0.00,598000.00),
+(9,9,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(10,10,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(11,11,2,'Áo sơ mi nữ công sở (Black / M)','SP002','/uploads/products/ao-so-mi-nu.jpg',NULL,NULL,NULL,4,220000.00,0.00,880000.00),
+(12,11,1,'Áo thun nam basic (Black / M)','SP001','/uploads/products/ao-thun-nam.jpg',NULL,NULL,NULL,1,120000.00,0.00,120000.00),
+(13,12,2,'Áo sơ mi nữ công sở (Black / M)','SP002','/uploads/products/ao-so-mi-nu.jpg','2-M-Black','M','Black',1,220000.00,0.00,220000.00),
+(14,12,1,'Áo thun nam basic (White / L)','SP001-WHITE-L','/uploads/products/ao-thun-nam.jpg','4','L','White',1,120000.00,0.00,120000.00),
+(15,13,8,'Áo khoác phao hoodie nam cao cấp (Trắng / L)','AO-KHOAC-PHAO-001-TRANG-L','/uploads/images/chatgpt-image-20-59-01-13-thg-7-2026-1783952832613-99961a74-f4f8-4010-aa47-0a83058f018d.png','18','L','Trắng',1,199999.00,0.00,199999.00),
+(16,14,8,'Áo khoác phao hoodie nam cao cấp (Đen / M)','AO-KHOAC-PHAO-001-EN-M','/uploads/images/chatgpt-image-20-59-01-13-thg-7-2026-1783952832613-99961a74-f4f8-4010-aa47-0a83058f018d.png','13','M','Đen',5,199999.00,0.00,999995.00),
+(17,15,1,'Áo thun nam basic (Black / L)','SP001-BLACK-L','/uploads/products/ao-thun-nam.jpg','2','L','Black',12,120000.00,0.00,1440000.00),
+(18,15,1,'Áo thun nam basic (Black / M)','SP001-BLACK-M','/uploads/products/ao-thun-nam.jpg','1','M','Black',10,120000.00,0.00,1200000.00),
+(19,16,10,'Dây chuyền','SP006','/uploads/images/anh23-1784131275114-9ddf0d1f-eaf5-46e2-8ecd-83ab6bdea740.png',NULL,NULL,NULL,10,9999000.00,0.00,99990000.00),
+(20,17,11,'Đồng hồ','SP007','/uploads/images/a3-1784135269033-f0332041-90bc-4317-a696-760e6c84d5d9.png',NULL,NULL,NULL,1,599000.00,0.00,599000.00),
+(21,18,11,'Đồng hồ','SP007','/uploads/images/a1-1784135263892-e3d8114f-6215-414a-919c-48d01cd99be1.png',NULL,NULL,NULL,1,599000.00,0.00,599000.00),
+(22,18,10,'Dây chuyền','SP006','/uploads/images/anh23-1784131275114-9ddf0d1f-eaf5-46e2-8ecd-83ab6bdea740.png',NULL,NULL,NULL,1,9999000.00,0.00,9999000.00),
+(23,18,9,'Mũ (Đỏ / L)','SP005-O-L','/uploads/images/anh18-1784127310255-b35d9f16-2f24-4627-8da6-8e1377288ec6.png','335','L','Đỏ',10,99000.00,0.00,990000.00),
+(24,19,10,'Dây chuyền','SP006','/uploads/images/anh20-1784131275163-2f4e7c99-5046-4f69-8c77-bb511a6657c4.png',NULL,NULL,NULL,5,9999000.00,0.00,49995000.00);
+
+-- order_histories: 89 historical row(s).
+INSERT IGNORE INTO `order_histories` (`id`, `order_id`, `status`, `note`, `changed_by`, `created_at`) VALUES
+(1,1,'pending','Order created from checkout.',3,'2026-07-09 19:05:23'),
+(2,2,'pending','Order created from checkout.',4,'2026-07-09 21:00:03'),
+(3,3,'pending','Order created from checkout.',4,'2026-07-09 21:36:31'),
+(4,4,'pending','Order created from checkout.',5,'2026-07-09 21:51:00'),
+(5,5,'pending','Order created from checkout.',4,'2026-07-09 23:52:01'),
+(6,6,'pending','Order created from checkout.',4,'2026-07-10 00:13:46'),
+(7,7,'pending','Order created from checkout.',5,'2026-07-10 23:56:08'),
+(8,8,'pending','Order created from checkout.',5,'2026-07-13 14:45:30'),
+(9,9,'pending','Order created from checkout.',2,'2026-07-13 14:58:33'),
+(10,10,'pending','Order created from checkout.',2,'2026-07-13 15:01:22'),
+(11,11,'pending','Order created from checkout.',5,'2026-07-13 15:04:50'),
+(12,9,'confirmed','Admin verification: confirmed',1,'2026-07-13 15:40:39'),
+(13,9,'processing','Admin verification: processing',1,'2026-07-13 15:40:39'),
+(14,9,'shipping','Admin verification: shipping',1,'2026-07-13 15:40:39'),
+(15,9,'completed','Admin verification: completed',1,'2026-07-13 15:40:39'),
+(16,10,'cancelled','Khách yêu cầu hủy',1,'2026-07-13 15:40:39'),
+(17,11,'confirmed','Admin changed order status to confirmed.',1,'2026-07-13 15:41:16'),
+(18,11,'processing','Admin changed order status to processing.',1,'2026-07-13 15:41:16'),
+(19,11,'shipping','Admin changed order status to shipping.',1,'2026-07-13 15:41:16'),
+(20,11,'completed','Admin changed order status to completed.',1,'2026-07-13 15:41:16'),
+(21,8,'confirmed','UI verification: confirmed',1,'2026-07-13 16:58:16'),
+(22,8,'processing','UI verification: processing',1,'2026-07-13 16:58:16'),
+(23,8,'shipping','UI verification: shipping',1,'2026-07-13 16:58:16'),
+(24,8,'completed','UI verification: completed',1,'2026-07-13 16:58:16'),
+(25,7,'cancelled','Ki?m th? modal h?y don Admin Orders UI',1,'2026-07-13 16:58:16'),
+(26,9,'shipping','System correction: online payment order cannot be completed before paid.',1,'2026-07-13 17:17:41'),
+(27,12,'pending','Order created from checkout.',5,'2026-07-14 13:31:46'),
+(28,12,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 13:33:59'),
+(29,13,'pending','Order created from checkout.',5,'2026-07-14 13:42:07'),
+(30,14,'pending','Order created from checkout.',6,'2026-07-14 16:01:10'),
+(31,14,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 16:01:55'),
+(32,12,'processing','Admin changed order status to processing.',5,'2026-07-14 16:06:31'),
+(33,12,'shipping','Admin changed order status to shipping.',5,'2026-07-14 16:06:33'),
+(34,12,'completed','Admin changed order status to completed.',5,'2026-07-14 16:06:34'),
+(35,13,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 16:06:50'),
+(36,13,'processing','Admin changed order status to processing.',5,'2026-07-14 16:06:55'),
+(37,13,'shipping','Admin changed order status to shipping.',5,'2026-07-14 16:06:57'),
+(38,15,'pending','Order created from checkout.',6,'2026-07-14 18:10:37'),
+(39,15,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:16:24'),
+(40,14,'processing','Admin changed order status to processing.',5,'2026-07-14 18:16:35'),
+(41,14,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:16:36'),
+(42,14,'completed','Admin changed order status to completed.',5,'2026-07-14 18:16:37'),
+(43,9,'completed','Admin changed order status to completed.',5,'2026-07-14 18:17:36'),
+(44,6,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:17:44'),
+(45,6,'processing','Admin changed order status to processing.',5,'2026-07-14 18:17:44'),
+(46,6,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:17:45'),
+(47,6,'completed','Admin changed order status to completed.',5,'2026-07-14 18:17:46'),
+(48,1,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:17:53'),
+(49,1,'processing','Admin changed order status to processing.',5,'2026-07-14 18:17:53'),
+(50,1,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:17:54'),
+(51,1,'completed','Admin changed order status to completed.',5,'2026-07-14 18:17:55'),
+(52,2,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:18:02'),
+(53,2,'processing','Admin changed order status to processing.',5,'2026-07-14 18:18:03'),
+(54,2,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:18:03'),
+(55,2,'completed','Admin changed order status to completed.',5,'2026-07-14 18:18:04'),
+(56,3,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:18:12'),
+(57,3,'processing','Admin changed order status to processing.',5,'2026-07-14 18:18:12'),
+(58,3,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:18:13'),
+(59,3,'completed','Admin changed order status to completed.',5,'2026-07-14 18:18:13'),
+(60,5,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:18:20'),
+(61,5,'processing','Admin changed order status to processing.',5,'2026-07-14 18:18:20'),
+(62,5,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:18:21'),
+(63,5,'completed','Admin changed order status to completed.',5,'2026-07-14 18:18:21'),
+(64,4,'confirmed','Admin changed order status to confirmed.',5,'2026-07-14 18:18:25'),
+(65,4,'processing','Admin changed order status to processing.',5,'2026-07-14 18:18:25'),
+(66,4,'shipping','Admin changed order status to shipping.',5,'2026-07-14 18:18:26'),
+(67,4,'completed','Admin changed order status to completed.',5,'2026-07-14 18:18:26'),
+(68,13,'completed','Admin changed order status to completed.',5,'2026-07-14 18:18:33'),
+(69,15,'processing','Admin changed order status to processing.',5,'2026-07-15 09:48:42'),
+(70,15,'shipping','Admin changed order status to shipping.',5,'2026-07-15 09:48:44'),
+(71,15,'completed','Admin changed order status to completed.',5,'2026-07-15 09:48:44'),
+(72,16,'pending','Order created from checkout.',5,'2026-07-15 23:55:26'),
+(73,16,'confirmed','Admin changed order status to confirmed.',5,'2026-07-15 23:55:47'),
+(74,16,'processing','Admin changed order status to processing.',5,'2026-07-15 23:55:56'),
+(75,17,'pending','Order created from checkout.',6,'2026-07-16 00:08:36'),
+(76,17,'confirmed','Admin changed order status to confirmed.',5,'2026-07-16 00:08:59'),
+(77,17,'processing','Admin changed order status to processing.',5,'2026-07-16 00:08:59'),
+(78,17,'shipping','Admin changed order status to shipping.',5,'2026-07-16 00:09:00'),
+(79,17,'completed','Admin changed order status to completed.',5,'2026-07-16 00:09:00'),
+(80,16,'shipping','Admin changed order status to shipping.',5,'2026-07-16 00:09:10'),
+(81,16,'completed','Admin changed order status to completed.',5,'2026-07-16 00:09:10'),
+(82,18,'pending','Order created from checkout.',5,'2026-07-16 13:00:53'),
+(83,18,'confirmed','Admin changed order status to confirmed.',5,'2026-07-16 13:12:39'),
+(84,18,'processing','Admin changed order status to processing.',5,'2026-07-16 13:12:40'),
+(85,18,'shipping','Admin changed order status to shipping.',5,'2026-07-16 13:12:44'),
+(86,19,'pending','Order created from checkout.',12,'2026-07-16 17:28:38'),
+(87,19,'confirmed','Admin changed order status to confirmed.',5,'2026-07-16 17:29:08'),
+(88,19,'processing','Admin changed order status to processing.',5,'2026-07-16 17:29:09'),
+(89,18,'completed','Admin changed order status to completed.',5,'2026-07-16 17:29:27');
+
+-- payment_methods: 2 historical row(s).
+INSERT IGNORE INTO `payment_methods` (`id`, `code`, `name`, `provider`, `type`, `description`, `is_active`, `config`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'COD','Thanh toán khi nhận hàng','COD','offline','Khách hàng thanh toán khi nhận hàng',1,'{}','2026-07-09 19:04:06','2026-07-09 19:04:06',NULL),
+(2,'BANK','Chuyển khoản ngân hàng','BANK','bank_transfer','Thanh toán bằng chuyển khoản',1,'{}','2026-07-09 19:04:06','2026-07-09 19:04:06',NULL);
+
+-- payment_transactions: 19 historical row(s).
+INSERT IGNORE INTO `payment_transactions` (`id`, `order_id`, `payment_method_id`, `transaction_code`, `provider`, `method`, `amount`, `currency`, `status`, `paid_at`, `metadata`, `created_at`, `updated_at`) VALUES
+(1,1,NULL,'PAY-1783598723029-66165C17','cod','cod',150000.00,'VND','paid','2026-07-14 11:17:56','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-09 19:05:23','2026-07-14 18:17:56'),
+(2,2,NULL,'PAY-1783605603592-692877C0','cod','cod',150000.00,'VND','paid','2026-07-13 13:23:26','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-09 21:00:03','2026-07-13 20:23:26'),
+(3,3,NULL,'PAY-1783607791935-21AD8B8A','cod','cod',150000.00,'VND','paid','2026-07-13 13:23:40','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-09 21:36:31','2026-07-13 20:23:40'),
+(4,4,NULL,'PAY-1783608660953-60627C80','vnpay','vnpay',1570000.00,'VND','paid','2026-07-13 13:23:37','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-09 21:51:00','2026-07-13 20:23:37'),
+(5,5,NULL,'PAY-1783615921263-49486479','cod','cod',150000.00,'VND','paid','2026-07-13 13:23:34','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-09 23:52:01','2026-07-13 20:23:34'),
+(6,6,NULL,'PAY-1783617226987-7C1D1B83','cod','cod',150000.00,'VND','paid','2026-07-13 09:58:16','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-10 00:13:46','2026-07-13 16:58:16'),
+(7,7,NULL,'PAY-1783702568611-F0D21C91','cod','cod',150000.00,'VND','paid','2026-07-13 13:23:31','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-10 23:56:08','2026-07-13 20:23:31'),
+(8,8,NULL,'PAY-1783928730361-57757FE6','vnpay','vnpay',628000.00,'VND','paid','2026-07-13 07:58:13','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-13 14:45:30','2026-07-13 14:58:13'),
+(9,9,NULL,'PAY-1783929513676-C2BD4CF0','vnpay','vnpay',150000.00,'VND','paid','2026-07-13 13:24:53','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-13 14:58:33','2026-07-13 20:24:53'),
+(10,10,NULL,'PAY-1783929682541-1B28DE6F','vnpay','vnpay',150000.00,'VND','paid','2026-07-13 13:13:35','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-13 15:01:22','2026-07-13 20:13:35'),
+(11,11,NULL,'PAY-1783929890572-1B4C5175','vnpay','vnpay',1030000.00,'VND','paid','2026-07-13 08:25:21','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-13 15:04:50','2026-07-13 15:25:21'),
+(12,12,NULL,'PAY-1784010706163-8C0654CC','cod','cod',370000.00,'VND','paid','2026-07-14 06:32:55','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-14 13:31:46','2026-07-14 13:32:55'),
+(13,13,NULL,'PAY-1784011327678-35E0A696','cod','cod',229999.00,'VND','paid','2026-07-14 08:10:37','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-14 13:42:07','2026-07-14 15:10:37'),
+(14,14,NULL,'PAY-1784019670628-43676C73','vnpay','vnpay',1029995.00,'VND','paid','2026-07-14 11:16:40','{\"source\":\"customer_checkout\",\"voucherCode\":null}','2026-07-14 16:01:10','2026-07-14 18:16:40'),
+(15,15,NULL,'PAY-1784027437354-7879EFE3','cod','cod',2620000.00,'VND','paid','2026-07-15 02:48:46','{\"source\":\"customer_checkout\",\"voucherCode\":\"SALE10\",\"discountAmount\":50000}','2026-07-14 18:10:37','2026-07-15 09:48:46'),
+(16,16,NULL,'PAY-1784134526228-DA43EF4D','bank_transfer','bank_transfer',100020000.00,'VND','paid','2026-07-15 17:09:08','{\"source\":\"customer_checkout\",\"voucherCode\":null,\"discountAmount\":0}','2026-07-15 23:55:26','2026-07-16 00:09:08'),
+(17,17,NULL,'PAY-1784135316375-C7DFC5D7','momo','momo',629000.00,'VND','paid','2026-07-15 17:09:03','{\"source\":\"customer_checkout\",\"voucherCode\":null,\"discountAmount\":0}','2026-07-16 00:08:36','2026-07-16 00:09:03'),
+(18,18,NULL,'PAY-1784181653119-1F2E3562','cod','cod',11618000.00,'VND','paid','2026-07-16 06:12:48','{\"source\":\"customer_cart_checkout\",\"voucherCode\":null,\"discountAmount\":0}','2026-07-16 13:00:53','2026-07-16 13:12:48'),
+(19,19,NULL,'PAY-1784197718912-BFE400CE','cod','cod',50025000.00,'VND','pending',NULL,'{\"source\":\"customer_buy_now_checkout\",\"voucherCode\":null,\"discountAmount\":0}','2026-07-16 17:28:38','2026-07-16 17:28:38');
+
+-- payment_histories: 30 historical row(s).
+INSERT IGNORE INTO `payment_histories` (`id`, `transaction_id`, `status`, `note`, `changed_by`, `created_at`) VALUES
+(1,8,'paid','Payment status changed to paid.',1,'2026-07-13 14:58:13'),
+(2,9,'pending','Payment transaction created from checkout.',2,'2026-07-13 14:58:33'),
+(3,10,'pending','Payment transaction created from checkout.',2,'2026-07-13 15:01:22'),
+(4,11,'pending','Payment transaction created from checkout.',5,'2026-07-13 15:04:50'),
+(5,11,'paid','Payment status changed to paid.',5,'2026-07-13 15:25:21'),
+(6,6,'paid','Payment status changed to paid.',1,'2026-07-13 16:58:16'),
+(7,10,'paid','Payment status changed to paid.',5,'2026-07-13 20:13:35'),
+(8,2,'paid','Payment status changed to paid.',5,'2026-07-13 20:23:26'),
+(9,7,'paid','Payment status changed to paid.',5,'2026-07-13 20:23:31'),
+(10,5,'paid','Payment status changed to paid.',5,'2026-07-13 20:23:34'),
+(11,4,'paid','Payment status changed to paid.',5,'2026-07-13 20:23:37'),
+(12,3,'paid','Payment status changed to paid.',5,'2026-07-13 20:23:40'),
+(13,9,'paid','Payment status changed to paid.',5,'2026-07-13 20:24:53'),
+(14,1,'failed','Payment status changed to failed.',5,'2026-07-13 22:21:02'),
+(15,12,'pending','Payment transaction created from checkout.',5,'2026-07-14 13:31:46'),
+(16,12,'paid','Payment status changed to paid.',5,'2026-07-14 13:32:55'),
+(17,13,'pending','Payment transaction created from checkout.',5,'2026-07-14 13:42:07'),
+(18,13,'paid','Payment status changed to paid.',5,'2026-07-14 15:10:37'),
+(19,14,'pending','Payment transaction created from checkout.',6,'2026-07-14 16:01:10'),
+(20,15,'pending','Payment transaction created from checkout.',6,'2026-07-14 18:10:37'),
+(21,14,'paid','Payment status changed to paid.',5,'2026-07-14 18:16:40'),
+(22,1,'paid','Payment status changed to paid.',5,'2026-07-14 18:17:56'),
+(23,15,'paid','Payment status changed to paid.',5,'2026-07-15 09:48:46'),
+(24,16,'pending','Payment transaction created from checkout.',5,'2026-07-15 23:55:26'),
+(25,17,'pending','Payment transaction created from checkout.',6,'2026-07-16 00:08:36'),
+(26,17,'paid','Payment status changed to paid.',5,'2026-07-16 00:09:03'),
+(27,16,'paid','Payment status changed to paid.',5,'2026-07-16 00:09:08'),
+(28,18,'pending','Payment transaction created from checkout.',5,'2026-07-16 13:00:53'),
+(29,18,'paid','Payment status changed to paid.',5,'2026-07-16 13:12:48'),
+(30,19,'pending','Payment transaction created from checkout.',12,'2026-07-16 17:28:38');
+
+-- product_variants: 91 historical row(s).
+INSERT IGNORE INTO `product_variants` (`id`, `product_id`, `sku`, `size`, `color`, `color_code`, `price`, `sale_price`, `stock`, `sold`, `status`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,1,'SP001-BLACK-M','M','Black','#000000',150000.00,120000.00,0,10,'out_of_stock','2026-07-13 22:02:27','2026-07-15 14:06:48','2026-07-15 14:06:48'),
+(2,1,'SP001-BLACK-L','L','Black','#000000',150000.00,120000.00,0,12,'out_of_stock','2026-07-13 22:02:27','2026-07-15 14:06:47','2026-07-15 14:06:47'),
+(3,1,'SP001-WHITE-M','M','White','#FFFFFF',150000.00,120000.00,9,0,'active','2026-07-13 22:02:27','2026-07-15 14:06:52','2026-07-15 14:06:52'),
+(4,1,'SP001-WHITE-L','L','White','#FFFFFF',150000.00,120000.00,11,1,'active','2026-07-13 22:02:27','2026-07-15 14:06:50','2026-07-15 14:06:50'),
+(5,2,'SP002-BLACK-M','M','Black','#000000',250000.00,220000.00,7,0,'active','2026-07-13 22:02:27','2026-07-15 13:54:16','2026-07-15 13:54:16'),
+(6,2,'SP002-WHITE-M','M','White','#FFFFFF',250000.00,220000.00,6,0,'active','2026-07-13 22:02:27','2026-07-15 13:54:21','2026-07-15 13:54:21'),
+(7,2,'SP002-BLUE-L','L','Blue','#2563EB',250000.00,220000.00,6,0,'active','2026-07-13 22:02:27','2026-07-15 13:54:19','2026-07-15 13:54:19'),
+(8,3,'SP003-BLACK-M','M','Black','#000000',350000.00,299000.00,8,0,'active','2026-07-13 22:02:27','2026-07-15 21:38:00','2026-07-15 21:38:00'),
+(9,3,'SP003-BLUE-L','L','Blue','#2563EB',350000.00,299000.00,7,0,'active','2026-07-13 22:02:27','2026-07-15 21:38:02','2026-07-15 21:38:02'),
+(10,3,'SP003-DARK-BLUE-XL','XL','Dark Blue','#1E3A8A',350000.00,299000.00,8,0,'active','2026-07-13 22:02:27','2026-07-15 21:38:05','2026-07-15 21:38:05'),
+(11,1,'SP001-RED-S','S','Red','#FF0000',170000.00,150000.00,13,0,'inactive','2026-07-13 22:20:43','2026-07-13 22:20:59','2026-07-13 22:20:59'),
+(12,8,'AO-KHOAC-PHAO-001-EN-S','S','Đen','#000000',250000.00,199999.00,1,0,'active','2026-07-13 22:54:53','2026-07-14 12:24:13',NULL),
+(13,8,'AO-KHOAC-PHAO-001-EN-M','M','Đen','#000000',250000.00,199999.00,2,5,'out_of_stock','2026-07-13 22:54:53','2026-07-14 16:01:10',NULL),
+(14,8,'AO-KHOAC-PHAO-001-EN-L','L','Đen','#000000',250000.00,199999.00,1,0,'active','2026-07-13 22:54:53','2026-07-14 12:23:55',NULL),
+(15,8,'AO-KHOAC-PHAO-001-EN-XL','XL','Đen','#000000',250000.00,199999.00,1,0,'active','2026-07-13 22:54:53','2026-07-14 12:24:17',NULL),
+(16,8,'AO-KHOAC-PHAO-001-TRANG-S','S','Trắng','#FFFFFF',250000.00,199999.00,5,0,'active','2026-07-13 22:54:53','2026-07-14 12:23:41',NULL),
+(17,8,'AO-KHOAC-PHAO-001-TRANG-M','M','Trắng','#FFFFFF',250000.00,199999.00,5,0,'active','2026-07-13 22:54:53','2026-07-14 12:23:35',NULL),
+(18,8,'AO-KHOAC-PHAO-001-TRANG-L','L','Trắng','#FFFFFF',250000.00,199999.00,0,1,'out_of_stock','2026-07-13 22:54:53','2026-07-14 13:42:07',NULL),
+(19,8,'AO-KHOAC-PHAO-001-TRANG-XL','XL','Trắng','#FFFFFF',250000.00,199999.00,1,0,'active','2026-07-13 22:54:53','2026-07-14 12:23:50',NULL),
+(264,2,'SP002-EN-S','S','Đen','#000000',250000.00,220000.00,10,0,'active','2026-07-15 13:54:33','2026-07-15 13:57:19',NULL),
+(265,2,'SP002-EN-M','M','Đen','#000000',250000.00,220000.00,10,0,'active','2026-07-15 13:54:33','2026-07-15 13:57:23',NULL),
+(266,2,'SP002-EN-L','L','Đen','#000000',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:52',NULL),
+(267,2,'SP002-EN-XL','XL','Đen','#000000',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:57:14',NULL),
+(268,2,'SP002-TRANG-S','S','Trắng','#FFFFFF',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:40',NULL),
+(269,2,'SP002-TRANG-M','M','Trắng','#FFFFFF',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:36',NULL),
+(270,2,'SP002-TRANG-L','L','Trắng','#FFFFFF',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:24',NULL),
+(271,2,'SP002-TRANG-XL','XL','Trắng','#FFFFFF',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:47',NULL),
+(272,2,'SP002-HONG-S','S','Hồng','#EC4899',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:55:23',NULL),
+(273,2,'SP002-HONG-M','M','Hồng','#EC4899',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:55:15',NULL),
+(274,2,'SP002-HONG-L','L','Hồng','#EC4899',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:55:11',NULL),
+(275,2,'SP002-HONG-XL','XL','Hồng','#EC4899',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:55:28',NULL),
+(276,2,'SP002-O-S','S','Đỏ','#EF4444',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:56',NULL),
+(277,2,'SP002-O-M','M','Đỏ','#EF4444',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:57:01',NULL),
+(278,2,'SP002-O-L','L','Đỏ','#EF4444',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:57:07',NULL),
+(279,2,'SP002-O-XL','XL','Đỏ','#EF4444',250000.00,220000.00,10,0,'active','2026-07-15 13:54:34','2026-07-15 13:56:32',NULL),
+(280,1,'SP001-EN-S','S','Đen','#000000',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(281,1,'SP001-EN-M','M','Đen','#000000',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(282,1,'SP001-EN-L','L','Đen','#000000',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(283,1,'SP001-EN-XL','XL','Đen','#000000',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(284,1,'SP001-TRANG-S','S','Trắng','#FFFFFF',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(285,1,'SP001-TRANG-M','M','Trắng','#FFFFFF',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(286,1,'SP001-TRANG-L','L','Trắng','#FFFFFF',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(287,1,'SP001-TRANG-XL','XL','Trắng','#FFFFFF',150000.00,120000.00,10,0,'active','2026-07-15 14:07:59','2026-07-15 16:17:26',NULL),
+(288,1,'SP001-XANH-S','S','Xanh','#10B981',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(289,1,'SP001-XANH-M','M','Xanh','#10B981',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(290,1,'SP001-XANH-L','L','Xanh','#10B981',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(291,1,'SP001-XANH-XL','XL','Xanh','#10B981',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(292,1,'SP001-XAM-S','S','Xám','#9CA3AF',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(293,1,'SP001-XAM-M','M','Xám','#9CA3AF',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(294,1,'SP001-XAM-L','L','Xám','#9CA3AF',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(295,1,'SP001-XAM-XL','XL','Xám','#9CA3AF',150000.00,120000.00,10,0,'active','2026-07-15 14:14:41','2026-07-15 16:17:26',NULL),
+(296,3,'SP003-EN-S','S','Đen','#000000',350000.00,299000.00,10,0,'active','2026-07-15 21:39:17','2026-07-15 21:39:51',NULL),
+(297,3,'SP003-EN-M','M','Đen','#000000',350000.00,299000.00,10,0,'active','2026-07-15 21:39:17','2026-07-15 21:39:51',NULL),
+(298,3,'SP003-EN-L','L','Đen','#000000',350000.00,299000.00,10,0,'active','2026-07-15 21:39:17','2026-07-15 21:39:51',NULL),
+(299,3,'SP003-EN-XL','XL','Đen','#000000',350000.00,299000.00,10,0,'active','2026-07-15 21:39:17','2026-07-15 21:39:51',NULL),
+(300,3,'SP003-TRANG-S','S','Trắng','#FFFFFF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:17','2026-07-15 21:39:51',NULL),
+(301,3,'SP003-TRANG-M','M','Trắng','#FFFFFF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(302,3,'SP003-TRANG-L','L','Trắng','#FFFFFF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(303,3,'SP003-TRANG-XL','XL','Trắng','#FFFFFF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(304,3,'SP003-XANH-S','S','Xanh','#10B981',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(305,3,'SP003-XANH-M','M','Xanh','#10B981',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(306,3,'SP003-XANH-L','L','Xanh','#10B981',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(307,3,'SP003-XANH-XL','XL','Xanh','#10B981',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(308,3,'SP003-XAM-S','S','Xám','#9CA3AF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(309,3,'SP003-XAM-M','M','Xám','#9CA3AF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(310,3,'SP003-XAM-L','L','Xám','#9CA3AF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(311,3,'SP003-XAM-XL','XL','Xám','#9CA3AF',350000.00,299000.00,10,0,'active','2026-07-15 21:39:18','2026-07-15 21:39:51',NULL),
+(312,9,'SP005-EN-FREE-SIZE','Free Size','Đen','#000000',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(313,9,'SP005-EN-S','S','Đen','#000000',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(314,9,'SP005-EN-M','M','Đen','#000000',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(315,9,'SP005-EN-L','L','Đen','#000000',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(316,9,'SP005-TRANG-FREE-SIZE','Free Size','Trắng','#FFFFFF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(317,9,'SP005-TRANG-S','S','Trắng','#FFFFFF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(318,9,'SP005-TRANG-M','M','Trắng','#FFFFFF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(319,9,'SP005-TRANG-L','L','Trắng','#FFFFFF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(320,9,'SP005-XANH-FREE-SIZE','Free Size','Xanh','#10B981',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(321,9,'SP005-XANH-S','S','Xanh','#10B981',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(322,9,'SP005-XANH-M','M','Xanh','#10B981',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(323,9,'SP005-XANH-L','L','Xanh','#10B981',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(324,9,'SP005-XAM-FREE-SIZE','Free Size','Xám','#9CA3AF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(325,9,'SP005-XAM-S','S','Xám','#9CA3AF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(326,9,'SP005-XAM-M','M','Xám','#9CA3AF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(327,9,'SP005-XAM-L','L','Xám','#9CA3AF',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(328,9,'SP005-HONG-FREE-SIZE','Free Size','Hồng','#EC4899',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(329,9,'SP005-HONG-S','S','Hồng','#EC4899',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(330,9,'SP005-HONG-M','M','Hồng','#EC4899',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(331,9,'SP005-HONG-L','L','Hồng','#EC4899',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:09',NULL),
+(332,9,'SP005-O-FREE-SIZE','Free Size','Đỏ','#EF4444',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(333,9,'SP005-O-S','S','Đỏ','#EF4444',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(334,9,'SP005-O-M','M','Đỏ','#EF4444',99000.00,NULL,10,0,'active','2026-07-15 21:55:03','2026-07-16 00:36:10',NULL),
+(335,9,'SP005-O-L','L','Đỏ','#EF4444',99000.00,NULL,0,10,'out_of_stock','2026-07-15 21:55:03','2026-07-16 13:00:53',NULL);
+
+-- vouchers: 1 historical row(s).
+INSERT IGNORE INTO `vouchers` (`id`, `code`, `name`, `description`, `discount_type`, `discount_value`, `max_discount_amount`, `min_order_amount`, `quantity`, `used_quantity`, `starts_at`, `expires_at`, `status`, `conditions`, `created_at`, `updated_at`, `deleted_at`) VALUES
+(1,'SALE10','Giảm 10%','Giảm 10% cho đơn hàng từ 200.000đ','percentage',10.00,50000.00,200000.00,100,1,'2026-07-09 19:04:06','2026-08-08 19:04:06','active','{\"type\": \"all\"}','2026-07-09 19:04:06','2026-07-14 18:10:37',NULL);
+
+-- wishlist_items: 3 historical row(s).
+INSERT IGNORE INTO `wishlist_items` (`id`, `user_id`, `product_id`, `created_at`) VALUES
+(1,5,10,'2026-07-16 11:53:57'),
+(2,5,9,'2026-07-16 11:53:59'),
+(4,5,8,'2026-07-16 12:07:09');
+
+-- Review restored data without exposing password hashes.
+SELECT role, status, COUNT(*) AS account_count FROM users GROUP BY role, status ORDER BY role, status;
+SELECT COUNT(*) AS category_count FROM categories;
+SELECT COUNT(*) AS product_count FROM products;
+SELECT COUNT(*) AS order_count FROM orders;
+SELECT id, email, role, status, (password_hash IS NOT NULL AND password_hash <> '') AS has_password FROM users WHERE role IN ('ADMIN','STAFF') AND deleted_at IS NULL ORDER BY id;

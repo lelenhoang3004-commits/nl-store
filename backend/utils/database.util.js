@@ -8,6 +8,13 @@ import { databaseConfig } from "../config/database.config.js";
 import { AppError } from "./app-error.util.js";
 import { logger } from "./logger.util.js";
 
+const REQUIRED_SCHEMA_TABLES = Object.freeze([
+  "users", "categories", "products", "carts", "cart_items", "orders", "order_details",
+  "order_histories", "order_transactions", "payment_methods", "payment_transactions",
+  "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
+  "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods"
+]);
+
 class DatabaseClient {
   constructor(config) {
     this.config = config;
@@ -59,6 +66,25 @@ class DatabaseClient {
         this.config.healthCheckTimeout,
         "MySQL ping timed out."
       );
+
+      const [rows] = await withTimeout(
+        connection.execute(
+          `SELECT LOWER(table_name) AS table_name FROM information_schema.tables
+           WHERE table_schema = ? AND table_name IN (${REQUIRED_SCHEMA_TABLES.map(() => "?").join(", ")})`,
+          [this.config.database, ...REQUIRED_SCHEMA_TABLES]
+        ),
+        this.config.healthCheckTimeout,
+        "Database schema health check timed out."
+      );
+      const missingTables = findMissingRequiredTables(rows);
+
+      if (missingTables.length) {
+        return {
+          healthy: false,
+          message: "Database schema is incomplete.",
+          missingTables
+        };
+      }
 
       return {
         healthy: true,
@@ -146,6 +172,11 @@ export async function checkDatabaseHealth() {
 
 export async function closeDatabasePool() {
   return databaseClient.closePool();
+}
+
+export function findMissingRequiredTables(rows) {
+  const presentTables = new Set(rows.map((row) => String(row.table_name).toLowerCase()));
+  return REQUIRED_SCHEMA_TABLES.filter((table) => !presentTables.has(table));
 }
 
 function withTimeout(promise, timeout, timeoutMessage) {

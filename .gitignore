@@ -19,6 +19,8 @@ frontend/.env.*
 
 # Database backup
 *.sql
+!database/repair_tidb_schema.sql
+!database/restore_tidb_data.sql
 !database/migrations/20260722_notification_audience_reads.sql
 !database/migrations/20260722_category_parent_accessories.sql
 !database/migrations/20260722_category_showcase_images.sql

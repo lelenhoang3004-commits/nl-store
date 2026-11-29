@@ -140,7 +140,9 @@ export class AdminProductService {
     const salePrice = rawSalePrice === undefined || rawSalePrice === null || rawSalePrice === "" ? null : Number(rawSalePrice);
     const stock = Number(value("stock") ?? 0);
     const rawRatingAverage = value("ratingAverage", "rating_average");
-    const ratingAverage = rawRatingAverage === undefined || rawRatingAverage === null || rawRatingAverage === "" ? null : Number(rawRatingAverage);
+    const ratingAverage = rawRatingAverage === undefined || rawRatingAverage === null || rawRatingAverage === ""
+      ? Number(current.ratingAverage ?? current.rating_average ?? 4.8)
+      : Number(rawRatingAverage);
     const ratingCount = Number(value("ratingCount", "rating_count") ?? 0);
     const status = String(value("status") || "active").trim().toLowerCase();
 
@@ -168,7 +170,7 @@ export class AdminProductService {
       salePrice,
       stock,
       sold: Number(value("sold") ?? 0),
-      ratingAverage: ratingAverage !== null ? Number(ratingAverage.toFixed(1)) : null,
+      ratingAverage: Number(ratingAverage.toFixed(1)),
       ratingCount,
       ratingCountProvided,
       status,
