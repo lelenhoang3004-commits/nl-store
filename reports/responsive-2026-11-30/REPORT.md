@@ -1,7 +1,7 @@
 # N&L Store Responsive Audit
 
 Date: 2026-11-30  
-Scope: local frontend source, read-only browser checks. No database or backend data was changed.
+Scope: local frontend source and the deployed Cloudflare Pages frontend, read-only browser checks. No database or backend data was changed.
 
 ## Changes
 
@@ -16,7 +16,8 @@ Scope: local frontend source, read-only browser checks. No database or backend d
 
 | Check | Result |
 | --- | --- |
-| Playwright Chromium: 15 customer/admin routes × 31 widths (160–3840 CSS px) | PASS, 465 viewport checks; no page-level horizontal overflow |
+| Playwright Chromium local: 15 customer/admin routes × 31 widths (160–3840 CSS px) | PASS, 465 viewport checks; no page-level horizontal overflow |
+| Playwright Chromium deployed Pages: same routes and widths | PASS, 465 viewport checks; no page-level horizontal overflow |
 | Portrait/landscape resize, including resize back to portrait | PASS |
 | Playwright Edge: 5 routes × 6 viewport/orientation sizes | PASS, 30 checks; no page errors |
 | Frontend Node tests | PASS, 11/11 |
@@ -30,12 +31,13 @@ The viewport test covers customer home, product list/detail routes, login, regis
 
 ## Screenshots
 
-Chromium screenshots of the customer home, customer login, and admin login are saved here at **200, 320, 390, 430, 768, 834, 1024, 1366, 1440, 1920, 2560, 3440, and 3840px**. Files are JPEGs to keep the report compact.
+Chromium screenshots of the deployed customer home, customer login, and admin login are saved here at **200, 320, 390, 430, 768, 834, 1024, 1366, 1440, 1920, 2560, 3440, and 3840px**. Files are JPEGs to keep the report compact.
 
-These are local screenshots. Local Pages requests use a different origin and the deployed API rejects that origin through CORS, so product data/API behavior is not represented in these captures. The screenshot/browser checks are for layout only.
+The production screenshot set contains anonymous routes only. The local screenshot run initially encountered expected cross-origin API restrictions from localhost; the final set was captured from the deployed Pages domain.
 
 ## Not verified
 
 - The authenticated customer checkout, cart, order details, and admin dashboard/management screens need a QA session to test their populated layouts and interactions.
 - Physical Android/iOS/Safari devices, Firefox, WebKit/Safari, touch target usability, 200%/400% browser zoom, and screen-reader behavior were not tested.
-- Cloudflare Pages deployment has not yet been confirmed from this local audit.
+- Authenticated customer and admin pages need a QA session before their populated responsive layouts can be verified. Guest requests to these routes redirect to login, so the route checks do not count as a test of their data tables, forms, or dialogs.
+- Firefox, WebKit/Safari, and physical mobile or smartwatch hardware were not available for this run.
