@@ -64,7 +64,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async findItemsByUserId(userId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     const [rows] = await this.client.getPool().execute(WISHLIST_PRODUCT_SELECT, [userId]);
 
@@ -78,7 +77,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async findProductIdsByUserId(userId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     const [rows] = await this.client.getPool().execute(
       `SELECT product_id FROM wishlist_items WHERE user_id = ? ORDER BY created_at DESC`,
@@ -95,7 +93,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async findItem(userId, productId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     const [rows] = await this.client.getPool().execute(
       `SELECT id, user_id, product_id, created_at FROM wishlist_items WHERE user_id = ? AND product_id = ? LIMIT 1`,
@@ -112,7 +109,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async insert(userId, productId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     await this.client.getPool().execute(
       `INSERT IGNORE INTO wishlist_items (user_id, product_id) VALUES (?, ?)`,
@@ -127,7 +123,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async deleteByUserAndProduct(userId, productId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     await this.client.getPool().execute(
       `DELETE FROM wishlist_items WHERE user_id = ? AND product_id = ?`,
@@ -142,7 +137,6 @@ export class WishlistRepository extends BaseRepository {
   }
 
   async countByUserId(userId) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     const [rows] = await this.client.getPool().execute(
       `SELECT COUNT(*) AS total FROM wishlist_items WHERE user_id = ?`,

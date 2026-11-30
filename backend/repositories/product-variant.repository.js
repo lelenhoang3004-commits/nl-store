@@ -54,7 +54,6 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async findByProductId(productId, { customerOnly = false, connection = null, forUpdate = false } = {}) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(`${SELECT} WHERE product_id = ? AND deleted_at IS NULL ${customerOnly ? "AND status = 'active'" : ""} ORDER BY color, size, id ${forUpdate ? "FOR UPDATE" : ""}`, [productId]);
     return rows.map((row) => new ProductVariant(row));
@@ -64,7 +63,6 @@ export class ProductVariantRepository extends BaseRepository {
     if (!productIds.length) return new Map();
 
     try {
-      await this.ensureSchema();
       const placeholders = productIds.map(() => "?").join(",");
       const [rows] = await this.client.getPool().execute(`${SELECT} WHERE product_id IN (${placeholders}) AND deleted_at IS NULL ${customerOnly ? "AND status = 'active'" : ""} ORDER BY product_id, color, size, id`, productIds);
       return rows.reduce((map, row) => {
@@ -89,7 +87,6 @@ export class ProductVariantRepository extends BaseRepository {
     if (!productIds.length) return new Map();
 
     try {
-      await this.ensureSchema();
       const placeholders = productIds.map(() => "?").join(",");
       const [rows] = await this.client.getPool().execute(
         `SELECT product_id, COUNT(*) AS variant_count FROM product_variants WHERE product_id IN (${placeholders}) AND deleted_at IS NULL ${customerOnly ? "AND status = 'active'" : ""} GROUP BY product_id`,
@@ -111,7 +108,6 @@ export class ProductVariantRepository extends BaseRepository {
     }
   }
   async findById(id, { connection = null, forUpdate = false } = {}) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(`${SELECT} WHERE id = ? AND deleted_at IS NULL LIMIT 1 ${forUpdate ? "FOR UPDATE" : ""}`, [id]);
     return rows[0] ? new ProductVariant(rows[0]) : null;
@@ -121,7 +117,6 @@ export class ProductVariantRepository extends BaseRepository {
     const variantIds = uniquePositiveIds(ids);
     if (!variantIds.length) return new Map();
 
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const placeholders = variantIds.map(() => "?").join(",");
     const [rows] = await executor.execute(`${SELECT} WHERE id IN (${placeholders}) AND deleted_at IS NULL`, variantIds);
@@ -134,7 +129,6 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async findBySku(sku, excludedId = null) {
-    await this.ensureSchema();
     const params = [sku];
     if (excludedId) params.push(excludedId);
     const [rows] = await this.client.getPool().execute(`${SELECT} WHERE sku = ? AND deleted_at IS NULL ${excludedId ? "AND id <> ?" : ""} LIMIT 1`, params);
@@ -142,7 +136,6 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async findByProductColorSize(productId, color, size, excludedId = null) {
-    await this.ensureSchema();
     const params = [productId, String(color || "").trim().toLowerCase(), String(size || "").trim().toLowerCase()];
     if (excludedId) params.push(excludedId);
     const [rows] = await this.client.getPool().execute(`${SELECT} WHERE product_id = ? AND deleted_at IS NULL AND LOWER(TRIM(color)) = ? AND LOWER(TRIM(size)) = ? ${excludedId ? "AND id <> ?" : ""} LIMIT 1`, params);
@@ -151,7 +144,6 @@ export class ProductVariantRepository extends BaseRepository {
 
 
   async findAnyBySku(sku, excludedId = null, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const params = [sku];
     if (excludedId) params.push(excludedId);
@@ -160,7 +152,6 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async findAnyByProductColorSize(productId, color, size, excludedId = null, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const params = [productId, String(color || "").trim().toLowerCase(), String(size || "").trim().toLowerCase()];
     if (excludedId) params.push(excludedId);
@@ -169,27 +160,23 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async restore(id, payload, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(`UPDATE product_variants SET product_id=?, sku=?, size=?, color=?, color_code=?, image_url=?, price=?, sale_price=?, stock=?, sold=?, status=?, deleted_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?`, [...this.params(payload), id]);
     return this.findById(id, { connection });
   }
   async create(payload, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [result] = await executor.execute(`INSERT INTO product_variants (product_id, sku, size, color, color_code, image_url, price, sale_price, stock, sold, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, this.params(payload));
     return this.findById(result.insertId, { connection });
   }
 
   async update(id, payload, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(`UPDATE product_variants SET product_id=?, sku=?, size=?, color=?, color_code=?, image_url=?, price=?, sale_price=?, stock=?, sold=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [...this.params(payload), id]);
     return this.findById(id, { connection });
   }
 
   async updateStock(id, payload) {
-    await this.ensureSchema();
     const stock = Number(payload.stock ?? 0);
     const nextStatus = stock > 0 ? "active" : "out_of_stock";
     const [result] = await this.client.getPool().execute(`UPDATE product_variants SET stock=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [stock, nextStatus, id]);
@@ -197,20 +184,17 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async updateStatus(id, status) {
-    await this.ensureSchema();
     const [result] = await this.client.getPool().execute(`UPDATE product_variants SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [status, id]);
     return result.affectedRows > 0;
   }
 
   async softDelete(id) {
-    await this.ensureSchema();
     const [result] = await this.client.getPool().execute(`UPDATE product_variants SET deleted_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [id]);
     return result.affectedRows > 0;
   }
 
 
   async countOrderReferencesByVariantIds(variantIds, connection = null) {
-    await this.ensureSchema();
     if (!variantIds.length) return 0;
     const executor = connection || this.client.getPool();
     const placeholders = variantIds.map(() => "?").join(",");
@@ -219,7 +203,6 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async deleteCartItemsByVariantIds(variantIds, connection = null) {
-    await this.ensureSchema();
     if (!variantIds.length) return 0;
     const executor = connection || this.client.getPool();
     const placeholders = variantIds.map(() => "?").join(",");
@@ -228,19 +211,16 @@ export class ProductVariantRepository extends BaseRepository {
   }
 
   async softDeleteByProductId(productId, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [result] = await executor.execute(`UPDATE product_variants SET deleted_at=CURRENT_TIMESTAMP, status='inactive', stock=0, updated_at=CURRENT_TIMESTAMP WHERE product_id=? AND deleted_at IS NULL`, [productId]);
     return Number(result.affectedRows || 0);
   }
   async updateInventory(id, quantity, connection) {
-    await this.ensureSchema();
     const [result] = await connection.execute(`UPDATE product_variants SET stock=stock-?, sold=sold+?, status=CASE WHEN stock-? <= 0 THEN 'out_of_stock' ELSE status END, updated_at=CURRENT_TIMESTAMP WHERE id=? AND stock>=? AND deleted_at IS NULL`, [quantity, quantity, quantity, id, quantity]);
     return result.affectedRows > 0;
   }
 
   async syncProductInventory(productId, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(`UPDATE products p SET p.stock=COALESCE((SELECT SUM(pv.stock) FROM product_variants pv WHERE pv.product_id=p.id AND pv.deleted_at IS NULL),0), p.sold=COALESCE((SELECT SUM(pv.sold) FROM product_variants pv WHERE pv.product_id=p.id AND pv.deleted_at IS NULL),0), p.updated_at=CURRENT_TIMESTAMP WHERE p.id=? AND p.deleted_at IS NULL`, [productId]);
   }

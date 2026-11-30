@@ -1,4 +1,5 @@
 import { customerApi, customerAuth } from "./customer-auth.js";
+import { getCartErrorMessage } from "./cart-error-message.js";
 
 export const customerCart = {
   async load(options = {}) {
@@ -81,37 +82,5 @@ export function createEmptyCart() {
   };
 }
 
-export function getCartErrorMessage(error) {
-  const code = error?.code || "";
-
-  if (error?.status === 401) {
-    return "Vui long dang nhap de them san pham vao gio hang.";
-  }
-
-  if (code === "PRODUCT_OUT_OF_STOCK") {
-    return "San pham da het hang.";
-  }
-
-  if (code === "CART_STOCK_EXCEEDED") {
-    return "So luong vuot qua ton kho hien co.";
-  }
-
-  if (code === "CART_SIZE_REQUIRED") {
-    return "Vui long chon size.";
-  }
-
-  if (code === "CART_COLOR_REQUIRED") {
-    return "Vui long chon mau.";
-  }
-
-  if (code === "CART_VARIANT_REQUIRED") {
-    return "Vui long chon day du phien ban san pham.";
-  }
-
-  if (code === "PRODUCT_NOT_AVAILABLE") {
-    return "San pham khong kha dung.";
-  }
-
-  return error?.message || "Khong the them san pham vao gio hang.";
-}
+export { getCartErrorMessage };
 

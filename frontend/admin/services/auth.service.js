@@ -13,7 +13,10 @@ class AuthService {
   }
 
   logout(options = {}) {
-    return apiClient.post("/auth/logout", null, options).finally(() => {
+    return apiClient.post("/auth/logout", null, {
+      ...options,
+      headers: { "X-Auth-Audience": "admin", ...(options.headers || {}) }
+    }).finally(() => {
       tokenService.clearTokens();
     });
   }
@@ -21,6 +24,7 @@ class AuthService {
   refresh(options = {}) {
     return apiClient.post("/auth/refresh", null, {
       ...options,
+      headers: { "X-Auth-Audience": "admin", ...(options.headers || {}) },
       useRefreshToken: false
     }).then((response) => {
       this.storeTokens(response.data);

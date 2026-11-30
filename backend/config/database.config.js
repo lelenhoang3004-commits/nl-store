@@ -43,7 +43,6 @@ export const databaseConfig = Object.freeze({
   connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT || 10000),
   acquireTimeout: Number(process.env.DB_ACQUIRE_TIMEOUT || 10000),
   healthCheckTimeout: Number(process.env.DB_HEALTH_CHECK_TIMEOUT || 3000),
-  reconnectDelay: Number(process.env.DB_RECONNECT_DELAY || 2000),
   enableKeepAlive: true,
   keepAliveInitialDelay: 0,
   charset: "utf8mb4",

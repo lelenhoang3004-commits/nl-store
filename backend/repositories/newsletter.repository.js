@@ -47,7 +47,6 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async findAll(options) {
-    await this.ensureSchema();
     const startedAt = Date.now();
     const { whereSql, params } = this.buildWhereClause(options);
     const sortColumn = SORT_COLUMNS[options.sort.field] || SORT_COLUMNS.createdAt;
@@ -67,20 +66,17 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async countAll(options) {
-    await this.ensureSchema();
     const { whereSql, params } = this.buildWhereClause(options);
     const [rows] = await this.execute(`SELECT COUNT(*) AS total FROM newsletter_subscribers ${whereSql}`, params);
     return Number(rows[0]?.total || 0);
   }
 
   async findById(id) {
-    await this.ensureSchema();
     const [rows] = await this.execute(`SELECT ${NEWSLETTER_COLUMNS} FROM newsletter_subscribers WHERE id = ? LIMIT 1`, [id]);
     return rows[0] ? new NewsletterSubscriber(rows[0]) : null;
   }
 
   async findByEmail(email) {
-    await this.ensureSchema();
     const [rows] = await this.execute(`SELECT ${NEWSLETTER_COLUMNS} FROM newsletter_subscribers WHERE email = ? LIMIT 1`, [email]);
     return rows[0] ? new NewsletterSubscriber(rows[0]) : null;
   }
@@ -90,7 +86,6 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async create(payload) {
-    await this.ensureSchema();
     const source = payload.source || "website";
     const [result] = await this.execute(
       `INSERT INTO newsletter_subscribers (email, full_name, source, status, subscribed_at)
@@ -101,7 +96,6 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async resubscribe(id, payload) {
-    await this.ensureSchema();
     const source = payload.source || "website";
     await this.execute(
       `UPDATE newsletter_subscribers
@@ -113,7 +107,6 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async updateStatus(id, status) {
-    await this.ensureSchema();
     await this.execute(
       `UPDATE newsletter_subscribers
       SET status = ?,
@@ -130,7 +123,6 @@ export class NewsletterRepository extends BaseRepository {
   }
 
   async markAllReviewed() {
-    await this.ensureSchema();
     const [result] = await this.execute(
       `UPDATE newsletter_subscribers
       SET reviewed_at = NOW()
@@ -139,7 +131,6 @@ export class NewsletterRepository extends BaseRepository {
     return Number(result.affectedRows || 0);
   }
   async delete(id) {
-    await this.ensureSchema();
     const [result] = await this.execute(`DELETE FROM newsletter_subscribers WHERE id = ?`, [id]);
     return result.affectedRows > 0;
   }

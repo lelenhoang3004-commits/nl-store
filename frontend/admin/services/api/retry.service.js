@@ -22,6 +22,10 @@ export async function retryRequest(task, options = {}) {
   throw lastError;
 }
 
+export function retryOptionsForMethod(method, options = {}) {
+  return String(method || "GET").toUpperCase() === "GET" ? options : { attempts: 0, statuses: [] };
+}
+
 function shouldRetry(error, statuses) {
   if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return false;
   if (error.isTimeout || error.isNetworkError || !error.status) {

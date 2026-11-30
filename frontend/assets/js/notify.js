@@ -38,18 +38,27 @@ export function notifyInfo(message, options = {}) {
 export function showNotification(options = {}) {
   const type = TOAST_TYPES[options.type] ? options.type : "info";
   const duration = options.duration ?? DEFAULT_DURATION;
+  const message = String(options.message ?? "");
+  const container = getToastContainer();
+  const fingerprint = `${type}:${message}`;
+  const existingToast = Array.from(container.querySelectorAll?.(".toast") || [])
+    .find((item) => item.dataset.toastFingerprint === fingerprint && !item.classList.contains("is-leaving"));
+  if (existingToast) {
+    return { close() { closeToast(existingToast); } };
+  }
+
   const toastElement = document.createElement("article");
 
   toastElement.className = `toast toast-${type}`;
+  toastElement.dataset.toastFingerprint = fingerprint;
   toastElement.setAttribute("role", type === "error" ? "alert" : "status");
   toastElement.innerHTML = createToastTemplate({
     type,
     title: options.title ?? TOAST_TYPES[type].title,
-    message: options.message ?? "",
+    message,
     duration
   });
 
-  const container = getToastContainer();
   container.appendChild(toastElement);
 
   requestAnimationFrame(() => {

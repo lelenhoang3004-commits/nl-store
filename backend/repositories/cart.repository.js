@@ -87,7 +87,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async findActiveCartByUserId(userId) {
-    await this.ensureSchema();
     const [rows] = await this.client.getPool().execute(
       `SELECT id, user_id, status, created_at, updated_at
       FROM carts
@@ -105,7 +104,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async createActiveCart(userId, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [result] = await executor.execute(
       `INSERT INTO carts (user_id, status)
@@ -194,7 +192,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async findItemByVariantKey(cartId, variantKey, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(
       `SELECT id, cart_id, product_id, variant_id, variant_key, size, color, product_name,
@@ -209,7 +206,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async addItem(cartId, payload, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(
       `INSERT INTO cart_items
@@ -233,7 +229,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async updateItemQuantity(itemId, quantity, unitPrice, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(
       `UPDATE cart_items
@@ -246,7 +241,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async findItemByIdForUser(userId, itemId) {
-    await this.ensureSchema();
     const [rows] = await this.client.getPool().execute(
       `SELECT ci.id, ci.cart_id, ci.product_id, ci.variant_id, ci.variant_key, ci.size, ci.color,
         ci.product_name, ci.product_sku, ci.product_image_url, ci.unit_price, ci.quantity,
@@ -262,7 +256,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async updateItemSelection(itemId, isSelected, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(
       `UPDATE cart_items
@@ -274,7 +267,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async updateAllSelection(cartId, isSelected, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(
       `UPDATE cart_items
@@ -286,7 +278,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async deleteItem(itemId, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     await executor.execute(
       `DELETE FROM cart_items WHERE id = ?`,
@@ -295,7 +286,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async findItemsByCartId(cartId) {
-    await this.ensureSchema();
     const [rows] = await this.client.getPool().execute(
       `SELECT id, cart_id, product_id, variant_id, variant_key, size, color, product_name,
         product_sku, product_image_url, unit_price, quantity, total_price, is_selected, created_at, updated_at
@@ -315,7 +305,6 @@ export class CartRepository extends BaseRepository {
   }
 
   async findSelectedItemsByCartId(cartId, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(
       `SELECT id, cart_id, product_id, variant_id, variant_key, size, color, product_name,

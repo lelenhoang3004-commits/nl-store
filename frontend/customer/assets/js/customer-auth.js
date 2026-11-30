@@ -173,6 +173,7 @@ export const customerAuth = {
     try {
       await customerApi("/auth/logout", {
         method: "POST",
+        headers: { "X-Auth-Audience": "customer" },
         auth: false,
         refreshOnUnauthorized: false
       });
@@ -190,7 +191,7 @@ export const customerAuth = {
     try {
       const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
-        headers: jsonHeaders(),
+        headers: { ...jsonHeaders(), "X-Auth-Audience": "customer" },
         credentials: "include"
       });
 

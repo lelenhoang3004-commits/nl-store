@@ -135,9 +135,10 @@ export async function refreshAdminSidebarCounts() {
       updateSidebarBadges();
       return sidebarCounts;
     })
-    .catch(() => {
+    .catch((error) => {
       sidebarCounts = {};
       updateSidebarBadges();
+      if ([401, 403].includes(error?.status)) stopAdminSidebarCounts();
       return sidebarCounts;
     })
     .finally(() => {

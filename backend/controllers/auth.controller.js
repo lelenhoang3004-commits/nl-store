@@ -5,6 +5,7 @@ import { AuthService } from "../services/auth.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
 import { clearRefreshCookie, createRefreshCookieOptions } from "../utils/token.util.js";
 import { logger } from "../utils/logger.util.js";
+import { AUTH_ROLES } from "../config/auth.config.js";
 
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
@@ -97,17 +98,44 @@ export class AuthController extends BaseController {
     }
   });
   refresh = asyncHandler(async (req, res) => {
-    const result = await this.service.refresh(req.signedCookies?.[appConfig.refreshCookieName]); this.setRefreshCookie(res, result, result.remember);
+    const audience = resolveRefreshAudience(req);
+    const cookieName = refreshCookieNameForAudience(audience);
+    const refreshToken = req.body?.refreshToken
+      || req.signedCookies?.[cookieName]
+      || req.signedCookies?.[appConfig.refreshCookieName];
+    const result = await this.service.refresh(refreshToken, audience);
+    this.setRefreshCookie(res, result, result.remember);
     return this.sendSuccess(res, publicTokenResult(result), "Token refreshed successfully.");
   });
-  logout = asyncHandler(async (req, res) => { await this.service.logout(req.signedCookies?.[appConfig.refreshCookieName]); clearRefreshCookie(res); return this.sendSuccess(res, null, "Logout successful."); });
+  logout = asyncHandler(async (req, res) => {
+    const audience = resolveRefreshAudience(req);
+    const cookieName = refreshCookieNameForAudience(audience);
+    await this.service.logout(req.body?.refreshToken || req.signedCookies?.[cookieName] || req.signedCookies?.[appConfig.refreshCookieName], audience);
+    clearRefreshCookie(res, cookieName);
+    return this.sendSuccess(res, null, "Logout successful.");
+  });
   me = asyncHandler(async (req, res) => {
     const user = await this.service.getCurrentUser(req.user.id);
     return this.sendSuccess(res, { user }, "Current session retrieved successfully.");
   });
-  setRefreshCookie(res, result, remember) { res.cookie(appConfig.refreshCookieName, result.refreshToken, createRefreshCookieOptions(remember)); }
+  setRefreshCookie(res, result, remember) {
+    const role = String(result.user?.role || "").toUpperCase();
+    const cookieName = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role)
+      ? appConfig.adminRefreshCookieName
+      : appConfig.customerRefreshCookieName;
+    res.cookie(cookieName, result.refreshToken, createRefreshCookieOptions(remember));
+  }
 }
 function publicTokenResult(r) { return { user: r.user, accessToken: r.accessToken, tokenType: r.tokenType, expiresIn: r.expiresIn }; }
+
+function resolveRefreshAudience(request) {
+  const value = String(request.get?.("X-Auth-Audience") || request.body?.audience || "customer").toLowerCase();
+  return value === "admin" ? "admin" : "customer";
+}
+
+function refreshCookieNameForAudience(audience) {
+  return audience === "admin" ? appConfig.adminRefreshCookieName : appConfig.customerRefreshCookieName;
+}
 
 function createOAuthState(provider) {
   const payload = Buffer.from(JSON.stringify({

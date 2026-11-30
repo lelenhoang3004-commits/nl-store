@@ -1,6 +1,6 @@
 /**
  * MySQL database client.
- * This layer owns the connection pool lifecycle, health checks, reconnect behavior, and transaction wrapper.
+ * This layer owns the connection pool lifecycle, health checks, and transaction wrapper.
  * It intentionally does not contain business CRUD methods or SQL queries.
  */
 import mysql from "mysql2/promise";
@@ -16,17 +16,18 @@ const REQUIRED_SCHEMA_TABLES = Object.freeze([
   "password_reset_tokens"
 ]);
 
-class DatabaseClient {
-  constructor(config) {
+export class DatabaseClient {
+  constructor(config, poolFactory = mysql.createPool) {
     this.config = config;
     this.poolConfig = createPoolConfig(config);
+    this.poolFactory = poolFactory;
     this.pool = null;
-    this.reconnectTimer = null;
+    this.closePromise = null;
   }
 
   getPool() {
     if (!this.pool) {
-      this.pool = mysql.createPool(this.poolConfig);
+      this.pool = this.poolFactory(this.poolConfig);
       logger.info("MySQL connection pool initialized.", {
         host: this.poolConfig.host,
         port: this.poolConfig.port,
@@ -40,36 +41,27 @@ class DatabaseClient {
   }
 
   async getConnection() {
+    let pendingConnection;
     try {
+      pendingConnection = this.getPool().getConnection();
       return await withTimeout(
-        this.getPool().getConnection(),
+        pendingConnection,
         this.config.acquireTimeout,
         "Timed out while acquiring a MySQL connection."
       );
     } catch (error) {
+      if (pendingConnection) {
+        pendingConnection.then((connection) => connection.release()).catch(() => {});
+      }
       logger.error("Unable to acquire MySQL connection.", error.message);
-      this.scheduleReconnect();
       throw new AppError("Database connection is unavailable.", 503, "DATABASE_CONNECTION_UNAVAILABLE");
     }
   }
 
   async healthCheck() {
-    let connection = null;
-
     try {
-      connection = await withTimeout(
-        this.getConnection(),
-        this.config.healthCheckTimeout,
-        "MySQL health check timed out."
-      );
-      await withTimeout(
-        connection.ping(),
-        this.config.healthCheckTimeout,
-        "MySQL ping timed out."
-      );
-
       const [rows] = await withTimeout(
-        connection.execute(
+        this.getPool().execute(
           `SELECT LOWER(table_name) AS table_name FROM information_schema.tables
            WHERE table_schema = ? AND table_name IN (${REQUIRED_SCHEMA_TABLES.map(() => "?").join(", ")})`,
           [this.config.database, ...REQUIRED_SCHEMA_TABLES]
@@ -93,14 +85,11 @@ class DatabaseClient {
       };
     } catch (error) {
       logger.error("MySQL health check failed.", error.message);
-      this.scheduleReconnect();
 
       return {
         healthy: false,
         message: error.message
       };
-    } finally {
-      connection?.release();
     }
   }
 
@@ -122,42 +111,14 @@ class DatabaseClient {
   }
 
   async closePool() {
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-
-    if (!this.pool) {
-      return;
-    }
-
-    await this.pool.end();
+    if (this.closePromise) return this.closePromise;
+    const pool = this.pool;
+    if (!pool) return;
     this.pool = null;
-    logger.info("MySQL connection pool closed.");
-  }
-
-  scheduleReconnect() {
-    if (this.reconnectTimer) {
-      return;
-    }
-
-    this.reconnectTimer = setTimeout(async () => {
-      this.reconnectTimer = null;
-      await this.reconnect();
-    }, this.config.reconnectDelay);
-
-    this.reconnectTimer.unref?.();
-  }
-
-  async reconnect() {
-    try {
-      await this.closePool();
-      this.getPool();
-      logger.info("MySQL connection pool re-created.");
-    } catch (error) {
-      logger.error("MySQL reconnect attempt failed.", error.message);
-      this.scheduleReconnect();
-    }
+    this.closePromise = Promise.resolve(pool.end())
+      .then(() => logger.info("MySQL connection pool closed."))
+      .finally(() => { this.closePromise = null; });
+    return this.closePromise;
   }
 }
 
@@ -198,7 +159,6 @@ function createPoolConfig(config) {
   const {
     acquireTimeout,
     healthCheckTimeout,
-    reconnectDelay,
     source,
     ...poolConfig
   } = config;

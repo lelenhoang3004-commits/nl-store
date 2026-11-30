@@ -6,7 +6,10 @@ import app from "./app.js";
 import { appConfig } from "./config/app.config.js";
 import { closeDatabasePool } from "./utils/database.util.js";
 import { logger } from "./utils/logger.util.js";
+import { initializeDatabaseSchemas } from "./utils/schema-initializer.js";
 import { verifyBrevoSmtpConnection } from "./utils/smtp-mailer.util.js";
+
+await initializeDatabaseSchemas();
 
 const server = app.listen(appConfig.port, () => {
   logger.info(`Backend server is running on port ${appConfig.port} in ${appConfig.env} mode.`);

@@ -9,7 +9,7 @@ export const securityConfig = Object.freeze({
   cors: {
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", appConfig.csrfHeaderName, "X-CSRF-Token"]
+    allowedHeaders: ["Content-Type", "Authorization", "X-Auth-Audience", appConfig.csrfHeaderName, "X-CSRF-Token"]
   },
   helmet: {
     crossOriginResourcePolicy: { policy: "cross-origin" },

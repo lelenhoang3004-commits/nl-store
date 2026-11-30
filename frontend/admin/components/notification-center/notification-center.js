@@ -113,6 +113,10 @@ function startNotificationPolling(root) {
 async function fetchNotifications({ root = document, silent = false } = {}) {
   if (fetchPromise) return fetchPromise;
   if (!tokenService.getAccessToken()) {
+    if (pollingTimer) {
+      window.clearInterval(pollingTimer);
+      pollingTimer = null;
+    }
     stateActions.setNotifications({ items: [], unreadCount: 0 });
     localState = { ...localState, loading: false, error: "" };
     renderNotificationCenter(root);
@@ -132,7 +136,12 @@ async function fetchNotifications({ root = document, silent = false } = {}) {
       renderNotificationCenter(root);
     })
     .catch((error) => {
-      localState = { ...localState, loading: false, error: error?.status === 401 ? "" : "Không thể tải thông báo." };
+      const unauthorized = [401, 403].includes(error?.status);
+      if (unauthorized && pollingTimer) {
+        window.clearInterval(pollingTimer);
+        pollingTimer = null;
+      }
+      localState = { ...localState, loading: false, error: unauthorized ? "" : "Không thể tải thông báo." };
       renderNotificationCenter(root);
     })
     .finally(() => { fetchPromise = null; });

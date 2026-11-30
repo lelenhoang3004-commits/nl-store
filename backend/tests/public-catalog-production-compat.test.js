@@ -127,16 +127,29 @@ test("repository execute normalizes undefined SQL params", async () => {
 
   assert.deepEqual(received, [[null], [null]]);
 });
-test("public product list tolerates unavailable optional variant schema", async () => {
-  const repository = new ProductVariantRepository({});
+test("public product list reads variants without running schema DDL in the request", async () => {
+  const statements = [];
+  const repository = new ProductVariantRepository({
+    getPool() {
+      return {
+        async execute(sql) {
+          statements.push(sql);
+          const error = new Error("Table 'product_variants' does not exist");
+          error.code = "ER_NO_SUCH_TABLE";
+          throw error;
+        }
+      };
+    }
+  });
   repository.ensureSchema = async () => {
-    const error = new Error("CREATE command denied");
-    error.code = "ER_TABLEACCESS_DENIED_ERROR";
-    throw error;
+    throw new Error("Schema setup must be performed during startup.");
   };
 
   const variants = await repository.findByProductIds([1, 2], { customerOnly: true });
   assert.equal(variants.size, 0);
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /^SELECT id, product_id/);
+  assert.doesNotMatch(statements[0], /CREATE TABLE|ALTER TABLE|SHOW COLUMNS/i);
 });
 test("product list validates optional card projection view", () => {
   assert.equal(validateProductListRequest({ query: {} }).isValid, true);

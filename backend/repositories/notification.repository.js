@@ -143,7 +143,6 @@ export class NotificationRepository extends BaseRepository {
   }
 
   async findForPrincipal(principal, options = {}) {
-    await this.ensureSchema();
     const pagination = sanitizePagination(options.limit || 20, options.offset || 0);
     const status = normalizeStatus(options.status);
     const { whereSql, params } = this.buildPrincipalWhere(principal, status);
@@ -160,7 +159,6 @@ export class NotificationRepository extends BaseRepository {
   }
 
   async countUnreadForPrincipal(principal) {
-    await this.ensureSchema();
     const { whereSql, params } = this.buildPrincipalWhere(principal, "unread");
     const [rows] = await this.execute(
       `SELECT COUNT(*) AS total
@@ -173,7 +171,6 @@ export class NotificationRepository extends BaseRepository {
   }
 
   async markRead(id, principal) {
-    await this.ensureSchema();
     const { whereSql, params } = this.buildPrincipalWhere(principal);
     const [rows] = await this.execute(`SELECT n.id FROM notifications n ${whereSql} AND n.id = ? LIMIT 1`, [...params, id]);
     if (!rows.length) return false;
@@ -186,7 +183,6 @@ export class NotificationRepository extends BaseRepository {
   }
 
   async markAllRead(principal) {
-    await this.ensureSchema();
     const { whereSql, params } = this.buildPrincipalWhere(principal, "unread");
     const [result] = await this.execute(
       `INSERT IGNORE INTO notification_reads (notification_id, user_id)
@@ -200,7 +196,6 @@ export class NotificationRepository extends BaseRepository {
   }
 
   async create(payload, connection = null) {
-    await this.ensureSchema();
     const executor = connection || this.client.getPool();
     const audience = normalizeAudience(payload.audience || (payload.userId ? "CUSTOMER" : "ADMIN"));
     const type = normalizeType(payload.type, audience);

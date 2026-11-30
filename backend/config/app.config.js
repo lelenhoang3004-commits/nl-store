@@ -42,6 +42,8 @@ export const appConfig = Object.freeze({
   jwtIssuer: process.env.JWT_ISSUER || "fashion-store-api",
   jwtAudience: process.env.JWT_AUDIENCE || "fashion-store-admin",
   refreshCookieName: process.env.REFRESH_COOKIE_NAME || "fashion_refresh_token",
+  customerRefreshCookieName: process.env.CUSTOMER_REFRESH_COOKIE_NAME || "fashion_customer_refresh_token",
+  adminRefreshCookieName: process.env.ADMIN_REFRESH_COOKIE_NAME || "fashion_admin_refresh_token",
   refreshCookiePath: process.env.REFRESH_COOKIE_PATH || "/api/v1/auth",
   uploadMaxFileSize: Number(process.env.UPLOAD_MAX_FILE_SIZE || 5 * 1024 * 1024),
   uploadImageMaxFileSize: Number(process.env.UPLOAD_IMAGE_MAX_FILE_SIZE || 5 * 1024 * 1024),
@@ -128,21 +130,46 @@ function resolvePrimaryClientOrigin() {
   return process.env.CLIENT_ORIGIN || "http://127.0.0.1:5500";
 }
 
-function resolveClientOrigins() {
+export function resolveClientOrigins(env = process.env) {
+  const defaultOrigins = env.NODE_ENV === "production"
+    ? ""
+    : "http://127.0.0.1:5500,http://localhost:5500";
   const configured = String(
-    process.env.CLIENT_ORIGINS
-      || process.env.CLIENT_ORIGIN
-      || "http://127.0.0.1:5500,http://localhost:5500"
+    env.CLIENT_ORIGINS
+      || env.CLIENT_ORIGIN
+      || defaultOrigins
   )
     .split(",")
-    .map((origin) => origin.trim())
+    .map(normalizeClientOrigin)
     .filter(Boolean);
 
-  if (process.env.NODE_ENV === "production") {
-    configured.push(productionFrontendOrigin());
+  if (env.NODE_ENV === "production") {
+    configured.push(normalizeClientOrigin(productionFrontendOrigin(env)));
+    configured.push("https://nl-store.pages.dev");
   }
 
-  return [...new Set(configured)];
+  return [...new Set(configured.filter((origin) => origin && !(env.NODE_ENV === "production" && isLoopbackOrigin(origin))))];
+}
+
+export function normalizeClientOrigin(value) {
+  const input = String(value || "").trim();
+  if (!input) return null;
+  try {
+    const url = new URL(input);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isLoopbackOrigin(value) {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase();
+    return hostname === "localhost" || hostname === "::1" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+  } catch {
+    return false;
+  }
 }
 
 function resolveCustomerAuthCallbackUrl() {
@@ -154,9 +181,9 @@ function resolveCustomerAuthCallbackUrl() {
     || "http://127.0.0.1:5500/frontend/customer/index.html#auth-callback";
 }
 
-function productionFrontendOrigin() {
+function productionFrontendOrigin(env = process.env) {
   return String(
-    process.env.PUBLIC_FRONTEND_ORIGIN || "https://nl-store.pages.dev"
+    env.PUBLIC_FRONTEND_ORIGIN || "https://nl-store.pages.dev"
   ).replace(/\/$/, "");
 }
 

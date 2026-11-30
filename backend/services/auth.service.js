@@ -205,7 +205,7 @@ export class AuthService extends BaseService {
     return { message: "Mật khẩu đã được đặt lại thành công." };
   }
 
-  async refresh(refreshToken) {
+  async refresh(refreshToken, audience = "customer") {
     if (!refreshToken) throw new AppError("Refresh token is required.", 401, "REFRESH_TOKEN_REQUIRED");
     let payload;
     try { payload = verifyRefreshToken(refreshToken); }
@@ -214,12 +214,22 @@ export class AuthService extends BaseService {
     if (!user || !user.isActive() || !user.refreshTokenHash || !await comparePassword(refreshToken, user.refreshTokenHash)) {
       throw new AppError("Refresh token is invalid.", 401, "INVALID_REFRESH_TOKEN");
     }
+    const isAdminRole = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(String(user.role || "").toUpperCase());
+    if ((audience === "admin") !== isAdminRole) {
+      throw new AppError("Refresh token does not match this application session.", 403, "REFRESH_AUDIENCE_MISMATCH");
+    }
     return this.issueTokenPair(user, Boolean(payload.remember));
   }
 
-  async logout(refreshToken = null) {
+  async logout(refreshToken = null, audience = "customer") {
     if (!refreshToken) return;
-    try { const payload = verifyRefreshToken(refreshToken); await this.repository.revokeRefreshToken(payload.sub); }
+    try {
+      const payload = verifyRefreshToken(refreshToken);
+      const user = await this.repository.findById(payload.sub);
+      const isAdminRole = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(String(user?.role || "").toUpperCase());
+      if (!user || (audience === "admin") !== isAdminRole) return;
+      await this.repository.revokeRefreshToken(payload.sub);
+    }
     catch (error) { logger.warn("Logout received an invalid refresh token.", { code: error.code || error.name }); }
   }
 

@@ -5,7 +5,7 @@ import { normalizeApiError } from "./api-error.js";
 import { interceptors, runErrorInterceptors, runRequestInterceptors, runResponseInterceptors } from "./interceptors.js";
 import { refreshAccessToken } from "./refresh-token.service.js";
 import { handleDownloadResponse, handleResponse } from "./response-handler.js";
-import { retryRequest } from "./retry.service.js";
+import { retryOptionsForMethod, retryRequest } from "./retry.service.js";
 import { tokenService } from "./token.service.js";
 import { stateActions } from "../../state/index.js";
 import { notifyError } from "../../../assets/js/notify.js";
@@ -70,7 +70,7 @@ export class ApiClient {
     try {
       const response = await retryRequest(
         () => this.executeAndHandle(requestConfig),
-        requestConfig.retry ?? this.config.retry
+        retryOptionsForMethod(requestConfig.method, requestConfig.retry ?? this.config.retry)
       );
 
       return runResponseInterceptors(response);

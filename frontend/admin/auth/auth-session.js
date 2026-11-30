@@ -1,5 +1,6 @@
 import { ROLES } from "../permissions/roles.js";
 import { tokenService } from "../services/api/token.service.js";
+import { refreshAdminTokens } from "../services/api/admin-refresh-coordinator.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -29,6 +30,7 @@ let managerStarted = false;
 let refreshTimer = null;
 let idleTimer = null;
 let lastActivitySyncAt = 0;
+let serverLogoutPromise = null;
 let storageSyncHandler = null;
 let activityTrackingBound = false;
 
@@ -104,10 +106,21 @@ export async function loginAdminAccount({ email, password, remember }) {
 }
 
 export function logoutAdminAccount(reason = "logout") {
+  requestAdminServerLogout();
   clearStoredAuth();
   tokenService.clearTokens();
   syncAcrossTabs(reason);
   notifyAuthChanged(reason);
+}
+
+function requestAdminServerLogout() {
+  if (serverLogoutPromise) return serverLogoutPromise;
+  serverLogoutPromise = fetch(`${API_BASE_URL}/auth/logout`, {
+    method: "POST",
+    headers: { Accept: "application/json", "X-Auth-Audience": "admin" },
+    credentials: "include"
+  }).catch(() => null).finally(() => { serverLogoutPromise = null; });
+  return serverLogoutPromise;
 }
 
 export function getAuthSession() {
@@ -242,20 +255,8 @@ export async function refreshSessionToken() {
     return null;
   }
   try {
-    const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-      method: "POST",
-      headers: { Accept: "application/json" },
-      credentials: "include"
-    });
-    const payload = await response.json();
-    if (!response.ok || payload.success === false) throw new Error(payload.message || "Refresh failed");
+    const { accessToken } = await refreshAdminTokens();
     const now = Date.now();
-    const accessToken = payload.data?.accessToken
-      || payload.data?.tokens?.accessToken
-      || payload.data?.token
-      || payload.accessToken;
-    if (!accessToken) throw new Error("Refresh response did not include an access token.");
-    tokenService.setAccessToken(accessToken);
     const refreshedSession = { ...session, accessToken, tokenExpiresAt: getTokenExpiresAt(accessToken, now) };
     saveSession(refreshedSession, "token-refreshed");
     return accessToken;

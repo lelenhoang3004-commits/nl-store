@@ -31,8 +31,8 @@ export function createRefreshCookieOptions(remember = false) {
   };
 }
 
-export function clearRefreshCookie(response) {
-  response.clearCookie(appConfig.refreshCookieName, {
+export function clearRefreshCookie(response, cookieName = appConfig.customerRefreshCookieName) {
+  response.clearCookie(cookieName, {
     httpOnly: true,
     secure: appConfig.isProduction,
     sameSite: appConfig.isProduction ? "none" : "lax",

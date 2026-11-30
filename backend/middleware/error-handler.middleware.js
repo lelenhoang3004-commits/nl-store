@@ -26,6 +26,10 @@ export function errorHandler(error, request, response, next) {
     code: error?.code || normalizedError.code,
     sqlMessage: error?.sqlMessage,
     sql: error?.sql,
+    validationFields: normalizedError.code === "VALIDATION_ERROR" && Array.isArray(normalizedError.details)
+      ? normalizedError.details.map(({ field, code }) => ({ field, code }))
+      : undefined,
+    origin: normalizedError.code === "CORS_ORIGIN_FORBIDDEN" ? request.get("origin") : undefined,
     statusCode: normalizedError.statusCode,
     method: request.method,
     originalUrl: request.originalUrl
