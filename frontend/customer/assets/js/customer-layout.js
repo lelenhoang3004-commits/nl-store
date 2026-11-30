@@ -3929,7 +3929,7 @@ async function renderOrderDetailPage(orderId) {
         <div class="customer-order-detail-grid">
           <div class="customer-order-detail-main">
             <section class="customer-order-panel customer-order-progress-panel">
-              <div class="customer-order-actions">
+              <div class="customer-order-actions customer-order-progress-actions">
                 <a class="customer-button secondary" href="#orders">Quay lại</a>
                 ${canOpenQrPayment ? `<button class="customer-button" type="button" data-order-payment-open="${escapeHtml(order.id || orderId)}">Thanh to&#225;n ngay</button>` : ""}
                 ${canConfirmReceived ? `<button class="customer-button" type="button" data-order-received="${escapeHtml(order.id || orderId)}">Đã nhận hàng</button>` : ""}
