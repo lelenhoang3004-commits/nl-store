@@ -69,3 +69,52 @@ Quy trình an toàn: tạo user SQL mới chỉ có quyền tối thiểu cho �
 ## Giới hạn hạ tầng
 
 Render Free có thể spin down dịch vụ sau thời gian không có request và cần thời gian khởi động lại; xem [Render Free](https://render.com/docs/free). Đây là giới hạn độ sẵn sàng/độ trễ cold start, không phải lý do để tạo keepalive trong đợt nghiệm thu. Không xác minh trạng thái backup DB hoặc SLA khôi phục từ quyền truy cập hiện có.
+
+## Bổ sung kiểm tra QA và triển khai — 30-11-2026
+
+### Môi trường và dữ liệu QA
+
+- **BLOCKED:** Không tìm thấy cấu hình hay tài khoản QA đã xác minh. `.env` ở repo root có cấu hình DB cục bộ nhưng tên database không có hậu tố `_qa`/`-qa`, host cũng không được nhận diện là QA. Không in giá trị cấu hình, không kết nối và không chạy SQL trên endpoint này. `backend/.env` không có khóa kết nối DB; process hiện tại không có biến QA.
+- Có các file dump/restore cục bộ, gồm `n_l_shop.sql`, `fashion_shop_backup.sql` và `database/restore_tidb_data.sql`; metadata không chứng minh nguồn, tính mới, môi trường nguồn hay khả năng khôi phục. Chưa mở thủ công hoặc import dump; riêng file restore đang track chỉ được quét mẫu tự động, không trích/in giá trị. Chưa xác minh schema QA trước đây còn tồn tại, backup hợp lệ, hay tài khoản admin/customer QA dùng được.
+
+### Migration và tương thích
+
+- **PASS — rà soát tĩnh:** migration chỉ thêm `checkout_idempotency` bằng `CREATE TABLE IF NOT EXISTS`, có khóa chính tự tăng, unique `(actor_scope, idempotency_key)`, index `order_id`, `request_hash` và JSON kết quả. Không có `DROP`, `TRUNCATE`, backfill hay thay đổi bảng/order cũ. Quan hệ tới order là logical qua `order_id` có index, không có foreign key.
+- `ascii`/`ascii_bin`, `AUTO_INCREMENT`, unique key và cú pháp `CREATE TABLE` được TiDB tài liệu hóa; xem [TiDB CREATE TABLE](https://docs.pingcap.com/tidb/stable/sql-statement-create-table/), [character sets/collations](https://docs.pingcap.com/tidbcloud/character-set-and-collation/) và [AUTO_INCREMENT](https://docs.pingcap.com/tidbcloud/auto-increment/). ID tự tăng được dùng làm khóa, không dựa vào tính liên tục hoặc thứ tự toàn cục.
+- **CHƯA KIỂM THỬ:** migration chưa chạy trên TiDB QA. Runner kiểm tra xác nhận tường minh, hậu tố tên DB và schema/index sau migration; `CREATE TABLE IF NOT EXISTS` không tự sửa một bảng cũ đã tồn tại nhưng sai cấu trúc, khi đó runner phải báo thiếu cột/index.
+- Có lệch phiên bản cần tính vào kế hoạch: backend mới từ chối checkout thiếu `Idempotency-Key`; frontend mới gửi custom header mà backend cũ chưa cho phép CORS. Vì vậy không rollout hai phiên bản lệch nhau trong lúc checkout mở; cần maintenance window ngắn hoặc một bản chuyển tiếp đã được QA kiểm chứng. Backend cũ có thể bỏ qua bảng additive, nhưng điều đó không xử lý tương thích header/API.
+
+### Kết quả các phép thử cần chạy trên TiDB QA
+
+| Hạng mục | Trạng thái | Đơn/tồn kho/voucher thực tế |
+|---|---|---|
+| Migration trên TiDB QA | **CHƯA KIỂM THỬ** | N/A |
+| 2, 5, 10, 20 request cùng key; cùng/khác payload; khác actor | **CHƯA KIỂM THỬ** | N/A |
+| Timeout, mất mạng, refresh/restart rồi retry | **CHƯA KIỂM THỬ** | N/A |
+| Hai khách mua đơn vị tồn cuối, vượt tồn, rollback, hủy/hoàn kho | **CHƯA KIỂM THỬ** | N/A |
+| Voucher lượt cuối và dùng đồng thời | **CHƯA KIỂM THỬ** | N/A |
+| Payment sandbox, webhook/callback lặp và timeout | **BLOCKED** | N/A |
+| Admin/customer, CRUD, COD, OTP, OAuth, R2, phiên đồng thời | **BLOCKED** | N/A |
+
+Không có request nào chạy trên QA trong lượt này, vì thế không có số đơn tạo, tồn trước/sau, lượt voucher, hay kết quả rollback để báo cáo. Kết quả unit/browser kiểm thử cục bộ không được xem là bằng chứng integration với TiDB.
+
+### Regression cục bộ
+
+- `npm test`: **164/164 PASS** (backend 132/132, frontend tuần tự 32/32).
+- `npm run test:frontend:parallel`: **32/32 PASS**, 2 worker.
+- `npm --prefix backend run lint`: **PASS**.
+- `npm audit` và `npm --prefix backend audit`: **0 vulnerabilities**.
+- `git diff --check` và `git diff --cached --check`: **PASS**.
+
+### Git và dữ liệu nhạy cảm
+
+- Audit tìm thấy `database/restore_tidb_data.sql` đang được track, chứa dữ liệu giống email/điện thoại/ID người dùng và các password hash. Không trích xuất hay ghi giá trị nào vào log/báo cáo. Đã bỏ file khỏi Git index và bỏ quy tắc cho phép `*.sql` đó được track; bản cục bộ vẫn còn và bị ignore để tránh xóa bản sao hiện có.
+- **Còn tồn tại:** các commit lịch sử vẫn chứa file/dữ liệu này. Không viết lại lịch sử hoặc force-push trong lượt này. Cần người quản lý repo phối hợp thu hồi/giới hạn quyền truy cập và quyết định quy trình scrub history; xóa ở commit mới không làm sạch các clone/remote cũ. Scan không thấy PEM private key hoặc URL MySQL có credential trong file văn bản được track hiện tại, nhưng điều đó không phủ nhận phát hiện trên hay thay thế secret scanner chuyên dụng.
+- Theo chỉ đạo hiện tại, không luân chuyển credential TiDB; không đọc/in giá trị credential. Không deploy, không ghi production và không thay đổi `nl-store-1`.
+
+### Điều kiện tiếp tục QA và draft production plan
+
+1. Xác nhận database QA đã có hoặc yêu cầu chủ tài khoản tạo riêng, tên rõ `_qa`; xác nhận có thể dùng dữ liệu giả. Nếu cần restore, chỉ thực hiện sau khi xác nhận dump có nguồn gốc và QA là disposable; không dùng backup chứa dữ liệu khách hàng production nếu chưa được xử lý phù hợp.
+2. Cấu hình `TIDB_HOST`, `TIDB_PORT`, `TIDB_DATABASE`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_ENABLE_SSL=true` trong process/shell QA cục bộ hoặc secret manager QA; không gửi secret qua chat. Dùng user DDL riêng để migration và app user giới hạn quyền cho service QA. Sau đó chạy runner đã có: đặt `$env:CHECKOUT_IDEMPOTENCY_QA_CONFIRMED = "YES"`, chạy `npm --prefix backend run db:migrate-checkout-idempotency:qa`, rồi xóa biến xác nhận. Không dùng runner này với production.
+3. Trỏ một Render QA service và Cloudflare Pages preview riêng vào DB/API QA; tạo admin/customer giả lập; cấu hình payment sandbox, webhook, email/SMS test, OAuth redirect QA, R2 bucket QA. Khi QA sẵn sàng, đo số order/payment/notification, stock và voucher trước/sau cho từng barrier test; không gửi thông tin đăng nhập qua chat.
+4. Sau khi QA đạt, xác minh backup production và khả năng restore trong provider console. Kế hoạch dự kiến là maintenance checkout, migration additive trước backend, deploy backend chính `nl-store`, deploy frontend cùng đợt, rồi chỉ smoke-test health/API đọc; rollback app bằng phiên bản cũ và giữ bảng additive. Không thay `nl-store-1`, không tạo đơn thật. Kế hoạch này chưa được trình để duyệt vì các điều kiện QA còn BLOCKED.

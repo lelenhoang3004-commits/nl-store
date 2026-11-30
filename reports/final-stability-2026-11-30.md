@@ -47,9 +47,9 @@ Có thể chạy backend suite song song riêng; lượt vừa kiểm tra đạt
 ## Báo cáo nghiệm thu và kiểm tra Git
 
 - `reports/final-acceptance-2026-11-30.md` có đủ 20 hạng mục, trạng thái PASS/FAIL/CHƯA KIỂM THỬ/BLOCKED, phân biệt local/production và ghi giới hạn QA.
-- Báo cáo nghiệm thu hiện là file untracked; chưa commit.
-- Scan file đã track: không có tên file `.env`, private key `.pem`/`.key`; không tìm thấy mẫu PEM private key, URL MySQL có username/password, hoặc khai báo `TIDB_PASSWORD=`. Scan theo mẫu không thay thế secret scanner đầy đủ. Giá trị TiDB từng xuất hiện ở output cũ vẫn phải được coi là compromised.
-- Working tree chỉ có hai báo cáo mới chưa commit; không có thay đổi source code. Không tạo commit hoặc redeploy.
+- Ở snapshot kiểm tra trước, báo cáo nghiệm thu còn untracked; trạng thái này đã thay đổi sau khi báo cáo được lưu vào repo.
+- Scan trước đó không phát hiện file `.env`/private key hoặc mẫu PEM/URL database trong file được track, nhưng chưa bao phủ dữ liệu cá nhân trong dump SQL. Audit bổ sung bên dưới phát hiện và xử lý một file dump có dữ liệu nhạy cảm; không kết luận lịch sử Git đã được làm sạch.
+- Ở snapshot trước, working tree chỉ có báo cáo mới; cập nhật trạng thái cuối cùng được ghi ở phần bổ sung bên dưới.
 
 ## Cần người dùng hỗ trợ để nghiệm thu QA
 
@@ -112,3 +112,37 @@ Runner xác minh database thực tế và unique index sau khi chạy. Không d�
 QA cần dựng một TiDB/MySQL-compatible database tách biệt tên rõ `_qa`, một Render QA service và một Pages preview/config trỏ riêng sang API QA. Chạy migration vào DB QA trước khi start service. Tạo customer/admin giả lập, payment sandbox/webhook, email/OTP test, OAuth QA redirect và R2 bucket QA; điền secrets tại dashboard/secret manager, không gửi qua chat. Kiểm thử cùng key/same payload (đồng thời và retry sau khi cố tình ngắt response), cùng key/different payload (409), hai customer mua đơn vị stock cuối (chỉ một thành công), vượt stock, rollback, voucher song song, callback lặp và thao tác giỏ hai tab. Lưu kiểm chứng từ DB QA rồi mới chuẩn bị kế hoạch production migration/deploy riêng.
 
 Không có source map/real DB credentials QA nên các bước trên vẫn **BLOCKED**. TiDB production data không bị thay đổi; không deploy/restart service.
+
+## Bổ sung audit QA cuối — 30-11-2026
+
+### Môi trường QA
+
+- Đã xem tên file, key env, metadata và quét mẫu tự động trên file restore đang track; không mở thủ công/in nội dung dump hoặc xuất giá trị secret. Repo có root `.env` và `backend/.env` bị ignore. Root `.env` có DB config nhưng DB name không có hậu tố QA và host không được nhận diện là QA; process không có `QA_*`/`CHECKOUT_IDEMPOTENCY_QA_CONFIRMED`. Vì vậy không kết nối, không chạy migration và không chạy transaction test. Không xác minh được database QA cũ, backup/restore, hay tài khoản test.
+- Các file dump cục bộ chưa được đọc/import vì provenance không rõ. Có thể dùng runner QA sau khi người quản lý xác nhận endpoint/database riêng và tự cấu hình biến trong shell/secret manager; runner từ chối database không có `_qa`/`-qa`.
+
+### Rà soát concurrency và migration tĩnh
+
+- Claim idempotency nằm trong cùng DB transaction với order/payment/inventory; unique index theo `(actor_scope, idempotency_key)` là cơ chế phối hợp giữa process/instance, không dựa vào biến RAM. Request lặp cùng payload đọc kết quả commit; khác payload trả 409. Rollback trước commit sẽ rollback cả claim và side effects. Kiểm tra này là source review và được hỗ trợ bởi unit test; **chưa** được xác minh qua hai connection TiDB thật.
+- Checkout khóa dòng sản phẩm/variant và voucher trong transaction; giảm stock có điều kiện và phải ảnh hưởng đúng một dòng, nếu không thì ném lỗi để rollback. Voucher increment cũng có điều kiện giới hạn lượt. Đây là bảo vệ ở code/SQL; race giữa khách hàng, lock wait/deadlock, rollback thực tế và retry trên TiDB vẫn **CHƯA KIỂM THỬ**.
+- Pool là singleton theo process, khởi tạo lười, lấy connection riêng cho transaction và release trong `finally`; không thấy bộ nhớ RAM làm nguồn chuẩn cho idempotency. Cache client chỉ lưu public GET catalog, không lưu request có auth/private endpoint. Không tìm thấy lỗi concurrency mới từ static review, nhưng không tuyên bố đã pass integration.
+- Migration additive, không đổi schema/order hiện có. TiDB docs hiện liệt kê `ascii`/`ascii_bin`, `AUTO_INCREMENT`, unique index và `CREATE TABLE`; xem [CREATE TABLE](https://docs.pingcap.com/tidb/stable/sql-statement-create-table/), [character set/collation](https://docs.pingcap.com/tidbcloud/character-set-and-collation/) và [AUTO_INCREMENT uniqueness](https://docs.pingcap.com/tidbcloud/auto-increment/). Migration chạy lặp an toàn khi schema đúng; nếu bảng tồn tại nhưng sai cấu trúc, runner kiểm tra cột/index và dừng.
+- Backend/frontend cũ-mới không tương thích trong thời gian rollout: backend mới yêu cầu key, backend cũ chưa cho custom header qua CORS. Cần maintenance checkout hoặc release chuyển tiếp có QA; không rollout lệch phiên bản.
+
+### Tình trạng kiểm thử
+
+- Regression cục bộ vừa chạy: `npm test` 164/164 PASS; frontend song song 2 worker 32/32 PASS; backend lint PASS; hai `npm audit` đều 0 vulnerabilities; diff checks PASS.
+- TiDB QA migration, idempotency 2/5/10/20 requests, retry lost response/restart, isolation actor, order/stock/voucher concurrency, rollback, payment sandbox/webhook, CRUD/auth/OTP/OAuth/R2: **CHƯA KIỂM THỬ / BLOCKED**. Số order, stock trước/sau, voucher count và rollback thực tế đều N/A vì không có lượt QA.
+- Các kết quả local không chứng minh behavior đa connection/distributed. Không chạy production hay thực hiện giao dịch tiền thật.
+
+### Git: phát hiện và xử lý dữ liệu nhạy cảm
+
+- Phát hiện `database/restore_tidb_data.sql` được track trong Git và chứa dữ liệu nhận diện user cùng password hash. Đã bỏ file khỏi index, giữ bản file cục bộ và để `*.sql` bị ignore. Không đọc/in giá trị cá nhân hoặc secret.
+- Lịch sử Git hiện tại vẫn có các commit chứa blob đó; việc bỏ ở commit mới không xóa dữ liệu khỏi remote/history/clone. Không tự chạy history rewrite/force-push; cần chủ repo phối hợp scrub history và rà soát quyền truy cập. Scan dấu vết văn bản không thấy PEM private key hay URL DB có user/password; đây không phải bảo đảm tuyệt đối.
+- Credential TiDB rotation được tạm bỏ qua theo chỉ đạo người dùng. Production và `nl-store-1` không bị thay đổi; không deploy.
+
+### Cần người dùng hỗ trợ
+
+1. Xác nhận endpoint/database QA hiện có hoặc tự tạo một DB riêng tên `_qa`; không gửi password/token qua chat. Cấu hình DB QA trong shell/secret manager QA, dùng SSL và quyền DDL/app tách biệt nếu có thể.
+2. Xác nhận dữ liệu DB QA có thể ghi và có thể reset/restore trước khi chạy các ca tạo/hủy đơn. Nếu dùng dump cũ, kiểm tra nguồn và loại bỏ dữ liệu cá nhân; các dump hiện tại chưa được xác nhận là QA.
+3. Tạo/đăng nhập admin và customer QA; cấu hình sandbox payment/webhook, OAuth QA, OTP email/SMS và R2 QA để chạy các bước đang BLOCKED.
+4. Kiểm tra backup/restore production trong TiDB console. Sau khi QA đạt và backup được xác nhận, mình sẽ trình kế hoạch rollout để bạn duyệt trước; chưa có production action nào được thực hiện.
