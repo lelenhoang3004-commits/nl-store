@@ -6,6 +6,7 @@ import { createHomePage, initHomePage } from "../../home/home.js?v=20260730-hero
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js";
+import { buildOrderTimeline } from "./order-timeline.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 
@@ -3906,7 +3907,7 @@ async function renderOrderDetailPage(orderId) {
     const transactions = Array.isArray(order.transactions) ? order.transactions : [];
     const transaction = transactions[0] || null;
     const transactionStatus = transaction ? normalizePaymentTransactionStatus(transaction.status) : null;
-    const timelineItems = history.length ? history : [{ status: order.status, note: "Đơn hàng đã được tạo", createdAt: order.createdAt }];
+    const timelineItems = buildOrderTimeline(order.status, history);
     const canCancel = canCustomerCancelOrder(order);
     const canOpenQrPayment = canCustomerOpenQrPayment(order);
     const canConfirmReceived = canCustomerConfirmReceived(order);
@@ -3937,10 +3938,10 @@ async function renderOrderDetailPage(orderId) {
               </div>
               <div class="customer-order-panel-title">Tiến trình đơn hàng</div>
               <ul class="customer-order-timeline">
-                ${timelineItems.map((entry, index) => {
+                ${timelineItems.map((entry) => {
                   const entryStatus = normalizeOrderStatus(entry.status);
                   return `
-                    <li class="customer-order-timeline-item ${index === 0 ? "is-active" : ""}">
+                    <li class="customer-order-timeline-item is-${entry.state}${entry.terminal ? ` is-terminal is-${entry.status}` : ""}"${entry.state === "active" ? ' aria-current="step"' : ""}>
                       <strong>${escapeHtml(entryStatus.label)}</strong>
                     </li>
                   `;
