@@ -1337,22 +1337,44 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 22px;
+  gap: 12px;
+  padding: 16px 20px;
   border: 1px solid var(--color-border);
-  border-radius: 28px;
+  border-radius: 22px;
   background: linear-gradient(135deg, rgba(37, 99, 235, 0.09), rgba(255, 255, 255, 0.96));
   box-shadow: var(--shadow-soft);
 }
 
+.customer-order-detail-hero > div:first-child {
+  min-width: 0;
+}
+
+.customer-order-detail-hero .customer-order-history-label {
+  margin-bottom: 3px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.035em;
+}
+
 .customer-order-detail-hero h2 {
-  margin: 0 0 4px;
+  margin: 0 0 3px;
   color: var(--color-text);
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
 }
 
 .customer-order-detail-subtitle {
   margin: 0;
   color: var(--color-muted);
+  font-size: 0.88rem;
+}
+
+.customer-order-detail-hero .customer-order-status-badge {
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 0.78rem;
 }
 
 .customer-order-detail-grid {
