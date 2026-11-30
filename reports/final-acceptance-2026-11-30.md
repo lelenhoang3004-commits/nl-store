@@ -163,3 +163,13 @@ Không có request nào chạy trên QA trong lượt này, vì thế không có
 6. Vì hash mật khẩu đã xuất hiện công khai, nếu đây là tài khoản thật: ưu tiên reset mật khẩu cho các tài khoản có bản ghi trong dump, thu hồi refresh session/token còn hiệu lực, xử lý riêng tài khoản admin và hướng dẫn người dùng không tái sử dụng mật khẩu. Không thực hiện trên production trong lượt này. Credential TiDB vẫn được tạm hoãn theo chỉ đạo trước.
 
 Không force-push, đổi quyền public/private, chạy backup/restore, tạo QA cluster, deploy hay ghi production. Các bước đó đang chờ thông tin quyền truy cập/duyệt của bạn.
+## Bổ sung công cụ QA an toàn — 01-12-2026
+
+- Thêm hướng dẫn từng bước tại `docs/QA_SETUP.md`; thêm `npm --prefix backend run db:repair-schema:qa` để dựng baseline schema trên QA từ repair schema additive đã review. Runner thay đúng câu `USE n_l_shop` thành database QA đã xác nhận; không đọc file restore dữ liệu và không xóa/reset bảng.
+- Cứng hóa `db:migrate-checkout-idempotency:qa`: trước kết nối cần xác nhận trùng khớp host/port/database/user, tên QA, TLS có kiểm chứng chứng chỉ, cluster QA cô lập và quyền schema-only. Sau kết nối runner xác minh `DATABASE()`, `CURRENT_USER()` và `SHOW GRANTS` rồi mới chạy DDL.
+- Schema runner chỉ chạy khi có confirmation cho database QA rỗng hoặc backup QA đã xác minh. DDL TiDB có thể áp dụng một phần nếu lỗi; runner báo vị trí statement và không tuyên bố rollback.
+- Kiểm tra mục tiêu: **8/8 PASS** cho QA safety/schema preparation/migration guard; `node --check` cho bốn runner/module mới: **PASS**. Không chạy full suite vì thay đổi chỉ ở script QA; không thay mã chức năng app.
+- **CHƯA KIỂM THỬ:** không có endpoint/user QA đã xác minh, nên không chạy schema/migration thật, concurrency, đơn hàng, tồn kho/voucher, rollback hay tích hợp payment/OTP/OAuth/R2. Không tạo cluster/tài khoản từ quyền hiện có.
+- GitHub vẫn public theo lựa chọn của bạn. Remote main vẫn chứa file restore do không push; không rewrite history/force-push. Production và credential không đổi.
+
+Để tiếp tục, bạn cần tạo/xác nhận cluster QA, database `n_l_shop_qa`, user có grant chỉ trên schema đó, bật TLS và nhập các biến cục bộ theo `docs/QA_SETUP.md`. Không gửi secret vào chat. Sau khi xác nhận schema QA được phép ghi, runner có thể được chạy trên đúng endpoint.

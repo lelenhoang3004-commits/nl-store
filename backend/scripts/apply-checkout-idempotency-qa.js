@@ -5,13 +5,11 @@ import { fileURLToPath } from "node:url";
 await import("../config/app.config.js");
 const mysql = (await import("mysql2/promise")).default;
 const { databaseConfig } = await import("../config/database.config.js");
+const { assertQaConnectionScope, assertQaDatabaseEnvironment } = await import("./lib/qa-database-safety.js");
 
-if (process.env.CHECKOUT_IDEMPOTENCY_QA_CONFIRMED !== "YES") {
-  throw new Error("Refusing to connect. Set CHECKOUT_IDEMPOTENCY_QA_CONFIRMED=YES only for the dedicated QA database.");
-}
-if (!/[_-]qa$/i.test(databaseConfig.database) || databaseConfig.database.toLowerCase() === "n_l_shop") {
-  throw new Error("Refusing to connect: the configured database name must end in _qa or -qa.");
-}
+const expectedTarget = assertQaDatabaseEnvironment(databaseConfig, {
+  confirmationVariable: "CHECKOUT_IDEMPOTENCY_QA_CONFIRMED"
+});
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const migrationPath = path.resolve(scriptDirectory, "../../database/migrations/20261130_checkout_idempotency.sql");
@@ -33,10 +31,7 @@ try {
     charset: databaseConfig.charset,
     timezone: databaseConfig.timezone
   });
-  const [rows] = await connection.query("SELECT DATABASE() AS database_name");
-  if (String(rows[0]?.database_name || "").toLowerCase() !== databaseConfig.database.toLowerCase()) {
-    throw new Error("Connected database does not match the explicitly configured QA database; migration was not run.");
-  }
+  await assertQaConnectionScope(connection, expectedTarget);
 
   await connection.query(migration);
   const [indexes] = await connection.query("SHOW INDEX FROM checkout_idempotency");

@@ -11,13 +11,13 @@ test("checkout idempotency migration is additive, actor-scoped, and unique per k
   assert.doesNotMatch(sql, /\bdrop\s+|\btruncate\s+|\bdelete\s+from\s+|\bupdate\s+\w+\s+set\s+/);
 });
 
-test("QA migration runner refuses to connect without explicit confirmation and a QA database name", async () => {
+test("QA migration runner validates the confirmed host, database, TLS, and grants before connecting", async () => {
   const script = await readFile(new URL("../scripts/apply-checkout-idempotency-qa.js", import.meta.url), "utf8");
-  const confirmationCheck = script.indexOf("CHECKOUT_IDEMPOTENCY_QA_CONFIRMED !== \"YES\"");
-  const qaNameCheck = script.indexOf("databaseConfig.database");
+  const environmentCheck = script.indexOf("assertQaDatabaseEnvironment");
   const connectCall = script.indexOf("mysql.createConnection");
-  assert.ok(confirmationCheck >= 0);
-  assert.ok(qaNameCheck > confirmationCheck);
-  assert.ok(connectCall > qaNameCheck);
+  const connectionCheck = script.indexOf("await assertQaConnectionScope(connection");
+  assert.ok(environmentCheck >= 0);
+  assert.ok(environmentCheck < connectCall);
+  assert.ok(connectionCheck > connectCall);
   assert.match(script, /uq_checkout_idempotency_actor_key/);
 });
