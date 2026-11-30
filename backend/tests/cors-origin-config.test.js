@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeClientOrigin, resolveClientOrigins } from "../config/app.config.js";
+import { securityConfig } from "../config/security.config.js";
 
 test("CORS config reduces a configured frontend URL to its browser origin", () => {
   assert.equal(normalizeClientOrigin("  https://nl-store.pages.dev/customer/  "), "https://nl-store.pages.dev");
@@ -28,4 +29,8 @@ test("production CORS does not permit arbitrary Pages preview origins", () => {
   const origins = resolveClientOrigins({ NODE_ENV: "production" });
   assert.deepEqual(origins, ["https://nl-store.pages.dev"]);
   assert.equal(origins.includes("https://random-project.pages.dev"), false);
+});
+
+test("CORS permits the idempotency header required by browser checkout requests", () => {
+  assert.ok(securityConfig.cors.allowedHeaders.includes("Idempotency-Key"));
 });

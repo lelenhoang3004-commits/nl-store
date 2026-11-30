@@ -8,5 +8,6 @@ test("schema health check reports missing business tables and clears present one
   assert.equal(missing.includes("users"), false);
   assert.equal(missing.includes("products"), false);
   assert.equal(missing.includes("orders"), true);
+  assert.equal(missing.includes("checkout_idempotency"), true);
   assert.equal(missing.includes("payment_methods"), true);
 });

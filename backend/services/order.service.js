@@ -4,12 +4,14 @@
  */
 import crypto from "node:crypto";
 import { OrderRepository } from "../repositories/order.repository.js";
+import { IdempotencyRepository } from "../repositories/idempotency.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { logger } from "../utils/logger.util.js";
 import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
+import { createIdempotencyRequestHash, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 const ORDER_STATUS = Object.freeze({
   PENDING: "pending",
@@ -52,9 +54,10 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository()) {
     super(repository);
     this.transactionRunner = transactionRunner;
+    this.idempotencyRepository = idempotencyRepository;
   }
 
   async getOrders(query) {
@@ -126,24 +129,42 @@ export class OrderService extends BaseService {
   }
 
   async createOrder(payload, currentUserId, options = {}) {
+    const idempotencyKey = requireIdempotencyKey(options.idempotencyKey);
     const normalizedPayload = this.normalizeOrderPayload(payload, {
       customerId: options.usePayloadCustomerId ? payload.customerId : currentUserId
     });
+    const actorScope = options.actorScope || `user:${currentUserId}`;
+    const requestHash = createIdempotencyRequestHash(actorScope, payload);
+    let orderId;
 
-    const orderId = await withTransaction(async (connection) => {
-      const createdOrderId = await this.repository.create(normalizedPayload, connection);
+    try {
+      await this.transactionRunner(async (connection) => {
+        await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
+        orderId = await this.repository.create(normalizedPayload, connection);
 
-      await this.repository.createDetails(createdOrderId, normalizedPayload.items, connection);
-      await this.repository.addHistory(createdOrderId, {
-        status: normalizedPayload.status,
-        note: "Order created.",
-        changedBy: currentUserId
-      }, connection);
+        await this.repository.createDetails(orderId, normalizedPayload.items, connection);
+        await this.repository.addHistory(orderId, {
+          status: normalizedPayload.status,
+          note: "Order created.",
+          changedBy: currentUserId
+        }, connection);
 
-      return createdOrderId;
-    });
+        await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, { orderId }, connection, { orderId });
+      });
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
+      if (!previous) throw error;
+      if (previous.request_hash !== requestHash) {
+        throw new AppError("This Idempotency-Key was already used with different order details.", 409, "IDEMPOTENCY_KEY_REUSED");
+      }
+      if (!previous.order_id) {
+        throw new AppError("The previous order is still being finalized. Retry with the same key.", 409, "IDEMPOTENCY_RESULT_PENDING");
+      }
+      return { order: await this.getOrderById(previous.order_id), idempotentReplay: true };
+    }
 
-    return this.getOrderById(orderId);
+    return { order: await this.getOrderById(orderId), idempotentReplay: false };
   }
 
   async updateOrderStatus(id, payload, currentUserId) {

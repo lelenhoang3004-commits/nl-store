@@ -6,6 +6,7 @@ import { createHomePage, initHomePage } from "../../home/home.js?v=20260730-hero
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js";
+import { clearCheckoutIdempotencyKey, getCheckoutIdempotencyKey } from "./checkout-idempotency.js";
 import { buildOrderTimeline } from "./order-timeline.js";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
@@ -3933,6 +3934,7 @@ function initCheckoutForm(container, checkoutSummary) {
     const fullAddress = [line1, ward?.name || "", province?.name || "", "Việt Nam"].filter(Boolean).join(", ").replace(/,\s*,/g, ",").trim();
 
     try {
+      const idempotencyKey = getCheckoutIdempotencyKey(customerAuth.getUser()?.id);
       const response = await customerCart.checkout({
         checkoutMode: checkoutSummary.checkoutMode,
         ...(checkoutSummary.checkoutMode === "buy_now" ? { items: checkoutSummary.buyNowItems } : {}),
@@ -3953,8 +3955,9 @@ function initCheckoutForm(container, checkoutSummary) {
         paymentMethod,
         voucherCode: checkoutSummary.voucherSummary?.status === "success" ? checkoutSummary.voucherSummary.code : null,
         note
-      });
+      }, idempotencyKey);
       form.dataset.orderSubmitted = "true";
+      clearCheckoutIdempotencyKey(customerAuth.getUser()?.id);
       if (checkoutSummary.checkoutMode === "buy_now") {
         clearBuyNowCheckout();
       } else {

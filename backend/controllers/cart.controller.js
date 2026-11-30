@@ -5,6 +5,7 @@
 import { BaseController } from "./base.controller.js";
 import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
+import { requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 export class CartController extends BaseController {
   constructor(service = new CartService()) {
@@ -68,8 +69,10 @@ export class CartController extends BaseController {
   });
 
   checkout = asyncHandler(async (request, response) => {
-    const result = await this.service.checkout(request.user.id, request.body);
+    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const result = await this.service.checkout(request.user.id, request.body, idempotencyKey);
+    const { idempotentReplay, ...payload } = result;
 
-    return this.sendSuccess(response, result, "Order placed successfully.", 201);
+    return this.sendSuccess(response, payload, "Order placed successfully.", idempotentReplay ? 200 : 201);
   });
 }

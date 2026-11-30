@@ -6,19 +6,23 @@ import { CartRepository } from "../repositories/cart.repository.js";
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
 import { VoucherService } from "./voucher.service.js";
 import { NotificationService } from "./notification.service.js";
+import { IdempotencyRepository } from "../repositories/idempotency.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
+import { createIdempotencyRequestHash, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService()) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
     this.notificationService = notificationService;
+    this.idempotencyRepository = idempotencyRepository;
+    this.transactionRunner = transactionRunner;
   }
 
   async getCart(userId) {
@@ -159,14 +163,20 @@ export class CartService extends BaseService {
     return this.getCart(userId);
   }
 
-  async checkout(userId, payload) {
+  async checkout(userId, payload, idempotencyKeyValue) {
     const normalizedPayload = this.normalizeCheckoutPayload(payload);
     const isBuyNow = normalizedPayload.checkoutMode === "buy_now";
+    const idempotencyKey = requireIdempotencyKey(idempotencyKeyValue);
+    const actorScope = `customer:${userId}`;
+    const requestHash = createIdempotencyRequestHash(actorScope, normalizedPayload);
     let createdOrderId = null;
     let createdPaymentTransactionId = null;
     let createdPaymentGuide = null;
+    let resultPayload = null;
 
-    await withTransaction(async (connection) => {
+    try {
+      await this.transactionRunner(async (connection) => {
+      await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
       let selectedItems;
       if (isBuyNow) {
         selectedItems = await this.buildBuyNowItems(normalizedPayload.items, connection);
@@ -303,6 +313,9 @@ export class CartService extends BaseService {
           throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED");
         }
         const inventory = await this.repository.updateProductInventory(item.productId, item.quantity, connection);
+        if (!inventory) {
+          throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED");
+        }
         if (inventory && Number(inventory.stock) <= 5) {
           await this.notificationService.notifyAdmin({
             type: Number(inventory.stock) <= 0 ? "PRODUCT_OUT_OF_STOCK" : "LOW_STOCK",
@@ -318,32 +331,60 @@ export class CartService extends BaseService {
       if (!isBuyNow) {
         await this.repository.deleteItems(selectedItems.map((item) => item.id), connection);
       }
-    });
-
-    const [order, cart] = await Promise.all([
-      this.repository.findOrderById(createdOrderId),
-      this.getCart(userId)
-    ]);
-    const orderPayload = order.toJSON();
-    if (createdPaymentGuide) {
-      createdPaymentGuide.orderCode = orderPayload.orderCode || createdPaymentGuide.orderCode;
-      if (createdPaymentGuide.transferContent) {
-        createdPaymentGuide.transferContent = createTransferContent(orderPayload.orderCode || createdOrderId);
+      const order = await this.repository.findOrderById(createdOrderId, connection);
+      const orderPayload = order.toJSON();
+      if (createdPaymentGuide) {
+        createdPaymentGuide.orderCode = orderPayload.orderCode || createdPaymentGuide.orderCode;
+        if (createdPaymentGuide.transferContent) {
+          createdPaymentGuide.transferContent = createTransferContent(orderPayload.orderCode || createdOrderId);
+        }
       }
+
+      resultPayload = {
+        order: orderPayload,
+        payment: {
+          id: createdPaymentTransactionId,
+          method: orderPayload.paymentMethod,
+          status: "pending",
+          amount: orderPayload.grandTotal,
+          currency: "VND"
+        },
+        paymentGuide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId),
+        payment_guide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId)
+      };
+      await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, {
+        payment: resultPayload.payment,
+        paymentGuide: resultPayload.paymentGuide,
+        payment_guide: resultPayload.payment_guide
+      }, connection, {
+        orderId: createdOrderId,
+        paymentTransactionId: createdPaymentTransactionId
+      });
+      });
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+      const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
+      if (!previous) throw error;
+      if (previous.request_hash !== requestHash) {
+        throw new AppError("This Idempotency-Key was already used with different checkout details.", 409, "IDEMPOTENCY_KEY_REUSED");
+      }
+      const storedResult = parseStoredIdempotencyResult(previous.response_json);
+      if (!storedResult || !previous.order_id) {
+        throw new AppError("The previous checkout is still being finalized. Retry with the same key.", 409, "IDEMPOTENCY_RESULT_PENDING");
+      }
+      const order = await this.repository.findOrderById(previous.order_id);
+      return {
+        ...storedResult,
+        ...(order ? { order: order.toJSON() } : {}),
+        cart: await this.getCart(userId),
+        idempotentReplay: true
+      };
     }
 
     return {
-      order: orderPayload,
-      payment: {
-        id: createdPaymentTransactionId,
-        method: orderPayload.paymentMethod,
-        status: "pending",
-        amount: orderPayload.grandTotal,
-        currency: "VND"
-      },
-      paymentGuide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId),
-      payment_guide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId),
-      cart
+      ...resultPayload,
+      cart: await this.getCart(userId),
+      idempotentReplay: false
     };
   }
 
@@ -665,4 +706,15 @@ function createPaymentTransactionCode() {
 function createOrderItemName(item) {
   const variantLabel = [item.color, item.size].filter(Boolean).join(" / ");
   return variantLabel ? `${item.productName} (${variantLabel})` : item.productName;
+}
+
+function parseStoredIdempotencyResult(value) {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
 }

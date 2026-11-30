@@ -7,7 +7,11 @@
   "scripts": {
     "start": "node backend/server.js",
     "dev": "node backend/server.js",
-    "test:responsive": "node --test frontend/tests/responsive-viewport.test.js"
+    "test": "npm run test:backend && npm run test:frontend",
+    "test:backend": "npm --prefix backend test",
+    "test:frontend": "node --test --test-concurrency=1 frontend/tests/*.test.js",
+    "test:frontend:parallel": "node --test --test-concurrency=2 frontend/tests/*.test.js",
+    "test:responsive": "node --test --test-concurrency=1 frontend/tests/responsive-viewport.test.js"
   },
   "keywords": [
     "fashion",

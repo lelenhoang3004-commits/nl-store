@@ -9,6 +9,7 @@
     "start": "node server.js",
     "lint": "node --check server.js && node --check app.js",
     "test": "node --test tests/*.test.js",
+    "db:migrate-checkout-idempotency:qa": "node scripts/apply-checkout-idempotency-qa.js",
     "db:repair": "node scripts/apply-tidb-repair.js",
     "db:restore-data": "node scripts/apply-tidb-restore-data.js"
   },

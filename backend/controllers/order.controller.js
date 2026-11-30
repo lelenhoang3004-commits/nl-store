@@ -7,6 +7,7 @@ import { OrderService } from "../services/order.service.js";
 import { PaymentService } from "../services/payment.service.js";
 import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
+import { requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 export class OrderController extends BaseController {
   constructor(service = new OrderService(), cartService = new CartService()) {
@@ -49,13 +50,14 @@ export class OrderController extends BaseController {
   });
 
   store = asyncHandler(async (request, response) => {
-    const order = await this.service.createOrder(request.body, request.user.id, {
-      usePayloadCustomerId: true
+    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const result = await this.service.createOrder(request.body, request.user.id, {
+      usePayloadCustomerId: true,
+      idempotencyKey,
+      actorScope: `admin:${request.user.role || "user"}:${request.user.id}`
     });
 
-    return this.sendSuccess(response, {
-      order
-    }, "Order created successfully.", 201);
+    return this.sendSuccess(response, { order: result.order }, "Order created successfully.", result.idempotentReplay ? 200 : 201);
   });
 
 
@@ -74,9 +76,11 @@ export class OrderController extends BaseController {
     }, "Xác nhận nhận hàng thành công.");
   });
   storeMyOrder = asyncHandler(async (request, response) => {
-    const result = await this.cartService.checkout(request.user.id, request.body);
+    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const result = await this.cartService.checkout(request.user.id, request.body, idempotencyKey);
+    const { idempotentReplay, ...payload } = result;
 
-    return this.sendSuccess(response, result, "Customer order created successfully.", 201);
+    return this.sendSuccess(response, payload, "Customer order created successfully.", idempotentReplay ? 200 : 201);
   });
 
   details = asyncHandler(async (request, response) => {

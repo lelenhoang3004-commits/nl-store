@@ -64,9 +64,10 @@ export const customerCart = {
     return response.data.cart || createEmptyCart();
   },
 
-  async checkout(payload) {
+  async checkout(payload, idempotencyKey) {
     const response = await customerApi("/cart/checkout", {
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: payload
     });
 

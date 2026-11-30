@@ -350,7 +350,7 @@ export class CartRepository extends BaseRepository {
   }
 
   async updateProductInventory(productId, quantity, connection) {
-    await connection.execute(
+    const [result] = await connection.execute(
       `UPDATE products
       SET stock = stock - ?,
         sold = sold + ?,
@@ -358,6 +358,7 @@ export class CartRepository extends BaseRepository {
       WHERE id = ? AND stock >= ? AND deleted_at IS NULL`,
       [quantity, quantity, productId, quantity]
     );
+    if (Number(result.affectedRows || 0) !== 1) return null;
     const [rows] = await connection.execute(
       `SELECT id, name, stock
       FROM products
@@ -481,8 +482,9 @@ export class CartRepository extends BaseRepository {
     );
   }
 
-  async findOrderById(orderId) {
-    const [rows] = await this.client.getPool().execute(
+  async findOrderById(orderId, connection = null) {
+    const executor = connection || this.client.getPool();
+    const [rows] = await executor.execute(
       `SELECT
         id,
         order_code,
