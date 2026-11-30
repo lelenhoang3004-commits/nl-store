@@ -3,7 +3,7 @@ const CART_ERROR_MESSAGES = Object.freeze({
   CART_STOCK_EXCEEDED: "Số lượng vượt quá tồn kho hiện có.",
   CART_SIZE_REQUIRED: "Vui lòng chọn kích thước sản phẩm.",
   CART_COLOR_REQUIRED: "Vui lòng chọn màu sản phẩm.",
-  CART_VARIANT_REQUIRED: "Vui lòng chọn đầy đủ phiên bản sản phẩm.",
+  CART_VARIANT_REQUIRED: "Vui lòng chọn size/màu sắc sản phẩm.",
   PRODUCT_NOT_AVAILABLE: "Sản phẩm hiện không khả dụng.",
   INVALID_CART_QUANTITY: "Số lượng phải là số nguyên từ 1 đến 99.",
   CART_QUANTITY_TOO_LARGE: "Mỗi sản phẩm chỉ được thêm tối đa 99 chiếc.",
