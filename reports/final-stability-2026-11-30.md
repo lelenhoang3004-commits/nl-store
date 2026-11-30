@@ -146,3 +146,30 @@ Không có source map/real DB credentials QA nên các bước trên vẫn **BLO
 2. Xác nhận dữ liệu DB QA có thể ghi và có thể reset/restore trước khi chạy các ca tạo/hủy đơn. Nếu dùng dump cũ, kiểm tra nguồn và loại bỏ dữ liệu cá nhân; các dump hiện tại chưa được xác nhận là QA.
 3. Tạo/đăng nhập admin và customer QA; cấu hình sandbox payment/webhook, OAuth QA, OTP email/SMS và R2 QA để chạy các bước đang BLOCKED.
 4. Kiểm tra backup/restore production trong TiDB console. Sau khi QA đạt và backup được xác nhận, mình sẽ trình kế hoạch rollout để bạn duyệt trước; chưa có production action nào được thực hiện.
+## Bổ sung xác minh remote, QA scripts và xử lý lộ dữ liệu — 30-11-2026
+
+### Xác minh remote
+
+- GitHub API ẩn danh xác nhận repository `origin` là **public**. Remote `main` `6d5c187` vẫn chứa `database/restore_tidb_data.sql` trong cây hiện tại và commit `5392c51` trong lịch sử. File từng được push lên public remote.
+- Local `main` ở `00e641a`, ahead 2 so với remote. Commit xóa file khỏi index chưa được push; do đó remote chưa được làm sạch. Không có push hay deploy do mình thực hiện.
+- Remote refs hiện thấy: `main`, `payment-momo-sandbox`, tag `cleanup-backup-20260724`. Trong các ref này, chỉ `main` chứa lịch sử commit dữ liệu nhạy cảm; tag và nhánh thanh toán đã kiểm tra không chứa commit đó. Branch protection chưa xác minh được. GitHub API hiện trả 0 public forks và 0 PR. Không thể xác nhận clone riêng, bản tải xuống, cache hoặc snapshot bên ngoài.
+- Repo không có config deploy Cloudflare/Render trong cây đã kiểm tra. Auto-deploy là thiết lập dashboard ngoài repo nên **CHƯA XÁC MINH**. Không push local branch đang ahead vì có thể kích hoạt pipeline ngoài.
+
+### Backup và QA bootstrap
+
+- Có backup/dump SQL cục bộ nhưng chưa xác minh nguồn, ACL hay có phải QA. Không import.
+- Repair schema hiện có `USE n_l_shop`, runner chỉ chấp nhận tên database `n_l_shop`; restore runner cũng nối database này và nạp dữ liệu trong file nhạy cảm. `database/schema.sql` có `DROP TABLE`. Cả ba đều không phù hợp để tạo `n_l_shop_qa` và chưa chạy.
+- QA idempotency runner kiểm tra explicit flag + hậu tố DB, nhưng không kiểm tra cluster host, hiện instance hay SQL grant. Không dùng suffix một mình để quyết định an toàn. Cần cluster riêng, user được giới hạn quyền ở schema QA, xác minh database/current user/grants/TLS, rồi mới migration.
+- Không có cấu hình QA hay credential QA trong workspace; không kết nối DB. Cần full-schema bootstrap QA riêng đã review trước khi chạy test TiDB. Hướng dẫn tạo cluster/DB/user/network/TLS và dùng dữ liệu giả nằm trong phần mới của báo cáo nghiệm thu.
+
+### Kết quả Git data cleanup
+
+- `database/restore_tidb_data.sql` chứa mẫu dữ liệu giống PII cùng password hash. Ở local HEAD, file đã bị bỏ khỏi index và được ignore; bản local giữ nguyên. Remote public main vẫn có file vì commit cleanup chưa push.
+- Không cài `git-filter-repo`, không rewrite commit, không force-push, không chuyển repository sang private. Đây là thao tác chờ duyệt. Kế hoạch mirror backup → filter mọi refs → review SHA/ref map → bạn duyệt → push có kiểm soát → GitHub Support/clone cleanup được ghi ở báo cáo nghiệm thu.
+- Nếu dữ liệu là tài khoản thật, khuyến nghị xử lý mật khẩu/session cho các tài khoản có bản ghi trong dump; chưa thực hiện bất kỳ thay đổi production nào. Không luân chuyển TiDB credential theo chỉ đạo trước.
+
+### Trạng thái cuối lượt
+
+- Không chạy lại test suite: mã nguồn không đổi và báo cáo trước đã ghi nhận 164/164 serial, 32/32 parallel, lint PASS, audit 0 vulnerabilities. Không có dấu hiệu hồi quy mới.
+- Không migration QA/production, không backup/restore, không deploy, không tạo giao dịch tiền thật, không thay dữ liệu và không tác động `nl-store-1`.
+- Việc cần bạn duyệt: chuyển repository sang private tạm thời (có thể ảnh hưởng host/integration) và sau đó cho phép history rewrite/force update có kiểm soát sau khi ref map hoàn tất.

@@ -118,3 +118,48 @@ Không có request nào chạy trên QA trong lượt này, vì thế không có
 2. Cấu hình `TIDB_HOST`, `TIDB_PORT`, `TIDB_DATABASE`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_ENABLE_SSL=true` trong process/shell QA cục bộ hoặc secret manager QA; không gửi secret qua chat. Dùng user DDL riêng để migration và app user giới hạn quyền cho service QA. Sau đó chạy runner đã có: đặt `$env:CHECKOUT_IDEMPOTENCY_QA_CONFIRMED = "YES"`, chạy `npm --prefix backend run db:migrate-checkout-idempotency:qa`, rồi xóa biến xác nhận. Không dùng runner này với production.
 3. Trỏ một Render QA service và Cloudflare Pages preview riêng vào DB/API QA; tạo admin/customer giả lập; cấu hình payment sandbox, webhook, email/SMS test, OAuth redirect QA, R2 bucket QA. Khi QA sẵn sàng, đo số order/payment/notification, stock và voucher trước/sau cho từng barrier test; không gửi thông tin đăng nhập qua chat.
 4. Sau khi QA đạt, xác minh backup production và khả năng restore trong provider console. Kế hoạch dự kiến là maintenance checkout, migration additive trước backend, deploy backend chính `nl-store`, deploy frontend cùng đợt, rồi chỉ smoke-test health/API đọc; rollback app bằng phiên bản cũ và giữ bảng additive. Không thay `nl-store-1`, không tạo đơn thật. Kế hoạch này chưa được trình để duyệt vì các điều kiện QA còn BLOCKED.
+## Bổ sung xác minh remote và kế hoạch xử lý Git/QA — 30-11-2026
+
+### Remote và phạm vi dữ liệu đã xác minh
+
+- **Đã xác minh qua GitHub API ẩn danh:** `origin` là GitHub và repository đang **public**. Remote `main` tại `6d5c187` khớp remote-tracking ref tại thời điểm kiểm tra; lịch sử của nó chứa `5392c51` và cây hiện tại của remote `main` vẫn có `database/restore_tidb_data.sql`. Vì vậy file từng được push và đang có thể đọc từ repository public.
+- Local `main` đang ở `00e641a`, ahead 2 commit so với `origin/main`. Commit `db912d9` và commit bỏ file khỏi index `00e641a` chưa được push. Mình không push. Local working tree sạch; file restore vẫn còn trên máy và bị ignore.
+- Ref map: remote `main` và local `main` chứa `5392c51` (local có thêm 2 commit chưa push); remote `payment-momo-sandbox`, local `payment-real-qr` và tag `cleanup-backup-20260724` không chứa commit đó. Remote hiện có nhánh `main`, `payment-momo-sandbox` và tag trên. GitHub API hiện báo 0 public forks và 0 pull requests. Trạng thái branch protection chưa xác minh được bằng quyền hiện có. Điều này không thể loại trừ clone riêng, bản tải xuống, cache SHA, private copy hay snapshot ngoài GitHub.
+- Lịch sử Git không có dump SQL thứ hai được nhận diện ngoài file restore này; các SQL còn lại là schema/migration. `n_l_shop.sql` và `fashion_shop_backup.sql` chỉ tồn tại cục bộ, chưa mở/import, không có bằng chứng nguồn gốc hay môi trường tạo. ACL trên các file cục bộ chưa được xác minh.
+- Pattern scan tự động trên file restore phát hiện chuỗi giống email/điện thoại/ID và password hash; các giá trị không được in hay sao chép. Hãy coi dữ liệu là thật cho tới khi chủ dữ liệu xác nhận ngược lại.
+- Repo không có `render.yaml`, Wrangler config hay workflow deploy trong cây đã kiểm tra. Kết nối auto-deploy ở Cloudflare Pages/Render nằm ngoài repo; không có quyền dashboard để xác nhận. Không push/deploy nào được thực hiện trong lượt này.
+
+### Trạng thái script schema/restore — không dùng các script này cho QA
+
+- `database/repair_tidb_schema.sql` có `USE n_l_shop`; `backend/scripts/apply-tidb-repair.js` chỉ chấp nhận database chính xác `n_l_shop` và confirmation backup/empty. Nó không xác minh host/cluster/user QA.
+- `backend/scripts/apply-tidb-restore-data.js` cũng khóa vào `n_l_shop` và nạp dữ liệu người dùng từ file restore. Không dùng cho QA.
+- `database/schema.sql` là bootstrap cũ có `DROP TABLE`; không chạy trong QA hoặc production của đợt này.
+- Runner `db:migrate-checkout-idempotency:qa` chỉ làm migration checkout; runner kiểm tra hậu tố DB và confirmation, nhưng không kiểm tra cluster host hay quyền của SQL user. Hậu tố `_qa` tự nó không đủ làm bằng chứng an toàn. Cần cluster QA tách biệt, SQL user không có quyền trên production và xác minh `SELECT DATABASE(), CURRENT_USER()`/`SHOW GRANTS` trước DDL.
+- Chưa tìm thấy full-schema QA bootstrap an toàn dùng được nguyên trạng cho `n_l_shop_qa`. Không chạy file repair bằng cách đổi biến DB vì câu `USE n_l_shop` bên trong sẽ đổi target.
+
+### Hướng dẫn dựng QA TiDB an toàn
+
+1. Trong TiDB Cloud, kiểm tra project/cluster hiện có trước. Nếu không có QA riêng, tạo cluster riêng cho QA (không dùng cluster production); đặt tên dễ nhận biết như `nl-store-qa`. Tạo database `n_l_shop_qa` trong SQL Editor:
+
+   ```sql
+   CREATE DATABASE IF NOT EXISTS `n_l_shop_qa`
+     CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+   ```
+
+   TiDB tài liệu hóa thao tác tạo database và tùy chọn charset/collation. [Create database](https://docs.pingcap.com/tidbcloud/sql-statement-create-database/)
+2. Trong Settings → SQL Users, tạo user migration và user runtime riêng. Chỉ cấp quyền schema QA; runtime cần quyền đọc/ghi nghiệp vụ, migration cần DDL trên QA. Không cấp quyền cluster/global hay production. TiDB Cloud hỗ trợ quản lý SQL users/roles; kiểm tra grants sau khi tạo. [Manage database users and roles](https://docs.pingcap.com/tidbcloud/configure-sql-users/)
+3. Giới hạn network allowlist tới nơi chạy QA, lấy hostname/port từ console, bật TLS và xác minh chứng chỉ. TiDB Cloud Starter/Essential yêu cầu TLS cho kết nối tiêu chuẩn. [TLS connections](https://docs.pingcap.com/tidbcloud/secure-connections-to-serverless-clusters/)
+4. Không nạp dump cũ có user thật. Hiện không có full-schema runner QA-safe: cần chuẩn bị một bản bootstrap schema-only đã review, đổi và kiểm tra target `n_l_shop_qa`, bỏ mọi dữ liệu seed thật, rồi xác minh database/user/host trước khi chạy. Không chạy `schema.sql`, `apply-tidb-repair.js` hoặc `apply-tidb-restore-data.js` cho mục tiêu này.
+5. Đặt `TIDB_HOST`, `TIDB_PORT`, `TIDB_DATABASE=n_l_shop_qa`, `TIDB_USER`, `TIDB_PASSWORD`, `TIDB_ENABLE_SSL=true` trong shell/secret manager QA cục bộ; dùng user migration chỉ cho DDL. Không gửi secret qua chat/log. Trước migration, xác minh `SELECT DATABASE(), CURRENT_USER()` và `SHOW GRANTS` trên cluster QA, xác nhận user không truy cập production. Sau đó mới chạy checkout migration QA runner và kiểm tra schema/index.
+6. Dùng Render QA service và Cloudflare Pages preview riêng, endpoint/API riêng; tạo product/variant/voucher giả lập và test admin/customer riêng. Cấu hình payment sandbox/webhook, email/SMS test, OAuth QA redirect, R2 QA bucket. Không nhập dữ liệu khách hàng thật.
+
+### Kế hoạch scrub history — CHƯA THỰC HIỆN, chờ bạn duyệt
+
+1. Tạm dừng mọi push vào các refs bị ảnh hưởng; trước tiên cân nhắc chuyển repository sang private để giảm truy cập mới. Chuyển private không làm private các fork đã tồn tại và có thể ảnh hưởng tích hợp/hosting, nên mình chưa đổi visibility.
+2. Lưu bản mirror/bundle mã hóa ở nơi hạn chế quyền; giữ file restore cục bộ riêng theo yêu cầu. Tạo clone/mirror làm việc mới và xác nhận các refs cần giữ, bao gồm hai commit local chưa push. Không ghi giá trị trong dump ra log.
+3. Sau khi cài `git-filter-repo` bản hỗ trợ `--sensitive-data-removal` trong môi trường làm sạch riêng, chạy rewrite trong clone làm việc cô lập cho mọi nhánh/tag liên quan với path `database/restore_tidb_data.sql`; rà soát changed refs, commit SHA mới và kiểm tra toàn bộ refs sau rewrite. Công cụ hiện chưa có trong môi trường này.
+4. Trình diff/ref map để bạn duyệt. Chỉ sau khi bạn cho phép rõ ràng mới cập nhật remote bằng force-with-lease theo từng ref đã liệt kê; không dùng mirror push mù. Điều này đổi SHA các commit sau `5392c51`, có thể ảnh hưởng branch protection, clone cũ và automation.
+5. Sau khi remote được làm sạch, phối hợp người có quyền repo liên hệ GitHub Support về cached views/PR refs, yêu cầu clone cũ re-clone, và rà soát fork/cache/snapshot ngoài GitHub. GitHub nêu rõ history rewrite không thu hồi dữ liệu khỏi clone/fork; cached views/PR refs cần làm việc với Support. [GitHub: removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
+6. Vì hash mật khẩu đã xuất hiện công khai, nếu đây là tài khoản thật: ưu tiên reset mật khẩu cho các tài khoản có bản ghi trong dump, thu hồi refresh session/token còn hiệu lực, xử lý riêng tài khoản admin và hướng dẫn người dùng không tái sử dụng mật khẩu. Không thực hiện trên production trong lượt này. Credential TiDB vẫn được tạm hoãn theo chỉ đạo trước.
+
+Không force-push, đổi quyền public/private, chạy backup/restore, tạo QA cluster, deploy hay ghi production. Các bước đó đang chờ thông tin quyền truy cập/duyệt của bạn.
