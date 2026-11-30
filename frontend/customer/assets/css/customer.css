@@ -757,18 +757,27 @@
 .customer-payment-options {
   display: grid;
   gap: 12px;
+  margin-top: 12px;
+}
+
+.customer-payment-intro {
+  margin: 5px 0 0;
+  color: var(--color-muted);
+  font-size: 0.9rem;
 }
 
 .customer-payment-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  min-height: 82px;
+  padding: 14px 48px 14px 16px;
   border: 1px solid var(--color-border);
   border-radius: 18px;
-  background: rgba(248, 250, 252, 0.76);
+  background: var(--color-card);
   cursor: pointer;
-  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .customer-payment-card:hover {
@@ -777,13 +786,57 @@
   box-shadow: 0 12px 26px rgba(37, 99, 235, 0.1);
 }
 
+.customer-payment-card:focus-within {
+  outline: 3px solid rgba(37, 99, 235, 0.18);
+  outline-offset: 2px;
+}
+
 .customer-payment-card.is-active {
   border-color: var(--color-primary);
-  background: rgba(37, 99, 235, 0.08);
+  background: linear-gradient(105deg, rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.035));
+  box-shadow: 0 8px 22px rgba(37, 99, 235, 0.1);
 }
 
 .customer-payment-card input {
   margin: 0;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.customer-payment-selected {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 0.7rem;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.8);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.customer-payment-card.is-active .customer-payment-selected {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+
+.customer-payment-selection-status {
+  margin: 10px 2px 0;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+}
+
+.customer-payment-selection-status.is-selected {
+  color: var(--color-primary);
+  font-weight: 700;
 }
 
 .customer-payment-icon {

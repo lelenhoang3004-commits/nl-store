@@ -3363,20 +3363,23 @@ async function renderCheckoutPage() {
 
               <div class="customer-checkout-payment-group" data-checkout-payment-group>
               <div class="customer-checkout-section-title">Phương thức thanh toán <b class="checkout-required-mark" aria-hidden="true">*</b></div>
-              <div class="customer-payment-options">
+              <p class="customer-payment-intro">Chọn phương thức bạn muốn dùng cho đơn hàng này.</p>
+              <div class="customer-payment-options" role="radiogroup" aria-label="Phương thức thanh toán">
                 ${SUPPORTED_CHECKOUT_PAYMENT_METHODS.map((method, index) => {
                   const normalizedMethod = normalizePaymentMethodValue(method.code);
                   const config = CHECKOUT_PAYMENT_ICON_MAP[normalizedMethod] || CHECKOUT_PAYMENT_ICON_MAP.cod;
-                  return `<label class="customer-payment-card ${index === 0 ? "is-active" : ""}">
-                    <input type="radio" name="paymentMethod" value="${escapeHtml(method.code)}" ${index === 0 ? "checked" : ""} ${index === 0 ? "required" : ""}>
+                  return `<label class="customer-payment-card">
+                    <input type="radio" name="paymentMethod" value="${escapeHtml(method.code)}" ${index === 0 ? "required" : ""}>
                     <span class="customer-payment-icon" aria-hidden="true"><i class="fa-solid ${config.icon}"></i></span>
                     <div>
                       <strong>${escapeHtml(method.label)}</strong>
                       <p>${escapeHtml(getCheckoutPaymentDescription(normalizedMethod))}</p>
                     </div>
+                    <span class="customer-payment-selected" aria-hidden="true"><i class="fa-solid fa-check"></i></span>
                   </label>`;
                 }).join("")}
               </div>
+              <p class="customer-payment-selection-status" data-payment-selection-status aria-live="polite">Vui lòng chọn một phương thức để tiếp tục.</p>
               <small data-field-error="paymentMethod"></small>
               </div>
               ${renderCheckoutPaymentDetails(checkoutSummary)}
@@ -3551,10 +3554,27 @@ function initCheckoutForm(container, checkoutSummary) {
   refreshWardOptions();
 
   // Payment method selection
+  const paymentSelectionStatus = container.querySelector("[data-payment-selection-status]");
+  const syncPaymentSelection = () => {
+    let selectedLabel = "";
+    paymentCards.forEach((card) => {
+      const input = card.querySelector("input[name='paymentMethod']");
+      const isSelected = Boolean(input?.checked);
+      card.classList.toggle("is-active", isSelected);
+      if (isSelected) selectedLabel = card.querySelector("strong")?.textContent?.trim() || "";
+    });
+    if (paymentSelectionStatus) {
+      paymentSelectionStatus.textContent = selectedLabel
+        ? `Đã chọn: ${selectedLabel}`
+        : "Vui lòng chọn một phương thức để tiếp tục.";
+      paymentSelectionStatus.classList.toggle("is-selected", Boolean(selectedLabel));
+    }
+  };
   const syncPaymentDetails = () => {
-    const selected = normalizePaymentMethodValue(form?.querySelector("input[name='paymentMethod']:checked")?.value || "cod");
+    const selectedValue = form?.querySelector("input[name='paymentMethod']:checked")?.value || "";
+    const selected = selectedValue ? normalizePaymentMethodValue(selectedValue) : "";
     container.querySelectorAll("[data-payment-detail]").forEach((panel) => {
-      const isActive = panel.dataset.paymentDetail === selected;
+      const isActive = Boolean(selected) && panel.dataset.paymentDetail === selected;
       panel.hidden = !isActive;
       panel.classList.toggle("is-active", isActive);
     });
@@ -3593,13 +3613,19 @@ function initCheckoutForm(container, checkoutSummary) {
       card.classList.add("is-active");
       const input = card.querySelector("input");
       if (input) input.checked = true;
+      syncPaymentSelection();
       syncPaymentDetails();
       syncCheckoutProgress(input?.checked ? 3 : 2);
     });
   });
   form?.querySelectorAll("input[name='paymentMethod']").forEach((input) => {
-    input.addEventListener("change", () => syncCheckoutProgress(input.checked ? 3 : 2));
+    input.addEventListener("change", () => {
+      syncPaymentSelection();
+      syncPaymentDetails();
+      syncCheckoutProgress(input.checked ? 3 : 2);
+    });
   });
+  syncPaymentSelection();
   syncPaymentDetails();
   bindCheckoutVoucherEvents(container, checkoutSummary);
   // Province selection - update wards and map
