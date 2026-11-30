@@ -3560,6 +3560,22 @@ function initCheckoutForm(container, checkoutSummary) {
     });
   };
 
+  const syncCheckoutProgress = (activeStep) => {
+    const steps = container.querySelectorAll(".customer-checkout-steps .customer-checkout-step");
+    steps.forEach((step, index) => {
+      const stepNumber = index + 1;
+      const isActive = stepNumber === activeStep;
+      step.classList.toggle("is-active", isActive);
+      step.classList.toggle("is-complete", stepNumber < activeStep);
+      if (isActive) step.setAttribute("aria-current", "step");
+      else step.removeAttribute("aria-current");
+    });
+    const paymentLabel = steps[2]?.querySelector("small");
+    if (paymentLabel) paymentLabel.textContent = activeStep >= 3
+      ? "Đ\u00e3 ch\u1ECDn ph\u01B0\u01A1ng th\u1EE9c"
+      : "Ch\u1ECDn ph\u01B0\u01A1ng th\u1EE9c";
+  };
+
   const refreshVisibleCheckoutErrors = () => {
     if (form?.dataset.checkoutValidationAttempted !== "true") return;
     const validation = validateCheckoutForm(form);
@@ -3574,7 +3590,11 @@ function initCheckoutForm(container, checkoutSummary) {
       const input = card.querySelector("input");
       if (input) input.checked = true;
       syncPaymentDetails();
+      syncCheckoutProgress(input?.checked ? 3 : 2);
     });
+  });
+  form?.querySelectorAll("input[name='paymentMethod']").forEach((input) => {
+    input.addEventListener("change", () => syncCheckoutProgress(input.checked ? 3 : 2));
   });
   syncPaymentDetails();
   bindCheckoutVoucherEvents(container, checkoutSummary);
