@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "fashion-store-website",
   "version": "1.0.0",
   "description": "Professional fashion e-commerce website using HTML, CSS, Vanilla JavaScript, Node.js, Express.js and MySQL.",
@@ -6,9 +6,20 @@
   "main": "backend/server.js",
   "scripts": {
     "start": "node backend/server.js",
-    "dev": "node backend/server.js"
+    "dev": "node backend/server.js",
+    "test:responsive": "node --test frontend/tests/responsive-viewport.test.js"
   },
-  "keywords": ["fashion", "ecommerce", "mvc", "node", "express", "mysql"],
+  "keywords": [
+    "fashion",
+    "ecommerce",
+    "mvc",
+    "node",
+    "express",
+    "mysql"
+  ],
   "author": "",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "playwright": "^1.65.1"
+  }
 }

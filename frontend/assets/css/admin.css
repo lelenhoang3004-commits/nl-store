@@ -1127,6 +1127,50 @@ body.admin-auth-route .admin-footer {
   }
 }
 
+/* Keep the public admin login shell usable without horizontal page scrolling. */
+@media (max-width: 640px) {
+  body.admin-auth-route .admin-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 12px;
+  }
+
+  body.admin-auth-route .admin-header .breadcrumb {
+    display: none;
+  }
+
+  body.admin-auth-route .admin-header .header-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  body.admin-auth-route .admin-main,
+  body.admin-auth-route .router-page {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  body.admin-auth-route .admin-sidebar {
+    display: none;
+  }
+
+  body.admin-auth-route .admin-header {
+    padding-inline: 8px;
+  }
+
+  body.admin-auth-route .admin-auth-login-page {
+    padding-inline: 8px;
+  }
+
+  body.admin-auth-route .admin-auth-login-card .auth-header,
+  body.admin-auth-route .admin-auth-login-card .auth-form {
+    padding-inline: 14px;
+  }
+}
+
 /* Shared compact admin page/table/action utilities for payments, orders, users. */
 .admin-payments-page,
 .admin-orders-page,

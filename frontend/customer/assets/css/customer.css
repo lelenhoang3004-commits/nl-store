@@ -2046,6 +2046,59 @@
   white-space: nowrap;
 }
 
+@media (max-width: 200px) {
+  .auth-page {
+    padding-inline: 4px;
+  }
+
+  .auth-card {
+    width: 100%;
+    min-width: 0;
+    padding: 16px 10px;
+    border-radius: 14px;
+  }
+
+  .auth-heading h1 {
+    font-size: 1.45rem;
+    overflow-wrap: anywhere;
+  }
+
+  .auth-heading p,
+  .auth-form label,
+  .auth-switch {
+    overflow-wrap: anywhere;
+  }
+
+  .newsletter-popup {
+    right: 8px;
+    bottom: 8px;
+    width: calc(100vw - 16px);
+    padding: 14px 10px;
+    border-radius: 16px;
+  }
+
+  .newsletter-popup h2,
+  .newsletter-popup p,
+  .newsletter-popup-form,
+  .newsletter-popup-form input,
+  .newsletter-popup-form .customer-button {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .newsletter-popup h2 {
+    font-size: 1rem;
+  }
+
+  .newsletter-popup-close {
+    top: 8px;
+    right: 8px;
+    width: 30px;
+    height: 30px;
+  }
+}
+
 .newsletter-popup-code button.is-copied {
   background: #047857;
 }
@@ -5551,5 +5604,63 @@
     align-items: flex-start;
     padding-top: 22px;
     padding-bottom: 22px;
+  }
+}
+
+/* At watch-sized widths, prioritize the page itself over floating promotion layers. */
+@media (max-width: 200px) {
+  .customer-shell,
+  .customer-main,
+  .customer-footer,
+  .customer-container,
+  .customer-page-shell {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .customer-footer,
+  .customer-footer * {
+    overflow-wrap: anywhere;
+  }
+
+  .auth-social-button,
+  .auth-phone-button {
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .auth-page.auth-login-page,
+  .auth-page.auth-register-page {
+    padding-inline: 4px;
+  }
+
+  .auth-page .auth-card,
+  .auth-page .auth-register-card {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 8px;
+  }
+
+  .newsletter-popup {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .customer-footer,
+  .customer-footer .footer-contact-list,
+  .customer-footer .footer-contact-list li,
+  .customer-footer .footer-contact-list a {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .auth-social-button,
+  .auth-phone-button {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

@@ -347,3 +347,38 @@
     flex: 1 1 auto;
   }
 }
+
+@media (max-width: 200px) {
+  .hero-component {
+    width: min(100%, calc(100vw - 48px));
+    min-height: 540px;
+    height: 540px;
+    border-radius: 14px;
+  }
+
+  .hero-content {
+    padding: 36px 8px 100px;
+  }
+
+  .hero-copy {
+    max-width: 100%;
+    gap: 10px;
+  }
+
+  .hero-copy h1 {
+    font-size: clamp(1.25rem, 9vw, 1.55rem);
+    overflow-wrap: anywhere;
+  }
+
+  .hero-copy p,
+  .hero-promo {
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+
+  .hero-actions .ds-button {
+    flex-basis: 100%;
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+}
