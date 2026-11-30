@@ -14,10 +14,11 @@ import { logger } from "../utils/logger.util.js";
 import { sendMail } from "../utils/smtp-mailer.util.js";
 
 export class AuthService extends BaseService {
-  constructor(repository = new AuthRepository(), userService = new UserService(), notificationService = new NotificationService()) {
+  constructor(repository = new AuthRepository(), userService = new UserService(), notificationService = new NotificationService(), mailSender = sendMail) {
     super(repository);
     this.userService = userService;
     this.notificationService = notificationService;
+    this.mailSender = mailSender;
   }
 
   async register(payload) {
@@ -150,16 +151,30 @@ export class AuthService extends BaseService {
     if (latest && !latest.used_at) {
       const elapsed = Number(latest.seconds_since_created || 0);
       if (elapsed < appConfig.passwordResetResendCooldownSeconds) {
-        throw new AppError(`Vui lòng chờ ${appConfig.passwordResetResendCooldownSeconds - elapsed} giây trước khi gửi lại mã.`, 429, "PASSWORD_RESET_COOLDOWN");
+        return genericResult;
       }
     }
 
     const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
     const expiresAt = new Date(Date.now() + appConfig.passwordResetExpiresInSeconds * 1000);
     const normalizedUserEmail = normalizeEmail(user.email || normalizedEmail);
-    await sendPasswordResetEmail(normalizedUserEmail, code);
     const codeHash = await hashPassword(code);
-    await this.repository.savePasswordResetToken(user.id, codeHash, expiresAt);
+    const resetTokenId = await this.repository.savePasswordResetToken(user.id, codeHash, expiresAt);
+    try {
+      await sendPasswordResetEmail(normalizedUserEmail, code, this.mailSender);
+    } catch (error) {
+      try {
+        await this.repository.consumePasswordResetToken(resetTokenId);
+      } catch (consumeError) {
+        logger.error("Unable to invalidate an undelivered password reset token.", {
+          code: consumeError?.code || consumeError?.name || "TOKEN_INVALIDATION_FAILED"
+        });
+      }
+      logger.warn("Password reset email could not be sent.", {
+        code: error?.code || error?.name || "EMAIL_SEND_FAILED"
+      });
+      return genericResult;
+    }
     return genericResult;
   }
 
@@ -238,7 +253,7 @@ function normalizeEmail(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-async function sendPasswordResetEmail(email, code) {
+async function sendPasswordResetEmail(email, code, mailSender = sendMail) {
   const subject = "Mã đặt lại mật khẩu N&L Store";
   const text = `Mã xác thực đặt lại mật khẩu của bạn là ${code}. Mã có hiệu lực trong 10 phút, chỉ dùng một lần. Vui lòng không chia sẻ mã này với bất kỳ ai.`;
   const html = `
@@ -252,7 +267,7 @@ async function sendPasswordResetEmail(email, code) {
       <p>Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.</p>
       <p>Trân trọng,<br>N&amp;L Store</p>
     </div>`;
-  await sendMail({ to: email, subject, text, html });
+  await mailSender({ to: email, subject, text, html });
 }
 function normalizePhone(value) {
   const phone = String(value || "").trim().replace(/[\s.-]/g, "").replace(/^\+84/, "0");

@@ -6,6 +6,7 @@ import { BaseRepository } from "./base.repository.js";
 import { Order, OrderDetail, OrderHistory, OrderTransaction } from "../models/order.model.js";
 import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
+import { AppError } from "../utils/app-error.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   orderCode: "order_code",
@@ -288,50 +289,38 @@ export class OrderRepository extends BaseRepository {
   async restoreInventory(items, connection = null) {
     for (const item of items) {
       const quantity = Number(item.quantity || 0);
-      if (quantity <= 0) continue;
-
-      try {
-        if (item.variantId) {
-          await this.execute(
-            `UPDATE product_variants
-            SET stock = stock + ?,
-              sold = GREATEST(sold - ?, 0),
-              status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
-              updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND deleted_at IS NULL`,
-            [quantity, quantity, item.variantId],
-            connection
-          );
-        }
-      } catch (error) {
-        logger.warn("Unable to restore variant inventory during order cancellation.", {
-          repository: "OrderRepository",
-          operation: "restoreInventory",
-          variantId: item.variantId,
-          message: error?.message
-        });
+      if (!Number.isInteger(quantity) || quantity <= 0 || !item.productId) {
+        throw new AppError("Order item data is incomplete; inventory could not be restored safely.", 409, "ORDER_INVENTORY_DATA_INVALID");
       }
 
-      try {
-        if (item.productId) {
-          await this.execute(
-            `UPDATE products
-            SET stock = stock + ?,
-              sold = GREATEST(sold - ?, 0),
-              status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
-              updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND deleted_at IS NULL`,
-            [quantity, quantity, item.productId],
-            connection
-          );
+      if (item.variantId) {
+        const [result] = await this.execute(
+          `UPDATE product_variants
+          SET stock = stock + ?,
+            sold = GREATEST(sold - ?, 0),
+            status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?`,
+          [quantity, quantity, item.variantId],
+          connection
+        );
+        if (Number(result.affectedRows) !== 1) {
+          throw new AppError("Order variant was not found; inventory could not be restored.", 409, "ORDER_VARIANT_NOT_FOUND");
         }
-      } catch (error) {
-        logger.warn("Unable to restore product inventory during order cancellation.", {
-          repository: "OrderRepository",
-          operation: "restoreInventory",
-          productId: item.productId,
-          message: error?.message
-        });
+      }
+
+      const [result] = await this.execute(
+        `UPDATE products
+        SET stock = stock + ?,
+          sold = GREATEST(sold - ?, 0),
+          status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
+        [quantity, quantity, item.productId],
+        connection
+      );
+      if (Number(result.affectedRows) !== 1) {
+        throw new AppError("Order product was not found; inventory could not be restored.", 409, "ORDER_PRODUCT_NOT_FOUND");
       }
     }
   }
@@ -402,7 +391,7 @@ export class OrderRepository extends BaseRepository {
     return result.affectedRows > 0;
   }
 
-  async findDetailsByOrderId(orderId, connection = null) {
+  async findDetailsByOrderId(orderId, connection = null, { requireVariantColumns = false } = {}) {
     const baseSelect = `
         id,
         order_id,
@@ -432,6 +421,9 @@ export class OrderRepository extends BaseRepository {
       return rows.map((row) => new OrderDetail(row));
     } catch (error) {
       if (error?.code !== "ER_BAD_FIELD_ERROR") throw error;
+      if (requireVariantColumns) {
+        throw new AppError("Order variant data is unavailable; cancellation was stopped to protect inventory.", 409, "ORDER_VARIANT_DATA_UNAVAILABLE");
+      }
       logger.warn("Order detail variant columns are unavailable; falling back to base order detail columns.", {
         repository: "OrderRepository",
         operation: "findDetailsByOrderId",

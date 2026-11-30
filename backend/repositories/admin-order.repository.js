@@ -3,6 +3,7 @@ import { Order, OrderDetail, OrderHistory } from "../models/order.model.js";
 import { PaymentTransaction } from "../models/payment.model.js";
 import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
+import { AppError } from "../utils/app-error.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   createdAt: "created_at",
@@ -62,7 +63,7 @@ export class AdminOrderRepository extends BaseRepository {
   async findItemsByOrderId(orderId, connection = null) {
     const [rows] = await this.execute(
       `SELECT id, order_id, product_id, product_name, product_sku, product_image_url,
-        quantity, unit_price, discount_amount, total_price
+        variant_id, size, color, quantity, unit_price, discount_amount, total_price
       FROM order_details
       WHERE order_id = ?
       ORDER BY id ASC`,
@@ -112,7 +113,32 @@ export class AdminOrderRepository extends BaseRepository {
   }
 
   async updateCancelled(id, connection = null) {
-    return this.updateStatus(id, "cancelled", connection);
+    const [result] = await this.execute(
+      `UPDATE orders SET status = 'cancelled', payment_status = 'failed', updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND deleted_at IS NULL`,
+      [id],
+      connection
+    );
+    return result.affectedRows > 0;
+  }
+
+  async cancelOpenPaymentTransactions(orderId, connection = null) {
+    try {
+      await this.execute(
+        `UPDATE payment_transactions SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP
+        WHERE order_id = ? AND status IN ('pending', 'processing')`,
+        [orderId],
+        connection
+      );
+    } catch (error) {
+      if (error?.code !== "ER_BAD_FIELD_ERROR") throw error;
+      await this.execute(
+        `UPDATE payment_transactions SET status = 'cancelled'
+        WHERE order_id = ? AND status IN ('pending', 'processing')`,
+        [orderId],
+        connection
+      );
+    }
   }
 
   async createOrderHistory(payload, connection = null) {
@@ -128,16 +154,36 @@ export class AdminOrderRepository extends BaseRepository {
 
   async restoreInventory(items, connection) {
     for (const item of items) {
-      if (!item.productId || item.quantity <= 0) continue;
-      await connection.execute(
+      const quantity = Number(item.quantity || 0);
+      if (!item.productId || !Number.isInteger(quantity) || quantity <= 0) {
+        throw new AppError("Order item data is incomplete; inventory could not be restored safely.", 409, "ORDER_INVENTORY_DATA_INVALID");
+      }
+      if (item.variantId) {
+        const [variantResult] = await connection.execute(
+          `UPDATE product_variants
+          SET stock = stock + ?,
+            sold = GREATEST(sold - ?, 0),
+            status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?`,
+          [quantity, quantity, item.variantId]
+        );
+        if (Number(variantResult.affectedRows) !== 1) {
+          throw new AppError("Order variant was not found; inventory could not be restored.", 409, "ORDER_VARIANT_NOT_FOUND");
+        }
+      }
+      const [productResult] = await connection.execute(
         `UPDATE products
         SET stock = stock + ?,
           sold = GREATEST(sold - ?, 0),
           status = CASE WHEN status = 'out_of_stock' THEN 'active' ELSE status END,
           updated_at = CURRENT_TIMESTAMP
         WHERE id = ?`,
-        [item.quantity, item.quantity, item.productId]
+        [quantity, quantity, item.productId]
       );
+      if (Number(productResult.affectedRows) !== 1) {
+        throw new AppError("Order product was not found; inventory could not be restored.", 409, "ORDER_PRODUCT_NOT_FOUND");
+      }
     }
     logger.sql("Cancelled order inventory restore queries executed.", {
       repository: "AdminOrderRepository",

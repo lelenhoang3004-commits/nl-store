@@ -115,6 +115,14 @@ export class AdminOrderService extends BaseService {
           currentStatus: order.status
         });
       }
+      const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
+      const payments = await this.repository.findPaymentByOrderId(orderId, connection);
+      const hasSuccessfulPayment = payments.some((payment) => ["paid", "success", "completed", "succeeded"].includes(String(payment.status || "").trim().toLowerCase()));
+      if (["paid", "success", "completed", "succeeded"].includes(normalizedPaymentStatus)
+        || Number(order.paidAmount || 0) > 0
+        || hasSuccessfulPayment) {
+        throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
+      }
       await this.cancelLockedOrder(order, reason || "Order cancelled by administrator.", adminUser, connection);
     });
     return this.getOrderDetail(orderId);
@@ -131,6 +139,7 @@ export class AdminOrderService extends BaseService {
     const items = await this.repository.findItemsByOrderId(order.id, connection);
     await this.repository.restoreInventory(items, connection);
     await this.repository.updateCancelled(order.id, connection);
+    await this.repository.cancelOpenPaymentTransactions(order.id, connection);
     await this.repository.createOrderHistory({
       orderId: order.id, status: "cancelled", note: reason, changedBy: adminUser.id
     }, connection);

@@ -12,7 +12,8 @@ const REQUIRED_SCHEMA_TABLES = Object.freeze([
   "users", "categories", "products", "carts", "cart_items", "orders", "order_details",
   "order_histories", "order_transactions", "payment_methods", "payment_transactions",
   "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
-  "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods"
+  "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods",
+  "password_reset_tokens"
 ]);
 
 class DatabaseClient {

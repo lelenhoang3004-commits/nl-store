@@ -52,8 +52,9 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository()) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction) {
     super(repository);
+    this.transactionRunner = transactionRunner;
   }
 
   async getOrders(query) {
@@ -191,7 +192,7 @@ export class OrderService extends BaseService {
     const reason = normalizeOptionalString(payload.reason) || "Order cancelled by customer.";
     let currentStatus = null;
     try {
-      await withTransaction(async (connection) => {
+      await this.transactionRunner(async (connection) => {
         const order = await this.repository.findByIdForUpdate(id, connection);
         currentStatus = order?.status || null;
         if (!order) {
@@ -226,27 +227,8 @@ export class OrderService extends BaseService {
           throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
         }
 
-        let items = [];
-        try {
-          items = await this.repository.findDetailsByOrderId(id, connection);
-        } catch (error) {
-          logger.warn("Customer order cancellation could not load order details; continuing without inventory restore.", {
-            orderId: id,
-            userId: customerId,
-            message: error?.message
-          });
-        }
-
-        try {
-          await this.repository.restoreInventory(items, connection);
-        } catch (error) {
-          logger.warn("Customer order cancellation inventory restore failed; continuing with order cancellation.", {
-            orderId: id,
-            userId: customerId,
-            message: error?.message,
-            stack: error?.stack
-          });
-        }
+        const items = await this.repository.findDetailsByOrderId(id, connection, { requireVariantColumns: true });
+        await this.repository.restoreInventory(items, connection);
 
         const cancelled = await this.repository.cancelOrder(id, { paymentStatus: PAYMENT_STATUS.FAILED }, connection);
         if (!cancelled) {

@@ -5,13 +5,15 @@
 import { BaseController } from "./base.controller.js";
 import { OrderService } from "../services/order.service.js";
 import { PaymentService } from "../services/payment.service.js";
+import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
 
 export class OrderController extends BaseController {
-  constructor(service = new OrderService()) {
+  constructor(service = new OrderService(), cartService = new CartService()) {
     super();
     this.service = service;
     this.paymentService = new PaymentService();
+    this.cartService = cartService;
   }
 
   index = asyncHandler(async (request, response) => {
@@ -72,11 +74,9 @@ export class OrderController extends BaseController {
     }, "Xác nhận nhận hàng thành công.");
   });
   storeMyOrder = asyncHandler(async (request, response) => {
-    const order = await this.service.createOrder(request.body, request.user.id);
+    const result = await this.cartService.checkout(request.user.id, request.body);
 
-    return this.sendSuccess(response, {
-      order
-    }, "Customer order created successfully.", 201);
+    return this.sendSuccess(response, result, "Customer order created successfully.", 201);
   });
 
   details = asyncHandler(async (request, response) => {

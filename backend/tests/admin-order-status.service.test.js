@@ -4,8 +4,9 @@ import { AdminOrderService } from "../services/admin-order.service.js";
 
 function createService(initialStatus = "pending", options = {}) {
   const state = {
-    order: { id: 10, orderCode: "NL0010", status: initialStatus, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
+    order: { id: 10, orderCode: "NL0010", status: initialStatus, paymentStatus: options.paymentStatus || "unpaid", paidAmount: options.paidAmount || 0, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
     histories: [],
+    events: [],
     failOnStatus: options.failOnStatus || null
   };
   const repository = {
@@ -19,7 +20,8 @@ function createService(initialStatus = "pending", options = {}) {
       return true;
     },
     async createOrderHistory(payload) { state.histories.push({ ...payload, createdAt: new Date().toISOString() }); },
-    async restoreInventory() {},
+    async restoreInventory() { state.events.push("restore"); if (options.failRestore) throw new Error("inventory restore failed"); },
+    async cancelOpenPaymentTransactions() { state.events.push("cancelPaymentTransactions"); },
     async updateCancelled() { state.order.status = "cancelled"; }
   };
   const transactionRunner = async (callback) => {
@@ -77,4 +79,27 @@ test("admin order status does not duplicate history when target is already curre
   const detail = await service.updateOrderStatus(10, "completed", { id: 7 });
   assert.equal(detail.order.status, "completed");
   assert.deepEqual(state.histories, []);
+});
+
+test("admin cancellation restores inventory and cancels open payment transactions", async () => {
+  const { service, state } = createService("pending");
+  const detail = await service.cancelOrder(10, "QA cancellation", { id: 7 });
+
+  assert.equal(detail.order.status, "cancelled");
+  assert.deepEqual(state.events, ["restore", "cancelPaymentTransactions"]);
+  assert.equal(state.histories.at(-1).status, "cancelled");
+});
+
+test("admin cancellation rejects paid orders and leaves their state unchanged", async () => {
+  const { service, state } = createService("pending", { paymentStatus: "paid", paidAmount: 100 });
+  await assert.rejects(service.cancelOrder(10, "cancel", { id: 7 }), (error) => error.code === "ORDER_PAID_CANNOT_BE_CANCELLED");
+  assert.equal(state.order.status, "pending");
+  assert.deepEqual(state.events, []);
+});
+
+test("admin cancellation rolls back when inventory cannot be restored", async () => {
+  const { service, state } = createService("pending", { failRestore: true });
+  await assert.rejects(service.cancelOrder(10, "cancel", { id: 7 }), /inventory restore failed/);
+  assert.equal(state.order.status, "pending");
+  assert.deepEqual(state.events, ["restore"]);
 });

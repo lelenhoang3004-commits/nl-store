@@ -8,6 +8,7 @@ import { OrderController } from "../controllers/order.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorizePermissions } from "../middleware/permission.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
+import { validateCheckoutRequest } from "../validators/cart.validator.js";
 import {
   validateCreateOrderRequest,
   validateCreateTransactionRequest,
@@ -64,7 +65,7 @@ router.get(
 
 router.post(
   "/my",
-  validateRequest(validateCreateOrderRequest),
+  validateRequest(validateCheckoutRequest),
   orderController.storeMyOrder
 );
 
