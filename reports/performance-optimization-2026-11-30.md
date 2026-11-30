@@ -30,6 +30,7 @@ The first four product thumbnails loaded by the test browser totaled 106,550 byt
 - Backend lint and `git diff --check`: passed.
 - Browser checks covered product rendering, image URLs, cached and stale catalog rendering, cart optimistic state, Buy Now navigation, checkout validation gating, and notification request deduplication. Cart/checkout integration behavior was exercised with mocked writes; no production customer data was changed.
 - Product APIs and database query plans were inspected read-only. The catalog currently contains only seven active products, so no database index/schema change was justified by available evidence.
+- Post-push production verification: customer page, derivative map, sample WebP asset, and public card API all returned HTTP 200. The map contained seven image mappings; a Chrome session loaded the first five visible product images as WebP with no failed requests. The response included a one-year immutable cache policy.
 
 ## Limits
 
