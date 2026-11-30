@@ -7,7 +7,11 @@ window.normalizeImageUrl = function normalizeImageUrl(value) {
   const url = String(value || "").trim();
   if (!url) return window.FASHION_IMAGE_PLACEHOLDER;
   if (/^https?:\/\//i.test(url) || url.startsWith("data:") || url.startsWith("blob:")) return url;
-  if (url.startsWith("/uploads") || url.startsWith("uploads")) return window.FASHION_IMAGE_PLACEHOLDER;
+  if (url.startsWith("/uploads") || url.startsWith("uploads")) {
+    const apiOrigin = window.FASHION_API_ORIGIN || String(window.FASHION_API_BASE_URL || "").replace(/\/api\/v1\/?$/, "");
+    if (!apiOrigin) return url;
+    return `${apiOrigin.replace(/\/$/, "")}/${url.replace(/^\/+/, "")}`;
+  }
 
   return url;
 };

@@ -59,6 +59,12 @@ export async function sendMail({ to, subject, text, html }) {
       html
     });
 
+    if (!isSmtpRecipientAccepted(info.accepted, to)) {
+      const error = new Error("SMTP server did not accept the requested recipient.");
+      error.code = "SMTP_RECIPIENT_NOT_ACCEPTED";
+      throw error;
+    }
+
     logger.info("Password reset email sent by SMTP.", {
       messageId: info.messageId,
       accepted: Array.isArray(info.accepted) ? info.accepted.length : 0,
@@ -68,6 +74,14 @@ export async function sendMail({ to, subject, text, html }) {
     logSafeSmtpError(error);
     throw new AppError("Hiện chưa thể gửi email xác thực. Vui lòng thử lại sau.", 503, "SMTP_SEND_FAILED");
   }
+}
+
+export function isSmtpRecipientAccepted(acceptedRecipients, requestedRecipient) {
+  if (!Array.isArray(acceptedRecipients)) return false;
+  const normalizedRecipient = normalizeEmail(requestedRecipient);
+  return acceptedRecipients.some((recipient) =>
+    normalizeEmail(typeof recipient === "string" ? recipient : recipient?.address) === normalizedRecipient
+  );
 }
 
 async function sendBrevoTransactionalEmail({ to, subject, text, html }) {
