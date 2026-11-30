@@ -25,6 +25,27 @@ test("buy-now validator accepts exactly one product item", () => {
   assert.equal(result.isValid, true);
 });
 
+test("checkout validator requires an explicit payment method", () => {
+  const result = validateCheckoutRequest({
+    body: {
+      checkoutMode: "cart",
+      customerName: "Nguyen Van A",
+      customerEmail: "customer@example.com",
+      customerPhone: "0912345678",
+      shippingAddress: {
+        receiver_name: "Nguyen Van A",
+        receiver_phone: "0912345678",
+        detail_address: "123 Nguyen Hue",
+        province_name: "TP. Ho Chi Minh",
+        ward_name: "Ben Nghe"
+      }
+    }
+  });
+
+  assert.equal(result.isValid, false);
+  assert.ok(result.errors.some((error) => error.code === "PAYMENT_METHOD_REQUIRED"));
+});
+
 test("buy-now rebuilds price, sku and image from database product", async () => {
   const product = {
     id: 9,

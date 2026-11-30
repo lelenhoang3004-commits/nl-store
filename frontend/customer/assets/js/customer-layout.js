@@ -7,6 +7,7 @@ import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js";
 import { buildOrderTimeline } from "./order-timeline.js";
+import { validateCheckoutValues } from "./checkout-validation.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 
@@ -3084,49 +3085,25 @@ function orderSafeCode(value) {
 }
 
 function validateCheckoutForm(form) {
-  const errors = {};
   const formData = new FormData(form);
-  const customerName = String(formData.get("customerName") || "").trim();
-  const customerEmail = String(formData.get("customerEmail") || "").trim();
-  const customerPhone = String(formData.get("customerPhone") || "").trim();
-  const line1 = String(formData.get("line1") || "").trim();
+  const provinceSelect = form.elements.namedItem("provinceCode");
+  const wardSelect = form.elements.namedItem("wardCode");
   const provinceCode = String(formData.get("provinceCode") || "").trim();
   const wardCode = String(formData.get("wardCode") || "").trim();
-  const paymentMethod = String(formData.get("paymentMethod") || "cod");
+  const provinceValid = Boolean(provinceCode && Array.from(provinceSelect?.options || []).some((option) => option.value === provinceCode));
+  const wardValid = Boolean(wardCode && Array.from(wardSelect?.options || []).some((option) => option.value === wardCode));
 
-  if (!customerName) {
-    errors.customerName = "Vui lòng nhập họ tên người nhận.";
-  }
-
-  if (!customerPhone) {
-    errors.customerPhone = "Vui lòng nhập số điện thoại.";
-  } else if (!/^[0-9]{9,11}$/.test(customerPhone.replace(/\D/g, ''))) {
-    errors.customerPhone = "Số điện thoại không hợp lệ.";
-  }
-
-  if (!customerEmail) {
-    errors.customerEmail = "Vui lòng nhập email.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
-    errors.customerEmail = "Email không đúng định dạng.";
-  }
-
-  if (!line1) {
-    errors.line1 = "Vui lòng nhập địa chỉ chi tiết.";
-  }
-
-  if (!provinceCode) {
-    errors.provinceCode = "Vui lòng chọn tỉnh/thành phố.";
-  }
-
-  if (!wardCode) {
-    errors.wardCode = "Vui lòng chọn phường/xã/thị trấn.";
-  }
-
-  if (!paymentMethod) {
-    errors.paymentMethod = "Vui lòng chọn phương thức thanh toán.";
-  }
-
-  return { errors, isValid: Object.keys(errors).length === 0 };
+  return validateCheckoutValues({
+    customerName: formData.get("customerName"),
+    customerPhone: formData.get("customerPhone"),
+    customerEmail: formData.get("customerEmail"),
+    line1: formData.get("line1"),
+    provinceCode,
+    provinceValid,
+    wardCode,
+    wardValid,
+    paymentMethod: form.querySelector("input[name='paymentMethod']:checked")?.value || ""
+  });
 }
 
 
@@ -3220,6 +3197,14 @@ function updateTextContent(node, value) {
 function renderCheckoutFieldErrors(form) {
   form.querySelectorAll("[data-field-error]").forEach((element) => {
     element.textContent = "";
+    const fieldName = element.dataset.fieldError;
+    const controls = form.elements.namedItem(fieldName);
+    const controlList = controls instanceof RadioNodeList ? Array.from(controls) : controls ? [controls] : [];
+    controlList.forEach((control) => {
+      control.removeAttribute("aria-invalid");
+      control.removeAttribute("aria-describedby");
+    });
+    element.closest(".customer-checkout-field, .customer-checkout-payment-group")?.classList.remove("is-invalid");
   });
 
   const errors = form.dataset.checkoutErrors ? JSON.parse(form.dataset.checkoutErrors) : {};
@@ -3227,8 +3212,26 @@ function renderCheckoutFieldErrors(form) {
     const node = form.querySelector(`[data-field-error="${field}"]`);
     if (node) {
       node.textContent = message;
+      if (!node.id) node.id = `checkout-${field}-error`;
+      node.closest(".customer-checkout-field, .customer-checkout-payment-group")?.classList.add("is-invalid");
+      const controls = form.elements.namedItem(field);
+      const controlList = controls instanceof RadioNodeList ? Array.from(controls) : controls ? [controls] : [];
+      controlList.forEach((control) => {
+        control.setAttribute("aria-invalid", "true");
+        control.setAttribute("aria-describedby", node.id);
+      });
     }
   });
+}
+
+function focusFirstCheckoutError(form, errors) {
+  const field = Object.keys(errors)[0];
+  if (!field) return;
+  const controls = form.elements.namedItem(field);
+  const control = controls instanceof RadioNodeList ? controls[0] : controls;
+  const target = control?.closest(".customer-checkout-field, .customer-checkout-payment-group") || control;
+  target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  control?.focus?.({ preventScroll: true });
 }
 
 async function renderCheckoutPage() {
@@ -3309,38 +3312,38 @@ async function renderCheckoutPage() {
             <form data-checkout-form class="customer-checkout-form" novalidate>
               <div class="customer-checkout-grid">
                 <label class="customer-checkout-field">
-                  <span>Họ tên người nhận</span>
-                  <input type="text" name="customerName" placeholder="Nguyễn Văn A" value="${escapeHtml(user?.fullName || "")}">
+                  <span>Họ tên người nhận <b class="checkout-required-mark" aria-hidden="true">*</b></span>
+                  <input type="text" name="customerName" required autocomplete="name" placeholder="Nguyễn Văn A" value="${escapeHtml(user?.fullName || "")}">
                   <small data-field-error="customerName"></small>
                 </label>
                 <label class="customer-checkout-field">
-                  <span>Số điện thoại</span>
-                  <input type="tel" name="customerPhone" placeholder="0901234567">
+                  <span>Số điện thoại <b class="checkout-required-mark" aria-hidden="true">*</b></span>
+                  <input type="tel" name="customerPhone" required autocomplete="tel" placeholder="0901234567">
                   <small data-field-error="customerPhone"></small>
                 </label>
               </div>
               <div class="customer-checkout-grid">
                 <label class="customer-checkout-field">
-                  <span>Email</span>
-                  <input type="email" name="customerEmail" placeholder="ví dụ: ban@duongdan.com" value="${escapeHtml(user?.email || "")}">
+                  <span>Email <b class="checkout-required-mark" aria-hidden="true">*</b></span>
+                  <input type="email" name="customerEmail" required autocomplete="email" placeholder="ví dụ: ban@duongdan.com" value="${escapeHtml(user?.email || "")}">
                   <small data-field-error="customerEmail"></small>
                 </label>
                 <label class="customer-checkout-field">
-                  <span>Địa chỉ chi tiết</span>
-                  <input type="text" name="line1" placeholder="123 Nguyễn Huệ, hẻm 1" data-map-trigger>
+                  <span>Địa chỉ chi tiết <b class="checkout-required-mark" aria-hidden="true">*</b></span>
+                  <input type="text" name="line1" required autocomplete="street-address" placeholder="123 Nguyễn Huệ, hẻm 1" data-map-trigger>
                   <small data-field-error="line1"></small>
                 </label>
               </div>
               <div class="customer-checkout-grid">
                 <label class="customer-checkout-field">
-                  <span>Tỉnh / Thành phố</span>
+                  <span>Tỉnh / Thành phố <b class="checkout-required-mark" aria-hidden="true">*</b></span>
                   <select name="provinceCode" data-province-select required>
                     <option value="">Chọn tỉnh/thành</option>
                   </select>
                   <small data-field-error="provinceCode"></small>
                 </label>
                 <label class="customer-checkout-field">
-                  <span>Phường / Xã</span>
+                  <span>Phường / Xã <b class="checkout-required-mark" aria-hidden="true">*</b></span>
                   <input type="search" name="wardSearch" data-ward-search placeholder="Tìm phường/xã..." autocomplete="off">
                   <select name="wardCode" data-ward-select required disabled>
                     <option value="">Chọn phường/xã/thị trấn</option>
@@ -3358,13 +3361,14 @@ async function renderCheckoutPage() {
                 <iframe class="customer-checkout-map" data-checkout-map width="100%" height="280" style="border:0;border-radius:12px;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://www.google.com/maps?q=Vi%E1%BB%87t%20Nam&output=embed"></iframe>
               </div>
 
-              <div class="customer-checkout-section-title">Phương thức thanh toán</div>
+              <div class="customer-checkout-payment-group" data-checkout-payment-group>
+              <div class="customer-checkout-section-title">Phương thức thanh toán <b class="checkout-required-mark" aria-hidden="true">*</b></div>
               <div class="customer-payment-options">
                 ${SUPPORTED_CHECKOUT_PAYMENT_METHODS.map((method, index) => {
                   const normalizedMethod = normalizePaymentMethodValue(method.code);
                   const config = CHECKOUT_PAYMENT_ICON_MAP[normalizedMethod] || CHECKOUT_PAYMENT_ICON_MAP.cod;
                   return `<label class="customer-payment-card ${index === 0 ? "is-active" : ""}">
-                    <input type="radio" name="paymentMethod" value="${escapeHtml(method.code)}" ${index === 0 ? "checked" : ""}>
+                    <input type="radio" name="paymentMethod" value="${escapeHtml(method.code)}" ${index === 0 ? "checked" : ""} ${index === 0 ? "required" : ""}>
                     <span class="customer-payment-icon" aria-hidden="true"><i class="fa-solid ${config.icon}"></i></span>
                     <div>
                       <strong>${escapeHtml(method.label)}</strong>
@@ -3372,6 +3376,8 @@ async function renderCheckoutPage() {
                     </div>
                   </label>`;
                 }).join("")}
+              </div>
+              <small data-field-error="paymentMethod"></small>
               </div>
               ${renderCheckoutPaymentDetails(checkoutSummary)}
             </form>
@@ -3410,7 +3416,7 @@ async function renderCheckoutPage() {
               <span>Tổng thanh toán</span>
               <strong data-checkout-total>${formatCurrency(checkoutSummary.grandTotal)}</strong>
             </div>
-            <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form" disabled>Đặt hàng và thanh toán</button>
+            <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form">Đặt hàng và thanh toán</button>
           </aside>
         </div>
       </div>
@@ -3535,6 +3541,7 @@ function initCheckoutForm(container, checkoutSummary) {
 
   async function setProvinceWards(provinceCode) {
     const { getWardsByProvince } = await getVietnamAdministrativeData();
+    if (provinceSelect?.value !== provinceCode) return;
     currentWardList = getWardsByProvince(provinceCode);
     wardSearchInput.value = "";
     refreshWardOptions();
@@ -3551,6 +3558,13 @@ function initCheckoutForm(container, checkoutSummary) {
       panel.hidden = !isActive;
       panel.classList.toggle("is-active", isActive);
     });
+  };
+
+  const refreshVisibleCheckoutErrors = () => {
+    if (form?.dataset.checkoutValidationAttempted !== "true") return;
+    const validation = validateCheckoutForm(form);
+    form.dataset.checkoutErrors = JSON.stringify(validation.errors);
+    renderCheckoutFieldErrors(form);
   };
 
   paymentCards.forEach((card) => {
@@ -3573,21 +3587,25 @@ function initCheckoutForm(container, checkoutSummary) {
 
     setProvinceWards(provinceCode).catch(() => {});
     updateMapByAddress(mapIframe, layoutState.checkoutAddress.detailAddress, provinceCode, "").catch(() => {});
+    refreshVisibleCheckoutErrors();
   });
 
   // Ward selection - update map
   wardSelect?.addEventListener("change", () => {
     layoutState.checkoutAddress.wardCode = wardSelect.value;
     updateMapByAddress(mapIframe, layoutState.checkoutAddress.detailAddress, layoutState.checkoutAddress.provinceCode, layoutState.checkoutAddress.wardCode).catch(() => {});
+    refreshVisibleCheckoutErrors();
   });
 
   wardSearchInput?.addEventListener("input", () => {
     refreshWardOptions(wardSearchInput.value);
+    refreshVisibleCheckoutErrors();
   });
 
   // Detail address - update map with debounce
   detailAddressInput?.addEventListener("input", () => {
     layoutState.checkoutAddress.detailAddress = detailAddressInput.value;
+    refreshVisibleCheckoutErrors();
 
     if (layoutState.checkoutAddress.mapUpdateTimer) {
       clearTimeout(layoutState.checkoutAddress.mapUpdateTimer);
@@ -3598,6 +3616,9 @@ function initCheckoutForm(container, checkoutSummary) {
     }, 500);
   });
 
+  form?.addEventListener("input", refreshVisibleCheckoutErrors);
+  form?.addEventListener("change", refreshVisibleCheckoutErrors);
+
   // Form submission
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -3605,11 +3626,20 @@ function initCheckoutForm(container, checkoutSummary) {
     const validation = validateCheckoutForm(form);
 
     if (!validation.isValid) {
+      form.dataset.checkoutValidationAttempted = "true";
       form.dataset.checkoutErrors = JSON.stringify(validation.errors);
       renderCheckoutFieldErrors(form);
-      notifyError("Vui lòng kiểm tra lại thông tin trước khi đặt hàng.");
+      notifyError("Vui lòng nhập đầy đủ các trường bắt buộc trước khi đặt hàng.", {
+        title: "Thông tin chưa đầy đủ",
+        duration: 5000
+      });
+      focusFirstCheckoutError(form, validation.errors);
       return;
     }
+
+    form.dataset.checkoutValidationAttempted = "true";
+    form.dataset.checkoutErrors = "{}";
+    renderCheckoutFieldErrors(form);
 
     const formData = new FormData(form);
     const customerName = String(formData.get("customerName") || "").trim();
@@ -3626,14 +3656,52 @@ function initCheckoutForm(container, checkoutSummary) {
       return;
     }
 
-    const province = await findProvinceByCode(provinceCode);
-    const ward = province?.wards.find((w) => w.code === wardCode);
-    const fullAddress = [line1, ward?.name || "", province?.name || "", "Việt Nam"].filter(Boolean).join(", ").replace(/,\s*,/g, ",").trim();
-
+    const submitLabel = submitButton?.textContent || "Đặt hàng và thanh toán";
     form.dataset.isSubmitting = "true";
-    submitButton.disabled = true;
-    submitButton.classList.add("is-loading");
-    submitButton.innerHTML = `<span class="customer-button-spinner"></span>Đang xử lý...`;
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.classList.add("is-loading");
+      submitButton.innerHTML = `<span class="customer-button-spinner"></span>Đang xử lý...`;
+    }
+
+    let province;
+    let ward;
+    try {
+      province = await findProvinceByCode(provinceCode);
+      ward = province?.wards.find((item) => item.code === wardCode);
+    } catch (error) {
+      form.dataset.isSubmitting = "false";
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.classList.remove("is-loading");
+        submitButton.textContent = submitLabel;
+      }
+      notifyError(error?.message || "Không thể xác minh địa chỉ giao hàng. Vui lòng thử lại.", { title: "Không thể xác minh địa chỉ" });
+      return;
+    }
+
+    if (!province || !ward) {
+      const geoErrors = {};
+      if (!province) geoErrors.provinceCode = "Vui lòng chọn tỉnh/thành phố.";
+      if (!ward) geoErrors.wardCode = "Vui lòng chọn phường/xã thuộc tỉnh/thành phố đã chọn.";
+      form.dataset.checkoutValidationAttempted = "true";
+      form.dataset.checkoutErrors = JSON.stringify(geoErrors);
+      renderCheckoutFieldErrors(form);
+      form.dataset.isSubmitting = "false";
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.classList.remove("is-loading");
+        submitButton.textContent = submitLabel;
+      }
+      notifyError("Vui lòng nhập đầy đủ các trường bắt buộc trước khi đặt hàng.", {
+        title: "Thông tin chưa đầy đủ",
+        duration: 5000
+      });
+      focusFirstCheckoutError(form, geoErrors);
+      return;
+    }
+
+    const fullAddress = [line1, ward?.name || "", province?.name || "", "Việt Nam"].filter(Boolean).join(", ").replace(/,\s*,/g, ",").trim();
 
     try {
       const response = await customerCart.checkout({
@@ -3670,27 +3738,22 @@ function initCheckoutForm(container, checkoutSummary) {
       notifyError(error?.message || "Đặt hàng thất bại.");
     } finally {
       form.dataset.isSubmitting = "false";
-      submitButton.classList.remove("is-loading");
+      submitButton?.classList.remove("is-loading");
       if (form.dataset.orderSubmitted === "true") {
-        submitButton.disabled = true;
-        submitButton.textContent = "Đã đặt hàng";
+        if (submitButton) {
+          submitButton.disabled = true;
+          submitButton.textContent = "Đã đặt hàng";
+        }
       } else {
-        submitButton.disabled = false;
-        submitButton.textContent = "Đặt hàng";
+        if (submitButton) {
+          submitButton.disabled = false;
+          submitButton.textContent = submitLabel;
+        }
       }
     }
   });
 
   form?.setAttribute("id", "checkout-form");
-  submitButton?.addEventListener("click", () => {
-    form?.requestSubmit();
-  });
-
-  form?.addEventListener("input", () => {
-    if (submitButton) {
-      submitButton.disabled = false;
-    }
-  });
 }
 
 function isPaymentActionable(status) {
