@@ -3942,8 +3942,6 @@ async function renderOrderDetailPage(orderId) {
                   return `
                     <li class="customer-order-timeline-item ${index === 0 ? "is-active" : ""}">
                       <strong>${escapeHtml(entryStatus.label)}</strong>
-                      <div>${escapeHtml(entry.note || "Cập nhật trạng thái đơn hàng")}</div>
-                      <small>${escapeHtml(formatDate(entry.createdAt))}</small>
                     </li>
                   `;
                 }).join("")}

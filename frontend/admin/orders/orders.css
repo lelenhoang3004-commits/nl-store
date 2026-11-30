@@ -139,9 +139,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .admin-order-item span { color: var(--color-muted); font-size: .8rem; }
 
 .admin-order-history { display: grid; gap: 0; }
-.admin-order-history > div { display: grid; grid-template-columns: 14px 1fr; gap: 12px; min-height: 84px; }
+.admin-order-history > div { display: grid; grid-template-columns: 14px 1fr; gap: 12px; min-height: 48px; }
 .admin-order-history > div > span { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--color-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-primary) 15%, transparent); }
-.admin-order-history p { display: grid; gap: 3px; margin: 0; padding: 0 0 18px 16px; border-left: 1px solid var(--color-border); }
+.admin-order-history p { display: grid; gap: 3px; margin: 0; padding: 0 0 12px 16px; border-left: 1px solid var(--color-border); }
 .admin-order-history small,
 .admin-order-history time { color: var(--color-muted); }
 

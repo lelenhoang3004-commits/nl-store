@@ -261,7 +261,7 @@ function renderOrderItem(item) {
 }
 
 function renderHistory(entry) {
-  return `<div><span></span><p><strong>${escapeHtml(orderStatusLabel(entry.status))}</strong><small>${escapeHtml(entry.note || "Cập nhật trạng thái")}</small><small>Người cập nhật: ${entry.changedBy ? `#${escapeHtml(entry.changedBy)}` : "Hệ thống"}</small><time>${formatDate(entry.createdAt)}</time></p></div>`;
+  return `<div><span></span><p><strong>${escapeHtml(orderStatusLabel(entry.status))}</strong></p></div>`;
 }
 
 function renderPaymentSummary(order) {
