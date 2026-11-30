@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { appConfig } from "../../config/app.config.js";
 
 const MOMO_PERSONAL_QR_IMAGE = "assets/images/payments/momo-personal-qr.png";
 const MOMO_PERSONAL_QR_CROP_IMAGE = "assets/images/payments/momo-personal-qr-crop.png";
@@ -184,7 +185,7 @@ function isMomoSandboxReady(config) {
 
 function getMomoConfig() {
   const clientOrigin = String(process.env.CLIENT_ORIGIN || "http://127.0.0.1:5500").replace(/\/+$/, "");
-  const apiBaseUrl = String(process.env.API_BASE_URL || process.env.PUBLIC_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+  const apiBaseUrl = String(process.env.API_BASE_URL || process.env.PUBLIC_API_URL || appConfig.publicBackendOrigin).replace(/\/+$/, "");
   const apiPrefix = String(process.env.API_PREFIX || "/api/v1").replace(/^\/?/, "/").replace(/\/+$/, "");
 
   return {

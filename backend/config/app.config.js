@@ -5,6 +5,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { resolvePublicBackendOrigin } from "./public-backend-origin.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,11 +17,14 @@ const projectRoot = path.resolve(backendRoot, "..");
 dotenv.config({ path: path.join(projectRoot, ".env") });
 dotenv.config({ path: path.join(backendRoot, ".env"), override: true });
 
+const publicBackendOrigin = resolvePublicBackendOrigin();
+
 export const appConfig = Object.freeze({
   env: process.env.NODE_ENV || "development",
   isProduction: process.env.NODE_ENV === "production",
   port: Number(process.env.PORT || 5000),
   apiPrefix: process.env.API_PREFIX || "/api/v1",
+  publicBackendOrigin,
   clientOrigin: resolvePrimaryClientOrigin(),
   clientOrigins: resolveClientOrigins(),
   requestBodyLimit: process.env.REQUEST_BODY_LIMIT || "1mb",
@@ -164,13 +168,7 @@ function resolveOAuthCallbackUrl(configuredUrl, callbackPath) {
     return value;
   }
 
-  const productionOrigin = String(
-    process.env.PUBLIC_BACKEND_ORIGIN
-      || process.env.RENDER_EXTERNAL_URL
-      || "https://nl-store.onrender.com"
-  ).replace(/\/$/, "");
-
-  return productionOrigin + callbackPath;
+  return publicBackendOrigin + callbackPath;
 }
 
 function isLocalUrl(value) {
