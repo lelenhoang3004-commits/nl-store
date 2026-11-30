@@ -3562,11 +3562,15 @@ function initCheckoutForm(container, checkoutSummary) {
 
   const syncCheckoutProgress = (activeStep) => {
     const steps = container.querySelectorAll(".customer-checkout-steps .customer-checkout-step");
+    const validation = validateCheckoutForm(form);
+    const shippingComplete = !["customerName", "customerPhone", "customerEmail", "line1", "provinceCode", "wardCode"]
+      .some((field) => validation.errors[field]);
     steps.forEach((step, index) => {
       const stepNumber = index + 1;
       const isActive = stepNumber === activeStep;
+      const isComplete = stepNumber < activeStep && (stepNumber === 1 || (stepNumber === 2 && shippingComplete));
       step.classList.toggle("is-active", isActive);
-      step.classList.toggle("is-complete", stepNumber < activeStep);
+      step.classList.toggle("is-complete", isComplete);
       if (isActive) step.setAttribute("aria-current", "step");
       else step.removeAttribute("aria-current");
     });
