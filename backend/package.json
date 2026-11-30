@@ -37,7 +37,7 @@
     "morgan": "^1.10.0",
     "multer": "^2.2.0",
     "mysql2": "^3.22.6",
-    "nodemailer": "^9.0.3",
+    "nodemailer": "^10.6.1",
     "sharp": "^0.35.3",
     "uuid": "^14.0.1"
   }
