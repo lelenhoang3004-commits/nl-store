@@ -1,4 +1,3 @@
-import { hidePageLoading, showPageLoading } from "../components/loading/loading.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { adminUserService } from "../services/admin-user.service.js";
 import { loadTemplate } from "../router/template-cache.js";
@@ -33,12 +32,7 @@ let state = { users: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: fa
 let filterTimer = null;
 
 export async function createUsersPage() {
-  showPageLoading("Đang tải người dùng...");
-  try {
-    return await loadTemplate(new URL("./index.html", import.meta.url));
-  } finally {
-    hidePageLoading();
-  }
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export async function initUsersPage(root = document) {
@@ -108,6 +102,7 @@ async function reload(root) {
     state.pagination = normalizePagination(response.data?.pagination || response.meta?.pagination);
     state.error = null;
   } catch (error) {
+    if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return;
     state.users = [];
     state.error = error;
     notifyError(message(error));

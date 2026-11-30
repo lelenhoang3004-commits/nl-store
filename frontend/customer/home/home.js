@@ -15,7 +15,6 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
     : "https://nl-store.onrender.com/api/v1"
 );
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
-const PUBLIC_PRODUCT_CACHE_TTL = 60 * 1000;
 const PUBLIC_CATEGORY_CACHE_TTL = 5 * 60 * 1000;
 
 const contentShape = {
@@ -134,12 +133,13 @@ function mapApiProduct(product = {}) {
 async function loadProductsFromApi() {
   try {
     const query = new URLSearchParams({ page: "1", limit: "100", sortBy: "createdAt", sortOrder: "desc" });
-    const payload = await getCachedPublicJson(`${API_BASE_URL}/products?${query.toString()}`, { ttlMs: PUBLIC_PRODUCT_CACHE_TTL });
+    const payload = await fetchProductsJson(`${API_BASE_URL}/products?${query.toString()}`);
 
     const products = getListFromApiPayload(payload, "products").map(mapApiProduct);
 
     return products.length ? products : productCatalog;
   } catch (error) {
+    if (error?.code === "NAVIGATION_ABORT") throw error;
     console.error("Không tải được sản phẩm từ API:", error);
     return productCatalog;
   }
@@ -250,7 +250,6 @@ export function createHomePage() {
 }
 
 let homePageDataCache = null;
-let homePageLoadPromise = null;
 
 async function loadHomePage(target) {
   if (!target || target.dataset.loaded === "true" || target.dataset.loaded === "loading") {
@@ -264,6 +263,7 @@ async function loadHomePage(target) {
     homePageDataCache = data;
     renderHomeContent(target, data.products, data.categories);
   } catch (error) {
+    if (!target.isConnected || error?.code === "NAVIGATION_ABORT") return;
     console.error("Lỗi tải trang chủ:", error);
     target.dataset.loaded = "error";
     target.innerHTML = createHomeErrorState();
@@ -271,13 +271,40 @@ async function loadHomePage(target) {
 }
 
 function getHomePageData() {
-  if (!homePageLoadPromise) {
-    homePageLoadPromise = loadHomepageData().finally(() => {
-      homePageLoadPromise = null;
-    });
-  }
+  return loadHomepageData();
+}
 
-  return homePageLoadPromise;
+async function fetchProductsJson(url) {
+  const routeSignal = window.__FASHION_CUSTOMER_ROUTE_SIGNAL__;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 90000);
+  const abortFromRoute = () => controller.abort(routeSignal?.reason);
+  if (routeSignal?.aborted) abortFromRoute();
+  else routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
+  try {
+    const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+    if (routeSignal?.aborted) {
+      const canceled = new Error("Request cancelled after route change.");
+      canceled.name = "AbortError";
+      canceled.code = "NAVIGATION_ABORT";
+      canceled.isCanceled = true;
+      throw canceled;
+    }
+    if (!response.ok) throw new Error(`Product request failed with status ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (routeSignal?.aborted && error?.code !== "NAVIGATION_ABORT") {
+      const canceled = new Error("Request cancelled after route change.", { cause: error });
+      canceled.name = "AbortError";
+      canceled.code = "NAVIGATION_ABORT";
+      canceled.isCanceled = true;
+      throw canceled;
+    }
+    throw error;
+  } finally {
+    routeSignal?.removeEventListener?.("abort", abortFromRoute);
+    window.clearTimeout(timeoutId);
+  }
 }
 
 function renderHomeContent(target, products, categories) {

@@ -34,33 +34,37 @@ const SIZE_PRESETS = Object.freeze({
 
 export async function createProductsPage({ route }) {
   const id = route.params?.id;
-  try {
-    if (!state.categories.length) await fetchCategories();
-    if (id) {
-      const response = await productService.getProductById(id, silent());
-      state.detail = response.data?.product;
-      syncProductVariantState(state, state.detail);
-      return renderDetail(state.detail);
-    }
-    const template = await loadTemplate(new URL("./index.html", import.meta.url));
-    await fetchProducts();
-    return template;
-  } catch (error) {
-    state.error = error;
-    return id ? renderPageError(error) : await loadTemplate(new URL("./index.html", import.meta.url));
-  }
+  if (id) return '<section class="admin-product-detail-loading" aria-live="polite"><div class="admin-inline-loader"></div><p>Đang tải chi tiết sản phẩm...</p></section>';
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export function initProductsPage(root, route) {
   if (route.params?.id) {
     bindDetailEvents(root, route.params.id);
+    loadProductDetailIntoPage(root, route.params.id);
     return () => closeModal();
   }
   hydrateFilters(root);
   renderCategoryFilter(root);
   renderRows(root);
   bindListEvents(root);
+  fetchCategories().then(() => renderCategoryFilter(root)).catch(() => {});
+  reload(root);
   return () => closeModal();
+}
+
+async function loadProductDetailIntoPage(root, productId) {
+  try {
+    const response = await productService.getProductById(productId, silent());
+    if (!root.isConnected) return;
+    state.detail = response.data?.product;
+    syncProductVariantState(state, state.detail);
+    root.innerHTML = renderDetail(state.detail);
+    bindDetailEvents(root, productId);
+  } catch (error) {
+    if (!root.isConnected) return;
+    root.innerHTML = renderPageError(error);
+  }
 }
 
 async function fetchProducts() {

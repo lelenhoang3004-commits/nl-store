@@ -8,7 +8,7 @@ const DEFAULT_API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 
 export const API_CONFIG = Object.freeze({
   baseURL: DEFAULT_API_BASE_URL,
-  timeout: 15000,
+  timeout: 90000,
   retry: {
     attempts: 1,
     delay: 500,

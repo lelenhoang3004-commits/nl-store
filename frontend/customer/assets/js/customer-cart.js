@@ -1,12 +1,12 @@
 import { customerApi, customerAuth } from "./customer-auth.js";
 
 export const customerCart = {
-  async load() {
+  async load(options = {}) {
     if (!customerAuth.isAuthenticated()) {
       return createEmptyCart();
     }
 
-    const response = await customerApi("/cart");
+    const response = await customerApi("/cart", options);
     return response.data.cart || createEmptyCart();
   },
 

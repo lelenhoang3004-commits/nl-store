@@ -1,4 +1,3 @@
-import { hidePageLoading, showPageLoading } from "../components/loading/loading.js";
 import { DEFAULT_ADMIN_ROUTE, adminRoutes } from "./routes.js";
 import { runRouteGuards } from "./guards.js";
 
@@ -21,6 +20,7 @@ class AdminRouter {
     this.currentCleanup = null;
     this.started = false;
     this.navigationId = 0;
+    this.readController = null;
     this.transitionTimer = null;
     this.boundLinkClick = (event) => this.handleLinkClick(event);
     this.boundHistoryChange = () => this.loadCurrentRoute({ historyEvent: true });
@@ -65,6 +65,9 @@ class AdminRouter {
 
     const navigationId = this.navigationId + 1;
     this.navigationId = navigationId;
+    this.readController?.abort();
+    this.readController = new AbortController();
+    window.__ADMIN_ROUTE_READ_SIGNAL__ = this.readController.signal;
 
     const route = this.matchRoute(requestedPath);
     const context = {
@@ -72,55 +75,38 @@ class AdminRouter {
       route
     };
 
-    const loadingToken = showPageLoading("Đang chuyển trang...");
+    const guardResult = await runRouteGuards(route, context);
 
-    try {
-      await wait(140);
-
+    if (guardResult !== true) {
       if (!this.isCurrentNavigation(navigationId)) {
         return false;
       }
 
-      const guardResult = await runRouteGuards(route, context);
-
-      if (guardResult !== true) {
-        if (!this.isCurrentNavigation(navigationId)) {
-          return false;
-        }
-
-        if (guardResult?.redirect) {
-          return this.navigate(guardResult.redirect, { replace: true, requestedPath });
-        }
-
-        return false;
+      if (guardResult?.redirect) {
+        return this.navigate(guardResult.redirect, { replace: true, requestedPath });
       }
 
-      if (!this.isCurrentNavigation(navigationId)) {
-        return false;
-      }
-
-      this.currentPath = requestedPath;
-      this.onRouteChange?.(route, context);
-      await this.renderRoute(route, context, navigationId);
-
-      if (!this.isCurrentNavigation(navigationId)) {
-        return false;
-      }
-
-      this.onAfterRouteChange?.(route, context);
-      return true;
-    } finally {
-      hidePageLoading(loadingToken);
+      return false;
     }
+
+    if (!this.isCurrentNavigation(navigationId)) {
+      return false;
+    }
+
+    this.currentPath = requestedPath;
+    this.onRouteChange?.(route, context);
+    await this.renderRoute(route, context, navigationId);
+
+    if (!this.isCurrentNavigation(navigationId)) {
+      return false;
+    }
+
+    this.onAfterRouteChange?.(route, context);
+    return true;
   }
 
   async renderRoute(route, context, navigationId) {
-    this.outlet.classList.add("router-content-leaving");
-    await wait(90);
-
-    if (!this.isCurrentNavigation(navigationId)) {
-      return;
-    }
+    this.outlet.classList.remove("router-content-leaving", "router-content-entering");
 
     this.cleanupCurrentRoute();
 
@@ -217,12 +203,6 @@ function normalizePath(value) {
     .replace(/^\//, "")
     .split("?")[0]
     .trim();
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, milliseconds);
-  });
 }
 
 function cleanupNestedComponents(root) {

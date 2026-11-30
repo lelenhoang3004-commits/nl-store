@@ -1,4 +1,3 @@
-import { hidePageLoading, showPageLoading } from "../components/loading/loading.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { voucherService } from "../services/voucher.service.js";
@@ -8,9 +7,7 @@ let state = { vouchers: [], pagination: null, query: { ...DEFAULT_QUERY }, busy:
 let filterTimer = null;
 
 export async function createVouchersPage() {
-  showPageLoading("Đang tải mã giảm giá...");
-  try { return await loadTemplate(new URL("./index.html", import.meta.url)); }
-  finally { hidePageLoading(); }
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export async function initVouchersPage(root = document) {
@@ -51,7 +48,7 @@ async function reload(root) {
     state.vouchers = (response.data?.vouchers || []).map(normalizeVoucher);
     state.pagination = response.meta?.pagination || null;
     state.error = null;
-  } catch (error) { state.vouchers = []; state.error = error; notifyError(message(error)); }
+  } catch (error) { if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return; state.vouchers = []; state.error = error; notifyError(message(error)); }
   finally { state.busy = false; renderVoucherSummary(root); renderTable(root); renderPagination(root); }
 }
 

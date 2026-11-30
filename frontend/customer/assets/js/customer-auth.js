@@ -188,7 +188,7 @@ export const customerAuth = {
     isRefreshing = true;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
         headers: jsonHeaders(),
         credentials: "include"
@@ -223,7 +223,7 @@ export const customerAuth = {
       setGuestAuthState();
       return null;
     }
-    const response = await fetch(`${API_BASE_URL}/auth/me`, {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/auth/me`, {
       method: "GET",
       headers: {
         ...jsonHeaders(),
@@ -275,7 +275,43 @@ export const customerAuth = {
 
 export async function customerApi(path, options = {}) {
   const requestOptions = createRequestOptions(options);
-  const response = await fetch(`${API_BASE_URL}${path}`, requestOptions);
+  const method = String(requestOptions.method || "GET").toUpperCase();
+  const isRouteRead = method === "GET" && !options.signal && options.routeScoped !== false;
+  const routeSignal = isRouteRead ? window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ : options.signal;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), options.timeout ?? 90000);
+  const abortFromSource = () => controller.abort(routeSignal?.reason);
+  if (routeSignal?.aborted) abortFromSource();
+  else routeSignal?.addEventListener("abort", abortFromSource, { once: true });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { ...requestOptions, signal: controller.signal });
+  } catch (error) {
+    if (routeSignal?.aborted) {
+      const canceled = new Error("Request cancelled after route change.", { cause: error });
+      canceled.name = "AbortError";
+      canceled.code = "NAVIGATION_ABORT";
+      canceled.isCanceled = true;
+      throw canceled;
+    }
+    if (controller.signal.aborted) {
+      const timeout = new Error("Yêu cầu đang chậm do máy chủ khởi động. Vui lòng thử lại.", { cause: error });
+      timeout.code = "REQUEST_TIMEOUT";
+      timeout.isTimeout = true;
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    routeSignal?.removeEventListener?.("abort", abortFromSource);
+    window.clearTimeout(timeoutId);
+  }
+  if (routeSignal?.aborted) {
+    const canceled = new Error("Request cancelled after route change.");
+    canceled.name = "AbortError";
+    canceled.code = "NAVIGATION_ABORT";
+    canceled.isCanceled = true;
+    throw canceled;
+  }
   // Do not attempt automatic refresh for auth endpoints themselves
   const isAuthEndpoint = String(path || "").startsWith("/auth/refresh") || String(path || "").startsWith("/auth/login") || String(path || "").startsWith("/auth/logout");
 
@@ -286,7 +322,8 @@ export async function customerApi(path, options = {}) {
       if (nextToken) {
         return customerApi(path, {
           ...options,
-          _retried: true
+          _retried: true,
+          signal: routeSignal
         });
       }
     } catch (err) {
@@ -349,6 +386,16 @@ function createRequestBody(body) {
   }
 
   return body instanceof FormData ? body : JSON.stringify(body);
+}
+
+async function fetchWithTimeout(url, options, timeoutMs = 90000) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 function hasStoredAuthSession() {

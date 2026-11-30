@@ -24,23 +24,13 @@ const STATUS_META = {
 let dashboardState = null;
 let dashboardError = null;
 
-export async function createDashboard() {
-  const template = await loadTemplate(new URL("./index.html", import.meta.url));
-  try {
-    dashboardState = (await dashboardService.getOverview(
-      { days: 7, topLimit: 5, recentLimit: 10 },
-      silentErrors()
-    )).data;
-    dashboardError = null;
-  } catch (error) {
-    dashboardError = error;
-  }
-  return template;
+export function createDashboard() {
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export function initDashboard(root = document) {
-  if (dashboardError) renderError(root, dashboardError);
-  else renderDashboard(root, dashboardState || emptyDashboard());
+  renderDashboard(root, dashboardState || emptyDashboard());
+  reloadDashboard(root);
 
   root.querySelector("[data-dashboard-error]")?.addEventListener("click", async (event) => {
     if (!event.target.closest("[data-dashboard-retry]")) return;
@@ -73,6 +63,7 @@ async function reloadDashboard(root) {
     hideError(root);
     renderDashboard(root, dashboardState || emptyDashboard());
   } catch (error) {
+    if (error?.isCanceled || error?.code === "NAVIGATION_ABORT" || !root.isConnected) return;
     dashboardError = error;
     renderError(root, error);
   } finally {

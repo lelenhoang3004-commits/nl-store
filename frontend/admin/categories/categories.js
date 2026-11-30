@@ -1,5 +1,4 @@
 import { openModal } from "../components/modal/modal.js";
-import { showPageLoading, hidePageLoading } from "../components/loading/loading.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { categoryService } from "../services/category.service.js";
@@ -12,21 +11,18 @@ let state = { items: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: fa
 let searchDebounceTimer = null;
 
 export async function createCategoriesPage() {
-  showPageLoading("Đang tải danh mục...");
-
-  try {
-    await wait(180);
-    return await loadTemplate(new URL("./index.html", import.meta.url));
-  } finally {
-    hidePageLoading();
-  }
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export async function initCategoriesPage(root = document) {
+  bindEvents(root);
+  renderCategorySummary(root);
+  const table = root.querySelector("[data-categories-table]");
+  if (table) table.innerHTML = '<div class="categories-loading" role="status">Đang tải danh mục...</div>';
   await loadCategories();
+  if (!root.isConnected) return () => {};
   renderCategorySummary(root);
   renderTable(root);
-  bindEvents(root);
   return () => {};
 }
 
@@ -38,6 +34,7 @@ async function loadCategories() {
     state.pagination = response.meta?.pagination || null;
     state.error = null;
   } catch (error) {
+    if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return;
     state.error = error;
     notifyError(message(error));
     state.items = [];
@@ -473,8 +470,3 @@ function escapeHtml(value) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
 }
-
-function wait(milliseconds) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-}
-

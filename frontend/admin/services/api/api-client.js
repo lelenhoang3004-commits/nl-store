@@ -1,4 +1,3 @@
-import { hidePageLoading, showPageLoading } from "../../components/loading/loading.js";
 import { globalErrorManager } from "../../errors/index.js";
 import { API_CONFIG } from "./api.config.js";
 import { getCsrfToken } from "./csrf.service.js";
@@ -66,12 +65,6 @@ export class ApiClient {
 
   async request(url, options = {}) {
     const requestConfig = await runRequestInterceptors(await this.createRequestConfig(url, options));
-    let loadingToken = null;
-
-    if (requestConfig.showLoading !== false) {
-      loadingToken = showPageLoading(requestConfig.loadingMessage ?? "Đang xử lý yêu cầu...");
-    }
-
     stateActions.startRequest(requestConfig.loadingMessage ?? "");
 
     try {
@@ -83,14 +76,12 @@ export class ApiClient {
       return runResponseInterceptors(response);
     } catch (error) {
       const normalizedError = normalizeApiError(error);
+      if (normalizedError.isCanceled) throw normalizedError;
       await this.handleRequestError(normalizedError, requestConfig);
       return runErrorInterceptors(normalizedError);
     } finally {
       stateActions.finishRequest();
 
-      if (loadingToken !== null) {
-        hidePageLoading(loadingToken);
-      }
     }
   }
 
@@ -120,8 +111,15 @@ export class ApiClient {
   async executeRequest(requestConfig) {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), requestConfig.timeout);
+    const routeSignal = requestConfig.signal;
+    const abortFromRoute = () => controller.abort(routeSignal?.reason);
 
     try {
+      if (routeSignal?.aborted) {
+        abortFromRoute();
+      } else {
+        routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
+      }
       return await fetch(requestConfig.url, {
         method: requestConfig.method,
         headers: requestConfig.headers,
@@ -129,7 +127,17 @@ export class ApiClient {
         signal: controller.signal,
         credentials: requestConfig.credentials
       });
+    } catch (error) {
+      if (routeSignal?.aborted) {
+        const canceled = new Error("Request cancelled after route change.", { cause: error });
+        canceled.name = "AbortError";
+        canceled.code = "NAVIGATION_ABORT";
+        canceled.isCanceled = true;
+        throw canceled;
+      }
+      throw error;
     } finally {
+      routeSignal?.removeEventListener?.("abort", abortFromRoute);
       window.clearTimeout(timeoutId);
     }
   }
@@ -162,14 +170,17 @@ export class ApiClient {
       }
     }
 
+    const method = options.method ?? "GET";
+    const routeSignal = method.toUpperCase() === "GET" ? window.__ADMIN_ROUTE_READ_SIGNAL__ : undefined;
     return {
       ...options,
       url: buildUrl(this.config.baseURL, url, options.params),
       timeout: options.timeout ?? this.config.timeout,
-      method: options.method ?? "GET",
+      method,
       headers,
       body: createBody(options.data, isFormData),
-      credentials: options.credentials ?? "include"
+      credentials: options.credentials ?? "include",
+      signal: options.signal ?? routeSignal
     };
   }
 

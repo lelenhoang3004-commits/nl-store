@@ -38,13 +38,16 @@ export async function initProductDetailPage(root = document, productId = "", opt
 
   try {
     const product = await loadProduct(productId);
+    if (!target.isConnected) return;
     const relatedProducts = await loadRelatedProducts(product);
+    if (!target.isConnected) return;
 
     target.innerHTML = createProductDetailMarkup(product, relatedProducts);
     window.__productDetailRelatedProducts = relatedProducts;
     initProductDetailInteractions(target, product, options);
     initProductGrid(target);
   } catch (error) {
+    if (error?.code === "NAVIGATION_ABORT" || !target.isConnected) return;
     renderError(target, error.message || "Không tải được chi tiết sản phẩm.");
   }
 }
@@ -605,9 +608,34 @@ async function loadRelatedProducts(product) {
 }
 
 async function fetchJson(url) {
-  const response = await fetch(url, {
-    headers: { Accept: "application/json" }
-  });
+  const routeSignal = window.__FASHION_CUSTOMER_ROUTE_SIGNAL__;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 90000);
+  const abortFromRoute = () => controller.abort(routeSignal?.reason);
+  if (routeSignal?.aborted) abortFromRoute();
+  else routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
+  let response;
+  try {
+    response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+  } catch (error) {
+    if (routeSignal?.aborted) {
+      const canceled = new Error("Request cancelled after route change.", { cause: error });
+      canceled.name = "AbortError";
+      canceled.code = "NAVIGATION_ABORT";
+      canceled.isCanceled = true;
+      throw canceled;
+    }
+    if (controller.signal.aborted) {
+      const timeout = new Error("Máy chủ phản hồi chậm. Vui lòng thử tải lại sau.", { cause: error });
+      timeout.code = "REQUEST_TIMEOUT";
+      timeout.isTimeout = true;
+      throw timeout;
+    }
+    throw error;
+  } finally {
+    routeSignal?.removeEventListener?.("abort", abortFromRoute);
+    window.clearTimeout(timeoutId);
+  }
 
   if (!response.ok) {
     throw new Error("Không tải được dữ liệu từ API.");

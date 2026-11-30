@@ -13,16 +13,15 @@ let activeModal = null;
 let modalUxCleanup = null;
 
 export async function createPaymentsPage() {
-  const template = await loadTemplate(new URL("./index.html", import.meta.url));
   state.query = readQueryFromUrl();
-  try { await fetchPayments(); } catch (error) { state.error = error; }
-  return template;
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export function initPaymentsPage(root) {
   hydrateFilters(root);
   renderRows(root);
   bindEvents(root);
+  fetchPayments().then(() => { if (root.isConnected) renderRows(root); }).catch((error) => { if (error?.isCanceled || error?.code === "NAVIGATION_ABORT" || !root.isConnected) return; state.error = error; renderRows(root); });
   root.__cleanup = () => closeDetailModal();
   return root.__cleanup;
 }

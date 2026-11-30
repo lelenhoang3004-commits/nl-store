@@ -174,6 +174,7 @@ const PRODUCT_MENU_FILTERS = Object.freeze({
 
 let currentRoute = null;
 let appInitialized = false;
+let customerRouteReadController = null;
 
 function scrollCustomerPageToTop(smooth = true) {
   window.scrollTo({
@@ -373,11 +374,16 @@ function bootstrapCustomerWebsite() {
 
   customerAuth.restoreSession().finally(() => {
     settled = true;
-    Promise.all([refreshCart(), refreshWishlist()]).finally(renderOnce);
+    renderOnce();
+    Promise.all([refreshCart({ routeScoped: false }), refreshWishlist({ routeScoped: false })]).then(renderHeader).catch(() => {});
   });
 
+  const firstRoute = normalizeRoute(window.location.hash) || "home";
+  if (!protectedRoutes.has(firstRoute)) renderOnce();
+
   setTimeout(() => {
-    if (!settled) {
+    const initialRoute = normalizeRoute(window.location.hash) || "home";
+    if (!settled && !protectedRoutes.has(initialRoute)) {
       renderOnce();
     }
   }, 1200);
@@ -718,6 +724,9 @@ function renderRoute() {
 
   if (layoutState.isRenderingRoute) return;
   layoutState.isRenderingRoute = true;
+  customerRouteReadController?.abort();
+  customerRouteReadController = new AbortController();
+  window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ = customerRouteReadController.signal;
 
   try {
     if (nextRoute === 'login' && customerAuth.isAuthenticated()) {
@@ -961,6 +970,7 @@ async function renderProductListPage() {
     try {
       response = await customerApi(`/products?${query.toString()}`, { auth: false });
     } catch (error) {
+      if (error?.code === "NAVIGATION_ABORT") return;
       if (!searchKeyword && categorySlug && category?.id) {
         console.warn("[products] Category product request failed; using legacy product filter", error);
         usesLegacyFallback = true;
@@ -1035,6 +1045,7 @@ async function renderProductListPage() {
       scrollCustomerPageToTop(true);
     });
   } catch (error) {
+    if (error?.code === "NAVIGATION_ABORT") return;
     console.error("[products] Unable to load customer products", error);
     layoutState.main.innerHTML = renderPageShell(title, `
       <div class="customer-empty-state">
@@ -4877,7 +4888,7 @@ async function handleWishlistToggle(productId, button) {
   }
 }
 
-async function refreshWishlist({ throwOnError = false } = {}) {
+async function refreshWishlist({ throwOnError = false, routeScoped = true } = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.wishlistItems = [];
     layoutState.wishlistProductIds = new Set();
@@ -4887,7 +4898,7 @@ async function refreshWishlist({ throwOnError = false } = {}) {
   }
 
   try {
-    const response = await customerApi("/wishlist");
+    const response = await customerApi("/wishlist", { routeScoped });
     const items = Array.isArray(response?.data?.wishlist) ? response.data.wishlist : [];
     const total = Number(response?.data?.total || items.length || 0);
     layoutState.wishlistItems = items;
@@ -5227,14 +5238,14 @@ async function handleAddToCartPayload(payload) {
   }
 }
 
-async function refreshCart() {
+async function refreshCart({ routeScoped = true } = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.cart = createEmptyCart();
     return layoutState.cart;
   }
 
   try {
-    layoutState.cart = await customerCart.load();
+    layoutState.cart = await customerCart.load({ routeScoped });
   } catch (error) {
     layoutState.cart = createEmptyCart();
     if (error?.status === 401) {

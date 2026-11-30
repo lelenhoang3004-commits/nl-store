@@ -23,6 +23,7 @@ export async function retryRequest(task, options = {}) {
 }
 
 function shouldRetry(error, statuses) {
+  if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return false;
   if (error.isTimeout || error.isNetworkError || !error.status) {
     return true;
   }

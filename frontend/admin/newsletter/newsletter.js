@@ -1,4 +1,3 @@
-import { hidePageLoading, showPageLoading } from "../components/loading/loading.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { newsletterService } from "../services/newsletter.service.js";
@@ -9,9 +8,7 @@ let state = { subscribers: [], pagination: null, query: { ...DEFAULT_QUERY }, bu
 let filterTimer = null;
 
 export async function createNewsletterPage() {
-  showPageLoading("Đang tải đăng ký email...");
-  try { return await loadTemplate(new URL("./index.html", import.meta.url)); }
-  finally { hidePageLoading(); }
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export async function initNewsletterPage(root = document) {
@@ -52,6 +49,7 @@ async function reload(root) {
     state.pagination = response.meta?.pagination || null;
     state.error = null;
   } catch (error) {
+    if (error?.isCanceled || error?.code === "NAVIGATION_ABORT") return;
     state.subscribers = [];
     state.error = error;
     notifyError(message(error));

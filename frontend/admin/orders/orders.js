@@ -30,34 +30,29 @@ let detailLoadError = null;
 
 export async function createOrdersPage({ route }) {
   const orderId = route.params?.id;
-  if (orderId) {
-    try {
-      detailLoadError = null;
-      detailState = await loadOrderDetail(orderId);
-      return renderOrderDetail(detailState);
-    } catch (error) {
-      detailLoadError = error;
-      return renderErrorState(error);
-    }
-  }
-
-  const template = await loadTemplate(new URL("./index.html", import.meta.url));
-  try {
-    await fetchOrders();
-  } catch (error) {
-    listState.error = error;
-  }
-  return template;
+  if (orderId) return '<section class="admin-order-loading" aria-live="polite"><p>Đang tải chi tiết đơn hàng...</p></section>';
+  return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
 export function initOrdersPage(root, route) {
   if (route.params?.id) {
-    if (detailLoadError) return bindErrorRetry(root, () => refreshOrderDetail(root, route.params.id));
-    return initOrderDetail(root, route.params.id);
+    loadOrderDetail(route.params.id).then((detail) => {
+      if (!root.isConnected) return;
+      detailState = detail;
+      root.innerHTML = renderOrderDetail(detailState);
+      initOrderDetail(root, route.params.id);
+    }).catch((error) => {
+      if (error?.isCanceled || error?.code === "NAVIGATION_ABORT" || !root.isConnected) return;
+      detailLoadError = error;
+      root.innerHTML = renderErrorState(error);
+      bindErrorRetry(root, () => refreshOrderDetail(root, route.params.id));
+    });
+    return;
   }
   hydrateFilters(root);
   renderOrderRows(root);
   bindListEvents(root);
+  fetchOrders().then(() => { if (root.isConnected) renderOrderRows(root); }).catch((error) => { if (error?.isCanceled || error?.code === "NAVIGATION_ABORT" || !root.isConnected) return; listState.error = error; renderOrderRows(root); });
 }
 
 function hydrateFilters(root) {
