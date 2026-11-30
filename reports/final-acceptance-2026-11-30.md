@@ -155,8 +155,8 @@ Không có request nào chạy trên QA trong lượt này, vì thế không có
 
 ### Kế hoạch scrub history — CHƯA THỰC HIỆN, chờ bạn duyệt
 
-1. Tạm dừng mọi push vào các refs bị ảnh hưởng; trước tiên cân nhắc chuyển repository sang private để giảm truy cập mới. Chuyển private không làm private các fork đã tồn tại và có thể ảnh hưởng tích hợp/hosting, nên mình chưa đổi visibility.
-2. Lưu bản mirror/bundle mã hóa ở nơi hạn chế quyền; giữ file restore cục bộ riêng theo yêu cầu. Tạo clone/mirror làm việc mới và xác nhận các refs cần giữ, bao gồm hai commit local chưa push. Không ghi giá trị trong dump ra log.
+1. Giữ repository Public theo yêu cầu. Trước khi scrub history, phối hợp thời điểm cập nhật các refs bị ảnh hưởng; không thay đổi visibility.
+2. Lưu bản mirror/bundle mã hóa ở nơi hạn chế quyền; giữ file restore cục bộ riêng theo yêu cầu. Tạo clone/mirror làm việc mới và xác nhận các refs cần giữ, bao gồm các commit local chưa push. Không ghi giá trị trong dump ra log.
 3. Sau khi cài `git-filter-repo` bản hỗ trợ `--sensitive-data-removal` trong môi trường làm sạch riêng, chạy rewrite trong clone làm việc cô lập cho mọi nhánh/tag liên quan với path `database/restore_tidb_data.sql`; rà soát changed refs, commit SHA mới và kiểm tra toàn bộ refs sau rewrite. Công cụ hiện chưa có trong môi trường này.
 4. Trình diff/ref map để bạn duyệt. Chỉ sau khi bạn cho phép rõ ràng mới cập nhật remote bằng force-with-lease theo từng ref đã liệt kê; không dùng mirror push mù. Điều này đổi SHA các commit sau `5392c51`, có thể ảnh hưởng branch protection, clone cũ và automation.
 5. Sau khi remote được làm sạch, phối hợp người có quyền repo liên hệ GitHub Support về cached views/PR refs, yêu cầu clone cũ re-clone, và rà soát fork/cache/snapshot ngoài GitHub. GitHub nêu rõ history rewrite không thu hồi dữ liệu khỏi clone/fork; cached views/PR refs cần làm việc với Support. [GitHub: removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
@@ -168,7 +168,8 @@ Không force-push, đổi quyền public/private, chạy backup/restore, tạo Q
 - Thêm hướng dẫn từng bước tại `docs/QA_SETUP.md`; thêm `npm --prefix backend run db:repair-schema:qa` để dựng baseline schema trên QA từ repair schema additive đã review. Runner thay đúng câu `USE n_l_shop` thành database QA đã xác nhận; không đọc file restore dữ liệu và không xóa/reset bảng.
 - Cứng hóa `db:migrate-checkout-idempotency:qa`: trước kết nối cần xác nhận trùng khớp host/port/database/user, tên QA, TLS có kiểm chứng chứng chỉ, cluster QA cô lập và quyền schema-only. Sau kết nối runner xác minh `DATABASE()`, `CURRENT_USER()` và `SHOW GRANTS` rồi mới chạy DDL.
 - Schema runner chỉ chạy khi có confirmation cho database QA rỗng hoặc backup QA đã xác minh. DDL TiDB có thể áp dụng một phần nếu lỗi; runner báo vị trí statement và không tuyên bố rollback.
-- Kiểm tra mục tiêu: **8/8 PASS** cho QA safety/schema preparation/migration guard; `node --check` cho bốn runner/module mới: **PASS**. Không chạy full suite vì thay đổi chỉ ở script QA; không thay mã chức năng app.
+- Khắc phục rủi ro Pages Preview dùng nhầm API production: thêm `frontend/scripts/configure-pages-api.mjs`; build `main` bắt buộc API production, còn preview branch bị từ chối nếu cấu hình API production. Hướng dẫn Pages/Render và thứ tự migration → backend → frontend được bổ sung trong `docs/QA_SETUP.md`.
+- Kiểm tra mục tiêu: **8/8 PASS** cho QA database/migration guard và **4/4 PASS** cho Pages API build config; cú pháp runner/helper/build script và `git diff --check`: **PASS**. Không chạy full suite; thay đổi giới hạn ở QA tooling/build-time config, không đổi API runtime.
 - **CHƯA KIỂM THỬ:** không có endpoint/user QA đã xác minh, nên không chạy schema/migration thật, concurrency, đơn hàng, tồn kho/voucher, rollback hay tích hợp payment/OTP/OAuth/R2. Không tạo cluster/tài khoản từ quyền hiện có.
 - GitHub vẫn public theo lựa chọn của bạn. Remote main vẫn chứa file restore do không push; không rewrite history/force-push. Production và credential không đổi.
 

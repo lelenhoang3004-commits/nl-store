@@ -172,10 +172,11 @@ Không có source map/real DB credentials QA nên các bước trên vẫn **BLO
 
 - Không chạy lại test suite: mã nguồn không đổi và báo cáo trước đã ghi nhận 164/164 serial, 32/32 parallel, lint PASS, audit 0 vulnerabilities. Không có dấu hiệu hồi quy mới.
 - Không migration QA/production, không backup/restore, không deploy, không tạo giao dịch tiền thật, không thay dữ liệu và không tác động `nl-store-1`.
-- Việc cần bạn duyệt: chuyển repository sang private tạm thời (có thể ảnh hưởng host/integration) và sau đó cho phép history rewrite/force update có kiểm soát sau khi ref map hoàn tất.
+- Việc cần bạn duyệt sau khi ref map được chuẩn bị: cho phép history rewrite và cập nhật force-with-lease có kiểm soát. Repository vẫn Public; hiện chưa rewrite hoặc push.
 ## Bổ sung QA tooling — 01-12-2026
 
 - Thêm `docs/QA_SETUP.md`, QA schema bootstrap additive, và QA target verifier dùng chung cho schema/idempotency migration. Verifier yêu cầu exact host/port/database/user confirmations, TLS verification, cluster isolation attestation; truy vấn `CURRENT_USER()` và kiểm tra grants chỉ trên schema QA trước DDL.
 - Bootstrap chuyển target `USE n_l_shop` sang tên QA sau khi whitelist, chỉ chấp nhận statement types đã duyệt và từ chối thao tác xóa/ghi dữ liệu. Runner yêu cầu xác nhận schema rỗng hoặc backup QA đã kiểm chứng; không dùng file restore, không reset.
-- Test mục tiêu: 8/8 PASS; syntax checks cho runner/helper PASS. Full suite không lặp lại theo yêu cầu vì không đổi app code. TiDB QA integration và các end-to-end vẫn BLOCKED do chưa có endpoint/credential QA.
+- Thêm Pages build-time API target guard: nhánh production `main` chỉ nhận API production; preview branch từ chối API production để không gửi thao tác QA vào backend thật. Cấu hình Pages cần đặt `PUBLIC_API_BASE_URL` riêng theo Production/Preview trong Cloudflare.
+- Test mục tiêu: QA database/migration guard 8/8 PASS, Pages API config 4/4 PASS; syntax checks và diff check PASS. Không chạy full suite; thay đổi chỉ ở QA tooling và build-time config. TiDB QA integration và end-to-end vẫn BLOCKED do chưa có endpoint/credential QA.
 - Không kết nối DB, không thay đổi GitHub visibility, không push/rewrite history, không thay đổi production hay credential. Remote main public vẫn chứa historical/current-tree restore file; bước xử lý remote chờ phê duyệt và không được thực hiện trong lượt này.

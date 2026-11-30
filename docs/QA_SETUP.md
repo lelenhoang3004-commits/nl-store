@@ -94,11 +94,12 @@ The migration is additive and verifies the unique actor/key index and required c
 
 ## 4. Run the application against QA
 
-1. Configure a separate Render QA service and a separate Cloudflare Pages preview to use the QA API and `n_l_shop_qa`. Do not reuse production service environment variables or tokens.
-2. Use a runtime SQL user with read/write grants only on `n_l_shop_qa.*`.
-3. Create synthetic products, variants, inventory, vouchers, one QA admin, and QA customers. Do not import production users, orders, password hashes, OTPs, or payment records.
-4. Configure sandbox-only payment credentials/webhook, test email/SMS, a Google OAuth client with QA redirect URLs, and a separate R2 QA bucket. Enter secrets only in the corresponding QA secret manager/dashboard.
-5. Verify `/health` and read-only catalog calls before creating test orders.
+1. In Render, create a separate Web Service from the same GitHub repository and select the QA branch. Use the repository root, build command `npm install`, and start command `npm start`. Do not fork production environment values into the QA service.
+2. Configure the QA service with `NODE_ENV=production`, a new set of `COOKIE_SECRET`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`, the QA-only TiDB values, and `CLIENT_ORIGINS`/`PUBLIC_FRONTEND_ORIGIN` for the stable Cloudflare branch preview URL. Set `PUBLIC_BACKEND_ORIGIN` to the QA Render URL. If Google OAuth is tested, use a separate QA OAuth client and set `GOOGLE_CALLBACK_URL=https://<qa-render-service>.onrender.com/api/v1/auth/google/callback`; register that exact redirect with Google. Keep email/SMS and payment providers in their sandbox/test modes. Set `R2_BUCKET_NAME` and `R2_PUBLIC_URL` to a separate QA bucket. Store secrets in Render's Environment page, never in Git.
+3. In Cloudflare Pages, open the existing Pages project and go to **Settings → Builds & deployments**. Set root directory to `frontend`, build command to `node scripts/configure-pages-api.mjs`, and output directory to `.`. Keep `main` as production branch. Set `PUBLIC_API_BASE_URL=https://nl-store.onrender.com/api/v1` for the Production environment and the QA Render API URL (for example, `https://<qa-render-service>.onrender.com/api/v1`) for the Preview environment. The new build script writes these public URLs into the static frontend config and fails if `main` is paired with QA API or a preview branch is paired with production API.
+4. Create/use a branch named `qa` and check its stable preview alias (`https://qa.<pages-project>.pages.dev`). Set this exact origin in QA Render `CLIENT_ORIGINS` and `PUBLIC_FRONTEND_ORIGIN`; Pages preview deployments use branch aliases. Verify the preview page's `FASHION_API_BASE_URL` points to the QA Render service before logging in or submitting data. Production Pages builds keep the production API URL.
+5. Use a runtime SQL user with read/write grants only on `n_l_shop_qa.*`. Create synthetic products, variants, inventory, vouchers, one QA admin, and QA customers. Do not import production users, orders, password hashes, OTPs, or payment records.
+6. Verify the QA Render `/health` endpoint and read-only catalog calls before creating test orders. Check the Render and Pages deployment commit IDs match the accepted QA commit.
 
 ## 5. QA acceptance cases
 
@@ -126,7 +127,7 @@ Use this order for a QA release, then repeat the same reviewed artifacts for pro
 5. Keep the previous frontend/backend artifacts available for application rollback. For an additive migration, rollback the application first while leaving the additive schema in place; do not run a reverse/drop migration automatically. Diagnose and plan any schema cleanup separately.
 6. Promote only the exact QA-accepted commit and configuration. Apply the reviewed additive migration before the backend that depends on it, then deploy backend and frontend in that order. Verify health and key flows after each step. Do not change production data or execute paid transactions as part of this QA plan.
 
-The current workspace does not contain Render or Cloudflare deployment credentials, a verified QA service, or a QA API endpoint. These deployment checks therefore remain pending. No production deployment was performed.
+The current workspace does not contain Render or Cloudflare deployment credentials, a verified QA service, a QA API endpoint, or a QA branch. These dashboard setup and deployment checks therefore remain pending. No production deployment was performed. Cloudflare Pages supports environment variables for builds and branch preview deployments; see [build configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/) and [preview deployments](https://developers.cloudflare.com/pages/configuration/preview-deployments/). Render's service environment values are managed in its [environment variables settings](https://render.com/docs/configure-environment-variables).
 
 ## 7. Clean up the QA shell
 
