@@ -28,6 +28,10 @@ test("selected image must belong to product thumbnail or gallery", () => {
     service.resolveProductImage(product, "http://127.0.0.1:5500/uploads/watch-black.webp"),
     "/uploads/watch-black.webp"
   );
+  assert.equal(
+    service.resolveProductImage(product, "https://nl-store.onrender.com/uploads/watch-black.webp"),
+    "/uploads/watch-black.webp"
+  );
   assert.throws(
     () => service.resolveProductImage(product, "http://127.0.0.1:5500/uploads/not-owned.webp"),
     (error) => error.code === "CART_SELECTED_IMAGE_INVALID"
