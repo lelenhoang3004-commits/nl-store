@@ -37,6 +37,8 @@ Date: 2026-11-30. Repository branch: `main`. Starting SHA: `f43ed7d9f1026fd9a88e
 
 - No QA database credentials or authenticated QA browser session are available here, so write-path integration (CRUD, cart mutation, checkout), customer/admin real-tab testing, and authenticated admin list verification remain unrun.
 - Render logs do not include the failing cart payload or exact CORS Origin header; new safe diagnostics address future occurrences.
-- The source changes are local and have not yet been committed or deployed. Production API behavior must be rechecked after deployment; local success is not a production pass.
+- Hotfix source was committed and pushed to `origin/main` as `9169a3e87506c4186ef436ebf02e22e6922c1e0a` (`fix: harden database pool and production sessions`). The local `HEAD` and remote `main` matched at verification time.
+- Post-push production probes passed: `/health` returned 200 with database pool healthy; public list, card list, and product detail returned 200, and the card response included a non-empty `thumbnailUrl`; anonymous admin products returned the expected 401. The deployed storefront returned 200.
+- The public runtime does not expose a Render build SHA, and no Render dashboard session/API credential is available, so the actual Render deployed commit SHA could not be independently confirmed. The successful live API probes show the service is healthy, but do not prove which build SHA Render is running.
 - No `lint` script is defined in `package.json`.
 
