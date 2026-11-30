@@ -10,3 +10,18 @@
 /assets/js/app-config.js
   Cache-Control: no-cache, no-store, must-revalidate
 
+/assets/js/catalog-image-derivatives.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/assets/images/catalog/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/images/*.webp
+  Cache-Control: public, max-age=31536000, immutable
+
+/customer/assets/images/*.webp
+  Cache-Control: public, max-age=31536000, immutable
+
+/customer/assets/images/hero/*.webp
+  Cache-Control: public, max-age=31536000, immutable
+

@@ -55,7 +55,7 @@ export function createSidebar(activePage = "dashboard") {
   return `
     <div class="sidebar-brand">
       <div class="brand-mark" aria-hidden="true">
-        <img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="">
+        <img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="">
       </div>
       <div class="brand-copy">
         <strong>N&amp;L Store</strong>
@@ -79,7 +79,7 @@ function createGuestSidebar() {
   return `
     <div class="sidebar-brand sidebar-brand-guest">
       <div class="brand-mark" aria-hidden="true">
-        <img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="">
+        <img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="">
       </div>
       <div class="brand-copy">
         <strong>N&amp;L Store</strong>

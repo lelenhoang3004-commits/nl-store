@@ -161,7 +161,7 @@ export function createLockScreenPage() {
     description: "Xác thực lại tài khoản quản trị để tiếp tục.",
     body: `
       <form class="auth-form" data-validate-form data-auth-form="lock">
-        <div class="auth-logo" aria-hidden="true"><img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt=""></div>
+        <div class="auth-logo" aria-hidden="true"><img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt=""></div>
         <strong style="text-align:center;color:var(--color-text);">Tài khoản quản trị</strong>
         <div class="validation-summary" data-validation-summary></div>
         ${createField("Mật khẩu", "password", "password", "••••••••", "required|min:6")}
@@ -230,7 +230,7 @@ function createAuthPage({ title, description, body, variant = "default" }) {
         <article class="auth-card${isLogin ? " admin-auth-login-card" : ""}">
           <header class="auth-header">
             <div class="auth-logo" aria-hidden="true">
-              <img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="">
+              <img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="">
             </div>
             <h1 id="auth-title">${title}</h1>
             <p class="auth-system-name">${authCopy.systemName}</p>

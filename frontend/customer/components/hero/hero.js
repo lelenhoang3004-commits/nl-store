@@ -7,7 +7,7 @@
     ctaSecondary: "Kh&#225;m ph&#225; b&#7897; s&#432;u t&#7853;p",
     badge: "New season",
     promo: "Mi&#7877;n ph&#237; giao h&#224;ng cho &#273;&#417;n t&#7915; 500K",
-    image: "./assets/images/hero/hero-slide-1.png",
+    image: "./assets/images/hero/hero-slide-1.webp",
     objectPosition: "68% 48%",
     mobileObjectPosition: "66% 44%"
   },
@@ -19,7 +19,7 @@
     ctaSecondary: "Xem &#432;u &#273;&#227;i",
     badge: "Limited edit",
     promo: "Th&#224;nh vi&#234;n nh&#7853;n quy&#7873;n truy c&#7853;p s&#7899;m",
-    image: "./assets/images/hero/hero-slide-2.png",
+    image: "./assets/images/hero/hero-slide-2.webp",
     objectPosition: "66% 47%",
     mobileObjectPosition: "64% 43%"
   },
@@ -31,7 +31,7 @@
     ctaSecondary: "S&#7843;n ph&#7849;m m&#7899;i",
     badge: "Resort mood",
     promo: "Ti&#7871;t ki&#7879;m &#273;&#7871;n 30% cho s&#7843;n ph&#7849;m ch&#7885;n l&#7885;c",
-    image: "./assets/images/hero/hero-slide-3.png",
+    image: "./assets/images/hero/hero-slide-3.webp",
     objectPosition: "69% 50%",
     mobileObjectPosition: "67% 45%"
   }

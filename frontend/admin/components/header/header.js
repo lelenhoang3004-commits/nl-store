@@ -17,7 +17,7 @@ export function createHeader(activeLabel = "Dashboard") {
       </button>
       <a class="header-logo" href="#dashboard" data-page="dashboard" aria-label="N&amp;L Store Admin">
         <span class="header-logo-mark">
-          <img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="">
+          <img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="">
         </span>
         <span class="header-logo-copy">
           <strong>N&amp;L Store</strong>
@@ -93,7 +93,7 @@ function createGuestHeader(activeLabel = "Login") {
       </button>
       <a class="header-logo" href="#login" data-page="login" aria-label="N&amp;L Store Admin">
         <span class="header-logo-mark">
-          <img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="">
+          <img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="">
         </span>
         <span class="header-logo-copy">
           <strong>N&amp;L Store</strong>

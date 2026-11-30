@@ -149,6 +149,10 @@ const layoutState = {
     hasRedirected: false
   }
 };
+let optimisticCartAddQuantity = 0;
+let activeCartAddCount = 0;
+let cartAddRequestsOverlapped = false;
+const activeCartAddKeys = new Set();
 
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
@@ -398,7 +402,7 @@ function resolveLayoutElements() {
 }
 
 function renderLayout() {
-  layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), layoutState.cart, layoutState.wishlistTotal);
+  layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), getHeaderCart(), layoutState.wishlistTotal);
   initCustomerHeader(layoutState.header, { onLogout: async () => { await customerAuth.logout(); } });
   layoutState.footer.innerHTML = createCustomerFooter();
   initNewsletterOfferPopup();
@@ -630,7 +634,7 @@ function bindGlobalEvents() {
       event.preventDefault();
       const productId = addToCartButton.dataset.productId;
       if (productId) {
-        handleAddToCart(productId);
+        handleAddToCart(productId, addToCartButton);
       }
       return;
     }
@@ -675,13 +679,21 @@ function bindGlobalEvents() {
 
 function renderHeader() {
   try {
-    layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), layoutState.cart, layoutState.wishlistTotal);
+    layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), getHeaderCart(), layoutState.wishlistTotal);
     initCustomerHeader(layoutState.header, { onLogout: async () => { await customerAuth.logout(); } });
   } catch (e) {
     // Safe fallback: clear header
     layoutState.header.innerHTML = '';
     console.debug('[layout] renderHeader failed', e.message);
   }
+}
+
+function getHeaderCart() {
+  if (!optimisticCartAddQuantity) return layoutState.cart;
+  return {
+    ...layoutState.cart,
+    totalQuantity: Math.max(0, Number(layoutState.cart?.totalQuantity || 0) + optimisticCartAddQuantity)
+  };
 }
 
 function navigateToRoute(route, replace = false) {
@@ -1438,7 +1450,7 @@ function renderLoginPage() {
     </aside>
     <div class="auth-login-content">
       <a class="auth-back" href="#home"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Quay lại trang trước</span></a>
-      <div class="auth-heading auth-login-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L STORE</span><h1>Ch&#224;o m&#7915;ng tr&#7903; l&#7841;i</h1><p>&#272;&#259;ng nh&#7853;p &#273;&#7875; ti&#7871;p t&#7909;c tr&#7843;i nghi&#7879;m N&amp;L Store.</p></div>
+      <div class="auth-heading auth-login-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L STORE</span><h1>Ch&#224;o m&#7915;ng tr&#7903; l&#7841;i</h1><p>&#272;&#259;ng nh&#7853;p &#273;&#7875; ti&#7871;p t&#7909;c tr&#7843;i nghi&#7879;m N&amp;L Store.</p></div>
       <form data-login-form class="auth-form auth-login-form" novalidate><div data-auth-message hidden></div>${pendingCheckoutNotice}
         <label class="auth-field"><span>Email hoặc số điện thoại</span><div class="auth-input-shell"><i class="fa-regular fa-envelope" aria-hidden="true"></i><input name="email" required autocomplete="username" placeholder="email@example.com hoặc 0901234567"></div><small data-field-error="email"></small></label>
         <label class="auth-field"><span>Mật khẩu</span><div class="auth-input-shell"><i class="fa-solid fa-lock" aria-hidden="true"></i><input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu"></div><small data-field-error="password"></small></label>
@@ -1483,7 +1495,7 @@ function renderForgotPasswordPage() {
   let forgotRequestPending = false;
   layoutState.main.innerHTML = `<section class="customer-section auth-page auth-login-page"><div class="customer-container"><article class="auth-card auth-login-card">
     <a class="auth-back" href="#login"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Quay lại đăng nhập</span></a>
-    <div class="auth-heading auth-login-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L SHOP</span><h1>Quên mật khẩu</h1><p>Nhập email tài khoản để nhận mã xác thực đặt lại mật khẩu.</p></div>
+    <div class="auth-heading auth-login-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L SHOP</span><h1>Quên mật khẩu</h1><p>Nhập email tài khoản để nhận mã xác thực đặt lại mật khẩu.</p></div>
     <form data-forgot-form class="auth-form auth-login-form"><div data-auth-message hidden></div>
       <div data-forgot-email-step>
         <label class="auth-field"><span>Email</span><div class="auth-input-shell"><i class="fa-regular fa-envelope" aria-hidden="true"></i><input type="email" name="email" required autocomplete="email" placeholder="email@example.com"></div><small data-field-error="email"></small></label>
@@ -1761,7 +1773,7 @@ function renderRegisterPage() {
   layoutState.main.innerHTML = `<section class="customer-section auth-page auth-login-page auth-register-page"><div class="customer-container"><article class="auth-card auth-register-card">
     <div class="auth-register-content">
       <a class="auth-back" href="#home"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>Quay l&#7841;i trang tr&#432;&#7899;c</span></a>
-      <div class="auth-heading auth-register-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L STORE</span><h1>&#272;&#259;ng k&#253; t&#224;i kho&#7843;n</h1><p>T&#7841;o t&#224;i kho&#7843;n &#273;&#7875; b&#7855;t &#273;&#7847;u tr&#7843;i nghi&#7879;m N&amp;L Store.</p></div>
+      <div class="auth-heading auth-register-heading"><div class="auth-logo-mark"><img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt="N&amp;L Store"></div><span class="auth-kicker">N&amp;L STORE</span><h1>&#272;&#259;ng k&#253; t&#224;i kho&#7843;n</h1><p>T&#7841;o t&#224;i kho&#7843;n &#273;&#7875; b&#7855;t &#273;&#7847;u tr&#7843;i nghi&#7879;m N&amp;L Store.</p></div>
       <form data-register-form class="auth-form auth-register-form"><div data-auth-message hidden></div><div class="auth-register-grid">
         <label class="auth-field"><span>H&#7885; v&#224; t&#234;n</span><div class="auth-input-shell"><i class="fa-regular fa-user" aria-hidden="true"></i><input name="fullName" required autocomplete="name" placeholder="Nguy&#7877;n V&#259;n A"></div><small data-field-error="fullName"></small></label>
         <label class="auth-field"><span>S&#7889; &#273;i&#7879;n tho&#7841;i</span><div class="auth-input-shell"><i class="fa-solid fa-phone" aria-hidden="true"></i><input type="tel" name="phone" required autocomplete="tel" placeholder="0901234567"></div><small data-field-error="phone"></small></label>
@@ -3246,31 +3258,21 @@ async function renderCheckoutPage() {
     const buyNowCheckout = readBuyNowCheckout();
     const isBuyNow = buyNowCheckout?.mode === "buy_now" && buyNowCheckout.items.length > 0;
     let buyNowItems = buyNowCheckout?.items || [];
+    let buyNowValidation = null;
+    let buyNowPending = null;
     let items;
     if (isBuyNow) {
       const originalItem = buyNowCheckout.items[0] || {};
       const productId = originalItem.product_id ?? originalItem.productId;
-      try {
-        const validatedItem = await createValidatedBuyNowItemFromPending({
-          ...createPendingCheckoutFromBuyNowItem(originalItem),
-          productId,
-          variantId: originalItem.variant_id ?? originalItem.variantId,
-          quantity: originalItem.quantity,
-          sourceRoute: productId ? `#product-detail/${encodeURIComponent(productId)}` : "#home"
-        });
-        const oldPrice = Number(originalItem.unit_price ?? originalItem.sale_price ?? originalItem.price ?? 0);
-        if (oldPrice && Number(validatedItem.unit_price || 0) !== oldPrice) {
-          notifySuccess("Giá sản phẩm đã được cập nhật theo dữ liệu mới nhất.");
-        }
-        buyNowItems = [validatedItem];
-        sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: buyNowItems, created_at: Date.now() }));
-        items = buyNowItems.map(mapBuyNowItemForCheckout);
-      } catch (error) {
-        clearBuyNowCheckout();
-        notifyError(error?.message || "Phiên mua hàng trước đó không còn hợp lệ. Vui lòng chọn lại màu sắc và kích thước.");
-        navigateToRoute(productId ? `product-detail/${encodeURIComponent(productId)}` : "home");
-        return;
-      }
+      items = buyNowItems.map(mapBuyNowItemForCheckout);
+      buyNowPending = {
+        ...createPendingCheckoutFromBuyNowItem(originalItem),
+        productId,
+        variantId: originalItem.variant_id ?? originalItem.variantId,
+        quantity: originalItem.quantity,
+        sourceRoute: productId ? `#product-detail/${encodeURIComponent(productId)}` : "#home"
+      };
+      buyNowValidation = createValidatedBuyNowItemFromPending(buyNowPending);
     } else {
       const cart = await customerCart.load();
       layoutState.cart = cart;
@@ -3279,6 +3281,7 @@ async function renderCheckoutPage() {
     const checkoutSummary = getCheckoutSummary(items, layoutState.cartVoucher.code);
     checkoutSummary.checkoutMode = isBuyNow ? "buy_now" : "cart";
     checkoutSummary.buyNowItems = isBuyNow ? buyNowItems : [];
+    checkoutSummary.buyNowVerified = !isBuyNow;
 
     if (!checkoutSummary.items.length) {
       layoutState.main.innerHTML = renderPageShell("Thanh toán", renderCheckoutEmptyState());
@@ -3409,7 +3412,7 @@ async function renderCheckoutPage() {
             </div>
             ${renderCheckoutVoucherSection(checkoutSummary)}
             <div class="customer-checkout-summary-lines">
-              <div><span>Tạm tính</span><strong>${formatCurrency(checkoutSummary.selectedSubtotal)}</strong></div>
+              <div><span>Tạm tính</span><strong data-checkout-subtotal>${formatCurrency(checkoutSummary.selectedSubtotal)}</strong></div>
               <div><span>Giảm giá</span><strong data-checkout-discount>${formatCurrency(checkoutSummary.discountAmount)}</strong></div>
               <div><span>Thu&#7871; VAT (10%)</span><strong data-checkout-vat>&#272;&#227; g&#7891;m ${formatCurrency(checkoutSummary.vatAmount)}</strong></div>
               <div><span>Phí vận chuyển</span><strong data-checkout-shipping>${formatShippingFee(checkoutSummary.shippingFee)}</strong></div>
@@ -3419,13 +3422,60 @@ async function renderCheckoutPage() {
               <span>Tổng thanh toán</span>
               <strong data-checkout-total>${formatCurrency(checkoutSummary.grandTotal)}</strong>
             </div>
-            <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form">Đặt hàng và thanh toán</button>
+            ${isBuyNow ? `<p class="customer-checkout-verification" data-buy-now-verification role="status" aria-live="polite">Đang xác minh giá và tồn kho sản phẩm…</p>` : ""}
+            <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form" ${isBuyNow ? "disabled" : ""}>Đặt hàng và thanh toán</button>
           </aside>
         </div>
       </div>
     `);
 
     initCheckoutForm(layoutState.main, checkoutSummary);
+    if (isBuyNow && buyNowValidation) {
+      const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
+      const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
+      const submitButton = layoutState.main.querySelector("[data-checkout-submit]");
+      const applyValidatedItem = (validatedItem) => {
+        if (!checkoutForm?.isConnected) return;
+        const oldPrice = Number(buyNowItems[0]?.unit_price ?? buyNowItems[0]?.sale_price ?? buyNowItems[0]?.price ?? 0);
+        buyNowItems = [validatedItem];
+        Object.assign(checkoutSummary, getCheckoutSummary(buyNowItems.map(mapBuyNowItemForCheckout), layoutState.cartVoucher.code), {
+          checkoutMode: "buy_now",
+          buyNowItems,
+          buyNowVerified: true
+        });
+        sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: buyNowItems, created_at: Date.now() }));
+        updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
+        if (verificationStatus) verificationStatus.textContent = "Sản phẩm, giá và tồn kho đã được xác minh.";
+        if (submitButton) submitButton.disabled = false;
+        if (oldPrice && oldPrice !== Number(validatedItem.unit_price || 0)) {
+          notifySuccess("Giá sản phẩm đã được cập nhật theo dữ liệu mới nhất.");
+        }
+      };
+      const applyValidationFailure = (error) => {
+        if (!checkoutForm?.isConnected) return;
+        const message = error?.message || "Không thể xác minh sản phẩm. Vui lòng thử lại.";
+        if (verificationStatus) {
+          verificationStatus.textContent = message;
+          verificationStatus.classList.add("is-error");
+          let retryButton = verificationStatus.querySelector("[data-buy-now-retry]");
+          if (!retryButton) {
+            retryButton = document.createElement("button");
+            retryButton.type = "button";
+            retryButton.dataset.buyNowRetry = "true";
+            retryButton.textContent = "Thử xác minh lại";
+            verificationStatus.append(" ", retryButton);
+            retryButton.addEventListener("click", () => {
+              retryButton.disabled = true;
+              verificationStatus.classList.remove("is-error");
+              verificationStatus.textContent = "Đang xác minh giá và tồn kho sản phẩm…";
+              createValidatedBuyNowItemFromPending(buyNowPending).then(applyValidatedItem).catch(applyValidationFailure);
+            });
+          }
+        }
+        notifyError(message);
+      };
+      buyNowValidation.then(applyValidatedItem).catch(applyValidationFailure);
+    }
   } catch (error) {
     layoutState.main.innerHTML = renderPageShell("Thanh toán", `
       <div class="customer-cart-empty-state">
@@ -3439,6 +3489,45 @@ async function renderCheckoutPage() {
       renderCheckoutPage();
     });
   }
+}
+
+function updateBuyNowCheckoutSummary(container, summary) {
+  const itemList = container.querySelector(".customer-checkout-items");
+  if (itemList) {
+    itemList.innerHTML = summary.items.map((item) => `
+      <div class="customer-checkout-item">
+        <img src="${globalThis.FASHION_IMAGE_PLACEHOLDER}" data-product-image-src="${escapeHtml(resolveProductImageUrl(item.productImageUrl))}" alt="${escapeHtml(item.productName || "Sản phẩm")}" loading="lazy" decoding="async" data-product-image>
+        <div class="customer-checkout-item-details">
+          <strong>${escapeHtml(item.productName || "Sản phẩm")}</strong>
+          <div class="customer-checkout-item-meta">
+            ${item.size ? `<span>Size ${escapeHtml(item.size)}</span>` : ""}
+            ${item.color ? `<span>${escapeHtml(item.color)}</span>` : ""}
+            <span>x${Number(item.quantity || 0)}</span>
+          </div>
+        </div>
+        <div class="customer-checkout-item-price">${formatCurrency(Number(item.totalPrice || 0))}</div>
+      </div>
+    `).join("");
+    globalThis.initializeProductImages?.(itemList);
+  }
+  updateTextContent(container.querySelector(".customer-checkout-summary-badge"), `${summary.items.length} sản phẩm`);
+  updateTextContent(container.querySelector("[data-checkout-subtotal]"), formatCurrency(summary.selectedSubtotal));
+  updateTextContent(container.querySelector("[data-checkout-discount]"), formatCurrency(summary.discountAmount));
+  updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(summary.vatAmount)}`);
+  updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(summary.shippingFee));
+  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(summary.grandTotal));
+  const voucherNode = container.querySelector("[data-checkout-voucher]");
+  if (voucherNode) voucherNode.outerHTML = renderCheckoutVoucherSection(summary);
+  const paymentPanels = container.querySelector("[data-payment-detail-panels]");
+  if (paymentPanels) paymentPanels.outerHTML = renderCheckoutPaymentDetails(summary);
+  const freeShippingHint = container.querySelector("[data-checkout-free-shipping]");
+  if (freeShippingHint) {
+    freeShippingHint.hidden = !(summary.freeShippingRemaining > 0);
+    updateTextContent(freeShippingHint.querySelector("span"), summary.freeShippingRemaining > 0
+      ? `Mua thêm ${formatCurrency(summary.freeShippingRemaining)} để được miễn phí vận chuyển`
+      : "");
+  }
+  bindCheckoutVoucherEvents(container, summary);
 }
 
 function renderCheckoutPaymentDetails(summary) {
@@ -3672,6 +3761,10 @@ function initCheckoutForm(container, checkoutSummary) {
   // Form submission
   form?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (checkoutSummary.checkoutMode === "buy_now" && !checkoutSummary.buyNowVerified) {
+      notifyWarning("Vui lòng đợi xác minh giá và tồn kho sản phẩm.");
+      return;
+    }
     if (form.dataset.orderSubmitted === "true" || form.dataset.isSubmitting === "true") return;
     const validation = validateCheckoutForm(form);
 
@@ -5047,12 +5140,12 @@ function syncWishlistToggleButtons() {
   });
 }
 
-async function handleAddToCart(productId) {
+async function handleAddToCart(productId, button = null) {
   if (!productId) return;
   await handleAddToCartPayload({
     productId,
     quantity: 1
-  });
+  }, { button });
 }
 
 async function handleProductCardBuyNow(button) {
@@ -5061,7 +5154,7 @@ async function handleProductCardBuyNow(button) {
 
   button.disabled = true;
   try {
-    const detail = await getProductForBuyNow(button);
+    const detail = createProductFromBuyNowDataset(button);
     const variantCount = Number(detail.variantCount ?? detail.variant_count ?? (Array.isArray(detail.variants) ? detail.variants.length : 0));
 
     if (variantCount > 0) {
@@ -5081,21 +5174,6 @@ async function handleProductCardBuyNow(button) {
     notifyError(error?.message || "Không thể mua ngay sản phẩm này. Vui lòng thử lại.");
   } finally {
     button.disabled = false;
-  }
-}
-
-async function getProductForBuyNow(button) {
-  const productId = button?.dataset?.productId;
-  const hasKnownVariants = button.dataset.productHasVariants === "true" || Number(button.dataset.productVariantCount || 0) > 0;
-  if (hasKnownVariants) {
-    return { ...button.dataset, id: productId, variantCount: Number(button.dataset.productVariantCount || 1) };
-  }
-
-  try {
-    const response = await customerApi(`/products/${encodeURIComponent(productId)}`, { auth: false });
-    return response?.data?.product || response?.product || response?.data || createProductFromBuyNowDataset(button);
-  } catch {
-    return createProductFromBuyNowDataset(button);
   }
 }
 
@@ -5334,20 +5412,49 @@ function mapBuyNowItemForCheckout(item = {}) {
   };
 }
 
-async function handleAddToCartPayload(payload) {
+async function handleAddToCartPayload(payload, { button = null } = {}) {
   if (!customerAuth.isAuthenticated()) {
     notifyError("Vui lòng đăng nhập trước khi thêm vào giỏ hàng.");
     navigateToRoute('login');
     return;
   }
 
+  const quantity = Number(payload?.quantity || 1);
+  const addKey = [payload?.productId ?? payload?.product_id, payload?.variantId ?? payload?.variant_id ?? "base", payload?.size || "", payload?.color || ""].join("|");
+  if (activeCartAddKeys.has(addKey)) return;
+
+  activeCartAddKeys.add(addKey);
+  if (activeCartAddCount > 0) cartAddRequestsOverlapped = true;
+  activeCartAddCount += 1;
+  optimisticCartAddQuantity += Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
+  const buttonLabel = button?.textContent;
+  if (button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    button.textContent = "Đang thêm…";
+  }
+  renderHeader();
+
   try {
-    await customerCart.addItem(payload);
-    await refreshCart();
+    layoutState.cart = await customerCart.addItem(payload);
     renderHeader();
     notifySuccess("Đã thêm vào giỏ hàng.");
   } catch (error) {
     notifyError(getCartErrorMessage(error));
+  } finally {
+    optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - (Number.isFinite(quantity) && quantity > 0 ? quantity : 1));
+    activeCartAddKeys.delete(addKey);
+    activeCartAddCount = Math.max(0, activeCartAddCount - 1);
+    if (button) {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.textContent = buttonLabel || "Thêm giỏ";
+    }
+    renderHeader();
+    if (activeCartAddCount === 0 && cartAddRequestsOverlapped) {
+      cartAddRequestsOverlapped = false;
+      refreshCart({ routeScoped: false }).then(renderHeader);
+    }
   }
 }
 

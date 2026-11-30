@@ -16,6 +16,8 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 );
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const PUBLIC_CATEGORY_CACHE_TTL = 5 * 60 * 1000;
+const PUBLIC_PRODUCT_CACHE_TTL = 30 * 1000;
+const PUBLIC_CATALOG_MAX_STALE = 24 * 60 * 60 * 1000;
 
 const contentShape = {
   hero: {
@@ -130,43 +132,39 @@ function mapApiProduct(product = {}) {
   };
 }
 
-async function loadProductsFromApi() {
+async function loadProductsFromApi({ onRevalidate } = {}) {
   try {
-    const query = new URLSearchParams({ page: "1", limit: "100", sortBy: "createdAt", sortOrder: "desc" });
-    const payload = await fetchProductsJson(`${API_BASE_URL}/products?${query.toString()}`);
+    const query = new URLSearchParams({ view: "card", page: "1", limit: "20", sortBy: "createdAt", sortOrder: "desc" });
+    const url = `${API_BASE_URL}/products?${query.toString()}`;
+    const mapProducts = (payload) => getListFromApiPayload(payload, "products").map(mapApiProduct);
+    const payload = await getCachedPublicJson(url, {
+      ttlMs: PUBLIC_PRODUCT_CACHE_TTL,
+      maxStaleMs: PUBLIC_CATALOG_MAX_STALE,
+      staleWhileRevalidate: true,
+      fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20000) },
+      onRevalidate: (freshPayload) => onRevalidate?.(mapProducts(freshPayload))
+    });
 
-    const products = getListFromApiPayload(payload, "products").map(mapApiProduct);
-
-    return products.length ? products : productCatalog;
+    return mapProducts(payload);
   } catch (error) {
     if (error?.code === "NAVIGATION_ABORT") throw error;
     console.error("Không tải được sản phẩm từ API:", error);
-    return productCatalog;
+    return [];
   }
 }
 
-async function loadHomepageData() {
-  const [products, categories] = await Promise.all([
-    loadProductsFromApi(),
-    loadCategoriesFromApi()
-  ]);
-
-  return {
-    products,
-    categories
-  };
-}
-
-async function loadCategoriesFromApi() {
+async function loadCategoriesFromApi({ onRevalidate } = {}) {
   try {
-    const firstPayload = await fetchCategoryPage(1);
+    const firstPayload = await fetchCategoryPage(1, { onRevalidate: (payload) => onRevalidate?.(mapCategoryPayload(payload)) });
     const categories = getListFromApiPayload(firstPayload, "categories");
     const pagination = firstPayload?.data?.pagination || firstPayload?.meta?.pagination || firstPayload?.pagination || {};
     const totalPages = Math.max(1, Number(pagination.totalPages || pagination.total_pages || 1));
 
     if (totalPages > 1) {
       const rest = await Promise.all(
-        Array.from({ length: totalPages - 1 }, (_, index) => fetchCategoryPage(index + 2))
+        Array.from({ length: totalPages - 1 }, (_, index) => fetchCategoryPage(index + 2, {
+          onRevalidate: (payload) => onRevalidate?.(mapCategoryPayload(payload))
+        }))
       );
 
       rest.forEach((payload) => {
@@ -181,9 +179,19 @@ async function loadCategoriesFromApi() {
   }
 }
 
-async function fetchCategoryPage(page = 1) {
+async function fetchCategoryPage(page = 1, { onRevalidate } = {}) {
   const query = new URLSearchParams({ page: String(page), limit: "100", sortBy: "sortOrder", sortOrder: "asc" });
-  return getCachedPublicJson(`${API_BASE_URL}/categories?${query.toString()}`, { ttlMs: PUBLIC_CATEGORY_CACHE_TTL });
+  return getCachedPublicJson(`${API_BASE_URL}/categories?${query.toString()}`, {
+    ttlMs: PUBLIC_CATEGORY_CACHE_TTL,
+    maxStaleMs: PUBLIC_CATALOG_MAX_STALE,
+    staleWhileRevalidate: true,
+    fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20000) },
+    onRevalidate
+  });
+}
+
+function mapCategoryPayload(payload) {
+  return getListFromApiPayload(payload, "categories").map(normalizeHomeCategory);
 }
 
 function normalizeHomeCategory(category = {}) {
@@ -257,54 +265,70 @@ async function loadHomePage(target) {
   }
 
   target.dataset.loaded = "loading";
+  let rendered = false;
+  let latestProducts = null;
 
   try {
-    const data = await getHomePageData();
-    homePageDataCache = data;
-    renderHomeContent(target, data.products, data.categories);
+    const categoriesPromise = loadCategoriesFromApi({
+      onRevalidate: (categories) => {
+        homePageDataCache = { ...(homePageDataCache || {}), categories };
+        if (rendered && target.isConnected) updateHomeCategories(target, categories);
+      }
+    });
+    const productsPromise = loadProductsFromApi({
+      onRevalidate: (products) => {
+        latestProducts = products;
+        if (!rendered || !target.isConnected) return;
+        homePageDataCache = { ...(homePageDataCache || {}), products };
+        if (getHomeProductSignature(window.__homepageProducts) !== getHomeProductSignature(products)) {
+          renderHomeContent(target, products, homePageDataCache.categories || []);
+        }
+      }
+    });
+
+    const initialProducts = await productsPromise;
+    const products = latestProducts || initialProducts;
+    if (!target.isConnected) return;
+    if (!products.length) throw new Error("Public product catalog is unavailable.");
+
+    const categories = homePageDataCache?.categories || [];
+    homePageDataCache = { products, categories };
+    renderHomeContent(target, products, categories);
+    rendered = true;
+
+    categoriesPromise.then((freshCategories) => {
+      if (!target.isConnected) return;
+      homePageDataCache = { ...(homePageDataCache || {}), products: latestProducts || products, categories: freshCategories };
+      updateHomeCategories(target, freshCategories);
+    });
   } catch (error) {
     if (!target.isConnected || error?.code === "NAVIGATION_ABORT") return;
     console.error("Lỗi tải trang chủ:", error);
     target.dataset.loaded = "error";
     target.innerHTML = createHomeErrorState();
+    target.querySelector("[data-home-retry]")?.addEventListener("click", () => {
+      target.dataset.loaded = "";
+      loadHomePage(target);
+    }, { once: true });
   }
 }
 
-function getHomePageData() {
-  return loadHomepageData();
+function updateHomeCategories(target, categories = []) {
+  const section = target.querySelector("#collection");
+  if (!section) return;
+  section.innerHTML = createCategoryShowcaseSection({
+    title: "Danh mục",
+    description: "Duyệt theo phong cách, chức năng và mùa một cách thuận tiện.",
+    actionText: "Xem tất cả",
+    collapseText: "Thu gọn",
+    categories: getHomeCategories(categories),
+    initialVisible: 8
+  });
+  initCategoryShowcaseToggle(section);
 }
 
-async function fetchProductsJson(url) {
-  const routeSignal = window.__FASHION_CUSTOMER_ROUTE_SIGNAL__;
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 90000);
-  const abortFromRoute = () => controller.abort(routeSignal?.reason);
-  if (routeSignal?.aborted) abortFromRoute();
-  else routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
-  try {
-    const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
-    if (routeSignal?.aborted) {
-      const canceled = new Error("Request cancelled after route change.");
-      canceled.name = "AbortError";
-      canceled.code = "NAVIGATION_ABORT";
-      canceled.isCanceled = true;
-      throw canceled;
-    }
-    if (!response.ok) throw new Error(`Product request failed with status ${response.status}`);
-    return await response.json();
-  } catch (error) {
-    if (routeSignal?.aborted && error?.code !== "NAVIGATION_ABORT") {
-      const canceled = new Error("Request cancelled after route change.", { cause: error });
-      canceled.name = "AbortError";
-      canceled.code = "NAVIGATION_ABORT";
-      canceled.isCanceled = true;
-      throw canceled;
-    }
-    throw error;
-  } finally {
-    routeSignal?.removeEventListener?.("abort", abortFromRoute);
-    window.clearTimeout(timeoutId);
-  }
+function getHomeProductSignature(products = []) {
+  return JSON.stringify((products || []).map(({ id, price, salePrice, stock, name, image }) => [id, price, salePrice, stock, name, image]));
 }
 
 function renderHomeContent(target, products, categories) {
@@ -364,7 +388,7 @@ function createHomeErrorState() {
     <section class="customer-empty-state" data-reveal>
       <h2>Không thể tải trang chủ</h2>
       <p>Đã xảy ra lỗi khi tải sản phẩm. Vui lòng thử lại sau.</p>
-      <a class="customer-button" href="#home">Thử lại</a>
+      <button class="customer-button" type="button" data-home-retry>Thử lại</button>
     </section>
   `;
 }

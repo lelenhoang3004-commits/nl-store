@@ -30,7 +30,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
   return `
     <div class="customer-header-inner customer-container">
       <a class="store-logo" href="#home" aria-label="Trang chủ N&amp;L Store">
-        <span class="store-logo-mark"><img src="../assets/images/nl-store-logo.png?v=20260729-logo" alt=""></span>
+        <span class="store-logo-mark"><img src="../assets/images/nl-store-logo.webp?v=20261130-webp-catalog" alt=""></span>
         <span>
           <strong>N&amp;L Store</strong>
           <small>Thời trang hiện đại</small>
@@ -359,25 +359,47 @@ function initializeUnreadCounter(root = activeHeaderRoot || document) {
 const customerNotificationState = {
   interval: null,
   loading: false,
+  requestToken: 0,
+  lastFetchedAt: 0,
+  userKey: null,
   items: [],
   unreadCount: 0
 };
 const CUSTOMER_NOTIFICATION_TYPES = new Set(["PROMOTION", "NEW_PRODUCT", "NEW_VOUCHER", "NEW_ARRIVAL", "WISHLIST_PRICE_DROP", "WISHLIST_NEW_VARIANT", "EVENT", "COLLECTION"]);
+const CUSTOMER_NOTIFICATION_REFRESH_MS = 45 * 1000;
 
 function initCustomerNotifications(root, isAuthenticated) {
   const badge = root?.querySelector?.("[data-customer-notification-badge]");
   const popover = root?.querySelector?.("[data-customer-notification-popover]");
   if (!badge || !popover) return;
 
-  if (!isAuthenticated || !getCurrentCustomerUser()) {
+  const user = isAuthenticated ? getCurrentCustomerUser() : null;
+  if (!user) {
     stopCustomerNotificationPolling();
+    customerNotificationState.requestToken += 1;
+    customerNotificationState.loading = false;
+    customerNotificationState.userKey = null;
+    customerNotificationState.lastFetchedAt = 0;
     customerNotificationState.items = [];
     customerNotificationState.unreadCount = 0;
     updateCustomerNotificationUI(root, { guest: true });
     return;
   }
 
-  fetchCustomerNotifications(root);
+  const userKey = String(user.id || user.userId || user.email || "");
+  if (customerNotificationState.userKey !== userKey) {
+    customerNotificationState.requestToken += 1;
+    customerNotificationState.loading = false;
+    customerNotificationState.userKey = userKey;
+    customerNotificationState.lastFetchedAt = 0;
+    customerNotificationState.items = [];
+    customerNotificationState.unreadCount = 0;
+    updateCustomerNotificationUI(root);
+  }
+
+  if (Date.now() - customerNotificationState.lastFetchedAt >= CUSTOMER_NOTIFICATION_REFRESH_MS) {
+    fetchCustomerNotifications(root);
+  }
   if (!customerNotificationState.interval) {
     customerNotificationState.interval = window.setInterval(() => {
       const activeRoot = activeHeaderRoot || root;
@@ -402,10 +424,14 @@ async function fetchCustomerNotifications(root, options = {}) {
     updateCustomerNotificationUI(root, { guest: true });
     return;
   }
-  if (customerNotificationState.loading) return;
+  if (customerNotificationState.loading || Date.now() - customerNotificationState.lastFetchedAt < CUSTOMER_NOTIFICATION_REFRESH_MS) return;
   customerNotificationState.loading = true;
+  const requestToken = ++customerNotificationState.requestToken;
+  const requestUserKey = customerNotificationState.userKey;
+  customerNotificationState.lastFetchedAt = Date.now();
   try {
     const response = await customerApi("/notifications", { auth: true, refreshOnUnauthorized: false });
+    if (customerNotificationState.requestToken !== requestToken || customerNotificationState.userKey !== requestUserKey) return;
     const data = response?.data || {};
     customerNotificationState.items = Array.isArray(data.notifications)
       ? data.notifications.map(normalizeCustomerNotification).filter((item) => CUSTOMER_NOTIFICATION_TYPES.has(String(item.type || "").toUpperCase()))
@@ -418,12 +444,14 @@ async function fetchCustomerNotifications(root, options = {}) {
       stopCustomerNotificationPolling();
       customerNotificationState.items = [];
       customerNotificationState.unreadCount = 0;
+      customerNotificationState.userKey = null;
+      customerNotificationState.lastFetchedAt = 0;
       updateCustomerNotificationUI(root, { guest: true });
     } else if (!options.silent) {
       updateCustomerNotificationUI(root, { error: "Không thể tải thông báo." });
     }
   } finally {
-    customerNotificationState.loading = false;
+    if (customerNotificationState.requestToken === requestToken) customerNotificationState.loading = false;
   }
 }
 

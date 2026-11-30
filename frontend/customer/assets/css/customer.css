@@ -11,6 +11,8 @@
   isolation: isolate;
   overflow: hidden;
   outline: none;
+  min-height: calc(100vh - 64px);
+  min-height: calc(100svh - 64px);
   background:
     linear-gradient(180deg, rgba(250, 252, 255, 0.96), rgba(250, 252, 255, 0.92));
 }

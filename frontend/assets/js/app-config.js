@@ -22,6 +22,9 @@ window.getImageDerivativeUrl = function getImageDerivativeUrl(value, type = "thu
   if (original.startsWith("data:") || original.startsWith("blob:")) return original;
   const suffix = type === "medium" ? "medium" : "thumb";
 
+  const catalogDerivative = window.FASHION_IMAGE_DERIVATIVES?.[original]?.[suffix];
+  if (catalogDerivative) return catalogDerivative;
+
   try {
     const url = new URL(original, window.location.href);
     if (!url.pathname.includes("/products/")) return original;
