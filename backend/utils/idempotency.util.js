@@ -18,6 +18,16 @@ export function createIdempotencyRequestHash(actorScope, payload) {
   return crypto.createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
+export function createCheckoutAttemptOrderCode(actorScope, checkoutAttemptId) {
+  const key = requireIdempotencyKey(checkoutAttemptId);
+  const digest = crypto.createHash("sha256")
+    .update(`${String(actorScope)}:${key}`)
+    .digest("hex")
+    .slice(0, 24)
+    .toUpperCase();
+  return `ORD-${digest}`;
+}
+
 export function isDuplicateKeyError(error) {
   return error?.code === "ER_DUP_ENTRY" || Number(error?.errno) === 1062;
 }

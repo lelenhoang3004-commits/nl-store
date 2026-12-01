@@ -5,6 +5,7 @@
 import { BaseRepository } from "./base.repository.js";
 import { Cart, CartItem } from "../models/cart.model.js";
 import { Order } from "../models/order.model.js";
+import { PaymentTransaction } from "../models/payment.model.js";
 import { Product } from "../models/product.model.js";
 import { logger } from "../utils/logger.util.js";
 
@@ -566,6 +567,71 @@ export class CartRepository extends BaseRepository {
     );
 
     return rows[0] ? new Order(rows[0]) : null;
+  }
+
+  async findCheckoutAttempt(customerId, orderCode) {
+    const [rows] = await this.client.getPool().execute(
+      `SELECT
+        o.id,
+        o.order_code,
+        o.customer_id,
+        o.customer_name,
+        o.customer_email,
+        o.customer_phone,
+        o.shipping_address,
+        o.status,
+        o.payment_status,
+        o.payment_method,
+        o.subtotal,
+        o.discount_total,
+        o.shipping_fee,
+        o.tax_total,
+        o.grand_total,
+        o.paid_amount,
+        o.note,
+        o.created_at,
+        o.updated_at,
+        pt.id AS payment_transaction_id,
+        pt.order_id AS payment_order_id,
+        pt.payment_method_id,
+        pt.transaction_code,
+        pt.provider,
+        pt.method AS transaction_method,
+        pt.amount AS transaction_amount,
+        pt.currency AS transaction_currency,
+        pt.status AS transaction_status,
+        pt.paid_at,
+        pt.metadata AS transaction_metadata,
+        pt.created_at AS transaction_created_at
+      FROM orders o
+      INNER JOIN payment_transactions pt ON pt.order_id = o.id
+      WHERE o.customer_id = ?
+        AND o.order_code = ?
+        AND o.deleted_at IS NULL
+      ORDER BY pt.id DESC
+      LIMIT 1`,
+      [customerId, orderCode]
+    );
+
+    if (!rows[0]) return null;
+    const row = rows[0];
+    return {
+      order: new Order(row),
+      paymentTransaction: new PaymentTransaction({
+        id: row.payment_transaction_id,
+        orderId: row.payment_order_id,
+        paymentMethodId: row.payment_method_id,
+        transactionCode: row.transaction_code,
+        provider: row.provider,
+        method: row.transaction_method,
+        amount: row.transaction_amount,
+        currency: row.transaction_currency,
+        status: row.transaction_status,
+        paidAt: row.paid_at,
+        metadata: row.transaction_metadata,
+        createdAt: row.transaction_created_at
+      })
+    };
   }
 }
 function uniquePositiveIds(ids = []) {

@@ -71,7 +71,11 @@ export class CartController extends BaseController {
 
   checkout = asyncHandler(async (request, response) => {
     const keyHeader = request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"];
-    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(keyHeader) : null;
+    const idempotencyKey = keyHeader
+      ? requireIdempotencyKey(keyHeader)
+      : this.idempotencyEnabled
+        ? requireIdempotencyKey(keyHeader)
+        : null;
     const result = await this.service.checkout(request.user.id, request.body, idempotencyKey);
     const { idempotentReplay, ...payload } = result;
 

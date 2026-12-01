@@ -29,6 +29,11 @@ router.get(
 );
 
 router.get(
+  "/my/checkout-attempts/:attemptId",
+  orderController.checkoutAttempt
+);
+
+router.get(
   "/my/:id/payment",
   validateRequest(validateOrderIdRequest),
   orderController.customerPayment

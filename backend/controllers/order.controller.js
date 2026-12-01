@@ -34,6 +34,12 @@ export class OrderController extends BaseController {
     }, "Customer orders retrieved successfully.", 200, result.meta);
   });
 
+  checkoutAttempt = asyncHandler(async (request, response) => {
+    const result = await this.cartService.getCheckoutAttempt(request.user.id, request.params.attemptId);
+
+    return this.sendSuccess(response, result, "Checkout attempt status retrieved successfully.");
+  });
+
   show = asyncHandler(async (request, response) => {
     const order = await this.service.getOrderById(request.params.id);
 
@@ -79,7 +85,11 @@ export class OrderController extends BaseController {
   });
   storeMyOrder = asyncHandler(async (request, response) => {
     const keyHeader = request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"];
-    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(keyHeader) : null;
+    const idempotencyKey = keyHeader
+      ? requireIdempotencyKey(keyHeader)
+      : this.idempotencyEnabled
+        ? requireIdempotencyKey(keyHeader)
+        : null;
     const result = await this.cartService.checkout(request.user.id, request.body, idempotencyKey);
     const { idempotentReplay, ...payload } = result;
 

@@ -2,12 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CartService } from "../services/cart.service.js";
 import { OrderService } from "../services/order.service.js";
+import { Order } from "../models/order.model.js";
+import { PaymentTransaction } from "../models/payment.model.js";
+import { createCheckoutAttemptOrderCode } from "../utils/idempotency.util.js";
 
 const idempotencyKey = "12345678-1234-4234-8234-123456789012";
 
 function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, idempotencyEnabled = true } = {}) {
   const records = new Map();
-  const calls = { orders: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0, cartReads: 0 };
+  const attemptOrders = new Map();
+  const calls = { orders: 0, orderAttempts: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0, cartReads: 0 };
   const order = {
     toJSON: () => ({ id: 501, orderCode: "ORD-QA-501", customerId: 9, paymentMethod: "cod", grandTotal: 280000 })
   };
@@ -16,13 +20,30 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, ide
       return { id: 11, name: "QA item", sku: "QA-11", status: "active", stock: 3, price: 250000, salePrice: null, thumbnailUrl: "/qa.webp", galleryUrls: [] };
     },
     async countActiveVariantsForProduct() { return 0; },
-    async createOrder() { calls.orders += 1; return 501; },
+    async createOrder(payload) {
+      calls.orderAttempts += 1;
+      if (attemptOrders.has(payload.orderCode)) {
+        throw Object.assign(new Error("Duplicate order code"), { code: "ER_DUP_ENTRY", errno: 1062 });
+      }
+      calls.orders += 1;
+      attemptOrders.set(payload.orderCode, { order: new Order({ id: 501, ...payload }), paymentTransaction: null });
+      return 501;
+    },
     async createOrderDetails() {},
     async addOrderHistory() {},
-    async createPaymentTransaction() { calls.paymentTransactions += 1; return 601; },
+    async createPaymentTransaction(payload) {
+      calls.paymentTransactions += 1;
+      const attempt = [...attemptOrders.values()].find((record) => record.order.id === payload.orderId);
+      if (attempt) attempt.paymentTransaction = new PaymentTransaction({ id: 601, ...payload });
+      return 601;
+    },
     async addPaymentHistory() {},
     async updateProductInventories() { calls.stockUpdates += 1; return Boolean(stockResult); },
     async findOrderById() { return order; },
+    async findCheckoutAttempt(customerId, orderCode) {
+      const record = attemptOrders.get(orderCode);
+      return Number(record?.order.customerId) === Number(customerId) && record.paymentTransaction ? record : null;
+    },
     async findActiveCartByUserId() { calls.cartReads += 1; return { toJSON: () => ({ items: [], totalQuantity: 0, subtotal: 0 }) }; }
   };
   const idempotencyRepository = {
@@ -115,6 +136,103 @@ test("checkout keeps working without the idempotency migration while the feature
   assert.equal(calls.idempotencyClaims, 0);
   assert.equal(calls.idempotencyCompleted, 0);
   assert.equal(calls.cartReads, 0);
+});
+
+test("checkout-attempt order codes are deterministic and scoped to a customer", () => {
+  const first = createCheckoutAttemptOrderCode("customer:9", idempotencyKey);
+  assert.equal(first, createCheckoutAttemptOrderCode("customer:9", idempotencyKey));
+  assert.notEqual(first, createCheckoutAttemptOrderCode("customer:10", idempotencyKey));
+  assert.match(first, /^ORD-[A-F0-9]{24}$/);
+});
+
+test("with the feature flag off, duplicate POSTs using one attempt key replay the saved order without repeating writes", async () => {
+  const { service, calls } = buildCheckoutService({ idempotencyEnabled: false });
+  const first = await service.checkout(9, checkoutPayload, idempotencyKey);
+  const replay = await service.checkout(9, checkoutPayload, idempotencyKey);
+
+  assert.equal(first.idempotentReplay, false);
+  assert.equal(replay.idempotentReplay, true);
+  assert.equal(replay.order.id, first.order.id);
+  assert.equal(replay.order.orderCode, first.order.orderCode);
+  assert.equal(calls.orderAttempts, 2, "the retry is rejected at the existing unique order_code constraint");
+  assert.equal(calls.orders, 1);
+  assert.equal(calls.paymentTransactions, 1);
+  assert.equal(calls.stockUpdates, 1);
+  assert.equal(calls.notifications, 3);
+  assert.equal(calls.idempotencyClaims, 0);
+  assert.equal(calls.idempotencyCompleted, 0);
+});
+
+test("a checkout attempt key cannot recover or replay an order with a different payload", async () => {
+  const { service, calls } = buildCheckoutService({ idempotencyEnabled: false });
+  await service.checkout(9, checkoutPayload, idempotencyKey);
+
+  await assert.rejects(
+    service.checkout(9, { ...checkoutPayload, customerPhone: "0911111111" }, idempotencyKey),
+    { code: "CHECKOUT_ATTEMPT_REUSED", statusCode: 409 }
+  );
+  assert.equal(calls.orders, 1);
+  assert.equal(calls.paymentTransactions, 1);
+  assert.equal(calls.stockUpdates, 1);
+});
+
+test("checkout recovery returns only the exact customer attempt and preserves its unpaid QR guide", async () => {
+  const order = new Order({
+    id: 501,
+    order_code: createCheckoutAttemptOrderCode("customer:9", idempotencyKey),
+    customer_id: 9,
+    payment_method: "bank_transfer",
+    payment_status: "unpaid",
+    status: "pending",
+    grand_total: 130000
+  });
+  const guide = { provider: "BANK_PERSONAL_QR", status: "PENDING", orderId: 501, orderCode: order.orderCode, qrCodeUrl: "assets/images/payments/bank-personal-qr.png", rawAccountNumber: "hidden" };
+  const transaction = new PaymentTransaction({
+    id: 601,
+    order_id: 501,
+    method: "bank_transfer",
+    status: "pending",
+    currency: "VND",
+    metadata: { checkoutAttemptId: idempotencyKey, checkoutAttemptHash: "request-hash", paymentGuide: guide }
+  });
+  const lookups = [];
+  const service = new CartService({
+    async findCheckoutAttempt(customerId, orderCode) {
+      lookups.push({ customerId, orderCode });
+      return customerId === 9 && orderCode === order.orderCode ? { order, paymentTransaction: transaction } : null;
+    }
+  }, {}, {}, {}, {}, async (callback) => callback({}), false);
+
+  const found = await service.getCheckoutAttempt(9, idempotencyKey, { expectedHash: "request-hash" });
+  const otherCustomer = await service.getCheckoutAttempt(10, idempotencyKey);
+  assert.equal(found.status, "confirmed");
+  assert.equal(found.order.id, 501);
+  assert.equal(found.payment.status, "pending");
+  assert.equal(found.paymentGuide.qrCodeUrl, guide.qrCodeUrl);
+  assert.equal("rawAccountNumber" in found.paymentGuide, false);
+  assert.deepEqual(otherCustomer, { status: "not_found" });
+  assert.deepEqual(lookups.map(({ customerId }) => customerId), [9, 10]);
+});
+
+test("checkout recovery rejects a mismatched payload hash and never returns a different order", async () => {
+  const order = new Order({
+    id: 501,
+    orderCode: createCheckoutAttemptOrderCode("customer:9", idempotencyKey),
+    customerId: 9
+  });
+  const transaction = new PaymentTransaction({
+    id: 601,
+    orderId: 501,
+    metadata: { checkoutAttemptId: idempotencyKey, checkoutAttemptHash: "original-hash" }
+  });
+  const service = new CartService({
+    async findCheckoutAttempt() { return { order, paymentTransaction: transaction }; }
+  }, {}, {}, {}, {}, async (callback) => callback({}), false);
+
+  await assert.rejects(
+    service.getCheckoutAttempt(9, idempotencyKey, { expectedHash: "different-hash" }),
+    { code: "CHECKOUT_ATTEMPT_REUSED", statusCode: 409 }
+  );
 });
 
 test("direct order creation does not require the optional idempotency table while disabled", async () => {

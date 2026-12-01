@@ -41,17 +41,19 @@ The `/health` endpoint checks required business tables as well as connectivity, 
 
 ## Compatible frontend/backend release and optional checkout idempotency
 
-The current application has an optional checkout idempotency migration. It is deliberately disabled unless `CHECKOUT_IDEMPOTENCY_ENABLED=true` is set in the backend environment. With the flag unset, the backend does not require the new table in `/health`, accepts checkout requests from the existing frontend without an `Idempotency-Key`, and ignores the new frontend's optional header. This keeps the current `n_l_shop` schema compatible while the migration is deferred.
+The checkout idempotency table remains deliberately disabled unless `CHECKOUT_IDEMPOTENCY_ENABLED=true` is set in the backend environment. With the flag unset, the backend does not require that table in `/health` and still accepts older checkout requests without an `Idempotency-Key`. The current frontend's key is used only as an order-attempt correlation ID: the backend derives a deterministic `orders.order_code` from the authenticated customer and key, stores the key and request hash in the existing `payment_transactions.metadata` JSON column, and exposes an authenticated exact-attempt lookup. This requires the existing unique `orders.order_code` index and payment transaction metadata column, but no new table, migration, or schema change.
+
+When a checkout response is lost, the frontend performs a bounded set of GET lookups for that exact authenticated attempt. It never resends the checkout POST. If an order is found, its saved payment guide and pending status are returned; if not, checkout stays blocked because an empty lookup cannot prove an in-flight transaction has finished. Older unknown attempts created before this correlation metadata existed cannot be matched safely. This fallback prevents duplicate POSTs that reuse the same attempt key, including same-browser tabs that share local storage; it is not a global idempotency guarantee for separate browsers/devices that generate different keys.
 
 For the current release, keep `CHECKOUT_IDEMPOTENCY_ENABLED` unset. The migration file uses only `CREATE TABLE IF NOT EXISTS` and does not modify existing rows, but no live TiDB execution or restore test has verified it. Do not run it as part of this release unless the existing provider backup is confirmed and the target schema/index can be checked. Do not run `schema.sql`, `seed.sql`, or a restore dump for this change.
 
-To release the reviewed local commit set without a frontend/backend mismatch:
+To release without a frontend/backend mismatch while automatic deployments are enabled, use two normal fast-forward pushes:
 
-1. Confirm the current Render and Cloudflare Pages production deployments are healthy and record their commit IDs.
-2. Temporarily pause automatic production deploys in both dashboards. Push the reviewed commit to `main` as a normal fast-forward; do not rewrite history. This removes the restore dump from the current Git tree but does not remove it from past commits.
-3. Deploy the backend from that exact commit first. The idempotency flag remains off, so the backend accepts both the old frontend (no header) and the new frontend (header allowed but ignored). Check `/health` and a read-only catalog request.
-4. Deploy the Cloudflare Pages frontend from the same commit after the backend is healthy. Check catalog, login page, cart rendering and Buy Now flow without submitting a real order.
-5. Re-enable automatic deployments after confirming both services use the same reviewed commit. Keep idempotency disabled; do not apply its migration as part of this release.
+1. Confirm Render `/health` and the current Pages deployment, then record the current Pages commit ID. Never reset, drop, truncate, seed, or restore `n_l_shop` for this release.
+2. Commit and push the backend change with `[CF-Pages-Skip]` at the start of its message. Render deploys the new backward-compatible API while Pages keeps its current frontend. The backend accepts older clients without the header and supports exact recovery for keyed requests.
+3. Wait for `https://nl-store.onrender.com/health` to return `200` with a healthy database, then make a read-only catalog request. Do not submit a production order for a smoke test.
+4. Commit and push the frontend change with `[skip render]` at the start of its message. Cloudflare Pages deploys the new cache-busted frontend while Render keeps the already-verified backend.
+5. Verify the latest Pages production deployment points to the frontend commit, fetch its cache-busted HTML and modules, and repeat read-only health/catalog checks. Confirm local `main` and `origin/main` match. Keep `CHECKOUT_IDEMPOTENCY_ENABLED` unset and do not apply its migration.
 
 The idempotency feature can be enabled only as a later, separate change: verify a current TiDB Cloud backup, apply the additive migration, confirm the table and unique actor/key index exist, then set `CHECKOUT_IDEMPOTENCY_ENABLED=true` and deploy the backend. If any check is uncertain, keep the flag off. No QA service is required for the currently approved student-project scope.
 

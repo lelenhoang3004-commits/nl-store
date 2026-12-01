@@ -12,7 +12,7 @@ import { Order } from "../models/order.model.js";
 import { AppError } from "../utils/app-error.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
-import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { createCheckoutAttemptOrderCode, createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 
@@ -168,9 +168,10 @@ export class CartService extends BaseService {
   async checkout(userId, payload, idempotencyKeyValue) {
     const normalizedPayload = this.normalizeCheckoutPayload(payload);
     const isBuyNow = normalizedPayload.checkoutMode === "buy_now";
-    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(idempotencyKeyValue) : null;
     const actorScope = `customer:${userId}`;
-    const requestHash = this.idempotencyEnabled ? createIdempotencyRequestHash(actorScope, normalizedPayload) : null;
+    const checkoutAttemptId = idempotencyKeyValue ? requireIdempotencyKey(idempotencyKeyValue) : null;
+    const idempotencyKey = this.idempotencyEnabled ? checkoutAttemptId || requireIdempotencyKey(idempotencyKeyValue) : null;
+    const requestHash = checkoutAttemptId ? createIdempotencyRequestHash(actorScope, normalizedPayload) : null;
     let createdOrderId = null;
     let createdPaymentTransactionId = null;
     let createdPaymentGuide = null;
@@ -263,7 +264,9 @@ export class CartService extends BaseService {
       // Checkout never trusts a client-provided paid flag. Gateway placeholders and COD
       // always start pending and can only be paid through the payment status API.
       const isPaid = false;
-      const orderCode = createOrderCode();
+      const orderCode = checkoutAttemptId
+        ? createCheckoutAttemptOrderCode(actorScope, checkoutAttemptId)
+        : createOrderCode();
 
       createdOrderId = await this.repository.createOrder({
         orderCode,
@@ -329,6 +332,7 @@ export class CartService extends BaseService {
           source: isBuyNow ? "customer_buy_now_checkout" : "customer_cart_checkout",
           voucherCode: voucherResult?.code || normalizedPayload.voucherCode,
           discountAmount: discountTotal,
+          ...(checkoutAttemptId ? { checkoutAttemptId, checkoutAttemptHash: requestHash } : {}),
           paymentGuide: sanitizePaymentGuideForMetadata(paymentGuide)
         }
       }, connection);
@@ -461,27 +465,69 @@ export class CartService extends BaseService {
       }
       });
     } catch (error) {
-      if (!this.idempotencyEnabled || !isDuplicateKeyError(error)) throw error;
-      const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
-      if (!previous) throw error;
-      if (previous.request_hash !== requestHash) {
-        throw new AppError("This Idempotency-Key was already used with different checkout details.", 409, "IDEMPOTENCY_KEY_REUSED");
+      if (!isDuplicateKeyError(error)) throw error;
+      if (this.idempotencyEnabled) {
+        const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
+        if (previous) {
+          if (previous.request_hash !== requestHash) {
+            throw new AppError("This Idempotency-Key was already used with different checkout details.", 409, "IDEMPOTENCY_KEY_REUSED");
+          }
+          const storedResult = parseStoredIdempotencyResult(previous.response_json);
+          if (!storedResult || !previous.order_id) {
+            throw new AppError("The previous checkout is still being finalized. Retry with the same key.", 409, "IDEMPOTENCY_RESULT_PENDING");
+          }
+          const order = await this.repository.findOrderById(previous.order_id);
+          return {
+            ...storedResult,
+            ...(order ? { order: order.toJSON() } : {}),
+            idempotentReplay: true
+          };
+        }
       }
-      const storedResult = parseStoredIdempotencyResult(previous.response_json);
-      if (!storedResult || !previous.order_id) {
-        throw new AppError("The previous checkout is still being finalized. Retry with the same key.", 409, "IDEMPOTENCY_RESULT_PENDING");
-      }
-      const order = await this.repository.findOrderById(previous.order_id);
-      return {
-        ...storedResult,
-        ...(order ? { order: order.toJSON() } : {}),
-        idempotentReplay: true
-      };
+      if (!checkoutAttemptId) throw error;
+      const replay = await this.getCheckoutAttempt(userId, checkoutAttemptId, { expectedHash: requestHash });
+      if (replay.status !== "confirmed") throw error;
+      return { ...replay, idempotentReplay: true };
     }
 
     return {
       ...resultPayload,
       idempotentReplay: false
+    };
+  }
+
+  async getCheckoutAttempt(userId, attemptId, { expectedHash = null } = {}) {
+    const checkoutAttemptId = requireIdempotencyKey(attemptId);
+    if (typeof this.repository.findCheckoutAttempt !== "function") return { status: "not_found" };
+
+    const record = await this.repository.findCheckoutAttempt(
+      userId,
+      createCheckoutAttemptOrderCode(`customer:${userId}`, checkoutAttemptId)
+    );
+    if (!record?.order || !record?.paymentTransaction) return { status: "not_found" };
+
+    const metadata = record.paymentTransaction.metadata || {};
+    if (metadata.checkoutAttemptId !== checkoutAttemptId) return { status: "not_found" };
+    if (expectedHash && metadata.checkoutAttemptHash !== expectedHash) {
+      throw new AppError("This checkout attempt was already used with different order details.", 409, "CHECKOUT_ATTEMPT_REUSED");
+    }
+
+    const order = record.order.toJSON();
+    const transaction = record.paymentTransaction;
+    const paymentGuide = sanitizePaymentGuideForClient(metadata.paymentGuide || null, transaction.id);
+    return {
+      status: "confirmed",
+      order,
+      payment: {
+        id: transaction.id,
+        orderId: order.id,
+        method: order.paymentMethod || transaction.method,
+        status: transaction.status,
+        amount: order.grandTotal,
+        currency: transaction.currency || "VND"
+      },
+      paymentGuide,
+      payment_guide: paymentGuide
     };
   }
 

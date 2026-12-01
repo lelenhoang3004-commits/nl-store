@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OrderController } from "../controllers/order.controller.js";
+import { CartController } from "../controllers/cart.controller.js";
 
 test("legacy customer order creation delegates to validated cart checkout", async () => {
   const calls = [];
@@ -83,4 +84,49 @@ test("checkout controllers accept legacy requests while idempotency is disabled"
   assert.deepEqual(calls, [{ userId: 9, payload: request.body, idempotencyKey: null }]);
   assert.equal(response.statusCode, 201);
   assert.equal(response.body.data.order.id, 303);
+});
+
+test("checkout correlation key is forwarded while the optional idempotency table is disabled", async () => {
+  const key = "12345678-1234-4234-8234-123456789012";
+  const calls = [];
+  const controller = new CartController({
+    async checkout(userId, payload, attemptId) {
+      calls.push({ userId, payload, attemptId });
+      return { order: { id: 404 }, idempotentReplay: false };
+    }
+  }, false);
+  const request = { user: { id: 9 }, body: { checkoutMode: "buy_now" }, headers: { "idempotency-key": key } };
+  const response = {
+    statusCode: 0,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+
+  await controller.checkout(request, response, assert.fail);
+  assert.deepEqual(calls, [{ userId: 9, payload: request.body, attemptId: key }]);
+  assert.equal(response.statusCode, 201);
+});
+
+test("checkout recovery controller scopes the lookup to the authenticated customer", async () => {
+  const calls = [];
+  const result = { status: "confirmed", order: { id: 505, orderCode: "ORD-505" } };
+  const controller = new OrderController({}, {
+    async getCheckoutAttempt(customerId, attemptId) {
+      calls.push({ customerId, attemptId });
+      return result;
+    }
+  }, false);
+  const request = { user: { id: 9 }, params: { attemptId: "12345678-1234-4234-8234-123456789012" } };
+  const response = {
+    statusCode: 0,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+
+  await controller.checkoutAttempt(request, response, assert.fail);
+  assert.deepEqual(calls, [{ customerId: 9, attemptId: request.params.attemptId }]);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.body.data, result);
 });

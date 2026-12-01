@@ -101,6 +101,38 @@ test("active cart upsert returns the existing id in one statement", async () => 
   assert.deepEqual(calls[0].values, [9]);
 });
 
+test("checkout recovery performs one customer-scoped lookup using the unique order code", async () => {
+  const calls = [];
+  const repository = new CartRepository({
+    getPool() {
+      return {
+        async execute(sql, values) {
+          calls.push({ sql, values });
+          return [[{
+            id: 501,
+            order_code: "ORD-ATTEMPT-501",
+            customer_id: 9,
+            payment_transaction_id: 601,
+            payment_order_id: 501,
+            transaction_method: "cod",
+            transaction_status: "pending",
+            transaction_currency: "VND",
+            transaction_metadata: { checkoutAttemptId: "12345678-1234-4234-8234-123456789012" }
+          }]];
+        }
+      };
+    }
+  });
+
+  const record = await repository.findCheckoutAttempt(9, "ORD-ATTEMPT-501");
+  assert.equal(record.order.id, 501);
+  assert.equal(record.paymentTransaction.id, 601);
+  assert.match(calls[0].sql, /o\.customer_id = \?/);
+  assert.match(calls[0].sql, /o\.order_code = \?/);
+  assert.deepEqual(calls[0].values, [9, "ORD-ATTEMPT-501"]);
+  assert.equal(calls.length, 1);
+});
+
 test("product checkout locks unique products in ascending order with one query", async () => {
   let call;
   const repository = new CartRepository({});
