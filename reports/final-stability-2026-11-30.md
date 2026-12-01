@@ -1,5 +1,11 @@
 # N&L Store — Kiểm tra ổn định cuối
 
+> **Trạng thái hiện hành — 01-12-2026:** Đây là báo cáo audit lịch sử tại commit ghi bên dưới.
+> Các hướng dẫn cũ về tạo TiDB/Render/Cloudflare Pages QA và chạy migration đã bị thay thế:
+> chủ dự án quyết định không tạo QA riêng; migration checkout idempotency chưa chạy và đang tắt mặc định.
+> Không làm theo các bước QA cũ trong nội dung lịch sử. Xem phần cập nhật cuối báo cáo và
+> [kế hoạch phát hành tương thích](../docs/DEPLOY_RENDER_TIDB.md) để biết trạng thái hiện hành.
+
 **Ngày:** 30-11-2026
 **Commit ứng dụng:** `6d5c18761e048d4daca42fe6bf88a235e9cd4915`
 **An toàn dữ liệu:** chỉ chạy test local và đọc mã; không gọi API ghi production, không reset/seed DB, không tạo đơn hay thanh toán thật.
