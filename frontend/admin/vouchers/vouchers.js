@@ -1,6 +1,7 @@
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { voucherService } from "../services/voucher.service.js";
+import { formatVoucherStatus } from "../utils/payment-formatters.js";
 
 const DEFAULT_QUERY = Object.freeze({ page: 1, limit: 10, sortBy: "createdAt", sortOrder: "desc" });
 let state = { vouchers: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: false, error: null };
@@ -213,7 +214,7 @@ function formHtml(voucher, editing) {
     ${editing ? `<label><span>Đã sử dụng</span><input name="usedQuantity" value="${escapeHtml(safeVoucher.usedQuantity)}" readonly></label>` : ""}
     <label><span>Ngày giờ bắt đầu</span><input type="datetime-local" name="startsAt" value="${toInputDate(safeVoucher.startsAt)}"></label>
     <label><span>Ngày giờ kết thúc</span><input type="datetime-local" name="expiresAt" value="${toInputDate(safeVoucher.expiresAt)}"></label>
-    <label><span>Trạng thái</span><select name="status"><option value="active" ${safeVoucher.status === "active" ? "selected" : ""}>active</option><option value="inactive" ${safeVoucher.status === "inactive" ? "selected" : ""}>inactive</option></select></label>
+    <label><span>Trạng thái</span><select name="status"><option value="active" ${safeVoucher.status === "active" ? "selected" : ""}>${formatVoucherStatus("active")}</option><option value="inactive" ${safeVoucher.status === "inactive" ? "selected" : ""}>${formatVoucherStatus("inactive")}</option></select></label>
     <label><span>Điều kiện áp dụng</span><select name="conditionScope" data-condition-scope><option value="all">Tất cả sản phẩm</option><option value="json">JSON tùy chỉnh</option></select></label>
     <label class="is-full" data-conditions-json hidden><span>Điều kiện JSON</span><textarea name="conditions" spellcheck="false">${escapeHtml(formatConditions(safeVoucher.conditions))}</textarea></label>
     <label class="is-full"><span>Mô tả</span><textarea name="description">${escapeHtml(safeVoucher.description || "")}</textarea></label>

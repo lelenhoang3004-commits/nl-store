@@ -169,7 +169,7 @@ const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB B
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
 
 const protectedRoutes = new Set(["checkout", "orders", "profile", "cart", "wishlist"]);
-const homeSectionRoutes = new Set(["flash-sale", "featured-product", "new-arrival", "best-seller", "categories", "jewelry", "brands", "brand", "reviews", "newsletter", "promotion", "collections", "collection", "story", "products"]);
+const homeSectionRoutes = new Set(["flash-sale", "featured-product", "new-arrival", "best-seller", "categories", "jewelry", "brands", "brand", "reviews", "newsletter", "promotion", "collections", "collection", "story"]);
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/160x200/f1f5f9/334155?text=Fashion";
 const PRODUCT_MENU_FILTERS = Object.freeze({
   "ao-khoac": { label: "Áo khoác", keywords: ["áo khoác", "ao khoac", "jacket", "hoodie"] },
@@ -191,8 +191,10 @@ const PRODUCT_MENU_FILTERS = Object.freeze({
 let currentRoute = null;
 let appInitialized = false;
 let customerRouteReadController = null;
+let customerRouteGeneration = 0;
+let customerPopstateHash = null;
 
-function scrollCustomerPageToTop(smooth = true) {
+function scrollCustomerPageToTop(smooth = false) {
   window.scrollTo({
     top: 0,
     left: 0,
@@ -226,9 +228,10 @@ function resolveCustomerSectionId(sectionId = '') {
   return ({ collections: 'collection', categories: 'collection', brands: 'brand', 'flash-sale': 'promotion' })[sectionId] || sectionId;
 }
 
-function scheduleCustomerSectionScroll(sectionId, smooth = true) {
+function scheduleCustomerSectionScroll(sectionId, smooth = false, routeGeneration = customerRouteGeneration) {
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
+      if (routeGeneration !== customerRouteGeneration) return;
       scrollToCustomerSection(sectionId, smooth);
     });
   });
@@ -628,8 +631,39 @@ function bindGlobalEvents() {
   layoutState._eventsBound = true;
 
   window.addEventListener("hashchange", () => {
+  if (customerPopstateHash === window.location.hash) {
+    customerPopstateHash = null;
+    return;
+  }
     renderRoute();
   });
+
+window.addEventListener("popstate", () => {
+  customerPopstateHash = window.location.hash;
+  const traversedHash = customerPopstateHash;
+  window.setTimeout(() => {
+    if (customerPopstateHash === traversedHash) customerPopstateHash = null;
+  }, 0);
+  customerRouteGeneration += 1;
+  const previousRoute = currentRoute;
+  const wasHomeView = previousRoute === "home" || homeSectionRoutes.has(previousRoute);
+  const route = normalizeRoute(window.location.hash) || "home";
+  if (route === "home") {
+    if (wasHomeView) {
+      currentRoute = "home";
+      scrollCustomerPageToTop(false);
+      return;
+    }
+  }
+  if (homeSectionRoutes.has(route)) {
+    if (wasHomeView) {
+      currentRoute = route;
+      scheduleCustomerSectionScroll(route, false);
+      return;
+    }
+  }
+  renderRoute();
+});
 
   window.addEventListener("message", handleOAuthMessage);
 
@@ -732,13 +766,13 @@ function navigateToRoute(route, replace = false) {
   if (window.location.hash === normalized) {
     if (targetRoute === 'home') {
       syncCustomerNavigationActive('home');
-      scrollCustomerPageToTop(true);
+      scrollCustomerPageToTop(false);
       return;
     }
 
     if (homeSectionRoutes.has(targetRoute)) {
       syncCustomerNavigationActive(targetRoute);
-      scheduleCustomerSectionScroll(targetRoute, true);
+      scheduleCustomerSectionScroll(targetRoute, false);
       return;
     }
 
@@ -759,6 +793,7 @@ function renderRoute() {
   const hasOAuthCallback = readOAuthCallback().hasCallbackData;
   const nextRoute = hasOAuthCallback ? "auth-callback" : (normalizeRoute(window.location.hash) || 'home');
   if (nextRoute === currentRoute && nextRoute !== "products") return;
+  customerRouteGeneration += 1;
 
   const hashPath = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
   const isOrdersDetailRoute = hashPath.startsWith('orders/');
@@ -795,6 +830,7 @@ function renderRoute() {
     }
 
     const route = nextRoute;
+    if (!homeSectionRoutes.has(route)) scrollCustomerPageToTop(false);
 
     if (route === 'home') {
       renderHomeRoute();
@@ -896,11 +932,13 @@ function renderRoute() {
 }
 
 async function renderProductDetailRoute(id) {
+  const routeGeneration = customerRouteGeneration;
   const focusVariantSelection = pendingVariantSelectionProductId === String(id);
   if (focusVariantSelection) pendingVariantSelectionProductId = "";
 
   try {
     const { createProductDetailPage, initProductDetailPage } = await getProductDetailModule();
+    if (routeGeneration !== customerRouteGeneration || !currentRoute?.startsWith("product-detail")) return;
     layoutState.main.replaceChildren();
     layoutState.main.innerHTML = createProductDetailPage(id);
     const detailInit = initProductDetailPage(layoutState.main, id, {
@@ -914,12 +952,14 @@ async function renderProductDetailRoute(id) {
     });
     Promise.resolve(detailInit).finally(syncWishlistToggleButtons);
   } catch (error) {
+    if (routeGeneration !== customerRouteGeneration || !currentRoute?.startsWith("product-detail")) return;
     notifyError(error?.message || "Kh\u00f4ng th\u1ec3 t\u1ea3i chi ti\u1ebft s\u1ea3n ph\u1ea9m.");
     renderHomeRoute();
   }
 }
 function renderHomeRoute(sectionId = "") {
   const route = sectionId || 'home';
+  const routeGeneration = customerRouteGeneration;
   currentRoute = route;
   syncCustomerNavigationActive(route);
 
@@ -929,15 +969,11 @@ function renderHomeRoute(sectionId = "") {
   const initResult = initHomePage(layoutState.main);
 
   Promise.resolve(initResult).finally(() => {
+    if (routeGeneration !== customerRouteGeneration || currentRoute !== route) return;
     syncWishlistToggleButtons();
     if (sectionId) {
-      scheduleCustomerSectionScroll(sectionId, true);
-      return;
+      scheduleCustomerSectionScroll(sectionId, false, routeGeneration);
     }
-
-    window.requestAnimationFrame(() => {
-      scrollCustomerPageToTop(true);
-    });
   });
 }
 
@@ -961,6 +997,7 @@ function getListFromApiPayload(payload, key = "items") {
 const CUSTOMER_PRODUCT_PAGE_SIZE = 8;
 
 async function renderProductListPage() {
+  const routeGeneration = customerRouteGeneration;
   const hashQuery = (window.location.hash.split("?")[1] || "");
   const params = new URLSearchParams(hashQuery);
   const categorySlug = decodeURIComponent(params.get("category") || "").toLowerCase();
@@ -1042,6 +1079,7 @@ async function renderProductListPage() {
       ? cards.length
       : Number(pagination.totalItems ?? pagination.total ?? cards.length);
     const renderPage = usesLegacyFallback ? currentPage : Number(pagination.page || currentPage);
+    if (routeGeneration !== customerRouteGeneration || currentRoute !== "products") return;
 
     if (!usesLegacyFallback && !cards.length && totalItems > 0 && currentPage > totalPages) {
       window.handleCustomerProductResultsPage(totalPages);
@@ -1087,11 +1125,8 @@ async function renderProductListPage() {
     `, shellOptions);
     initProductGrid(layoutState.main);
     syncWishlistToggleButtons();
-    window.requestAnimationFrame(() => {
-      scrollCustomerPageToTop(true);
-    });
   } catch (error) {
-    if (error?.code === "NAVIGATION_ABORT") return;
+    if (error?.code === "NAVIGATION_ABORT" || routeGeneration !== customerRouteGeneration || currentRoute !== "products") return;
     console.error("[products] Unable to load customer products", error);
     layoutState.main.innerHTML = renderPageShell(title, `
       <div class="customer-empty-state">
@@ -1507,7 +1542,7 @@ function renderLoginPage() {
 }
 
 function resetAuthRouteScroll() {
-  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
 }
 
 function clearLoginFieldErrors(form) {
@@ -4289,7 +4324,7 @@ async function renderOrdersPage() {
             </div>
             <div>
               <span class="customer-order-history-label">Phương thức</span>
-              <strong>${escapeHtml(order.paymentMethod || "—")}</strong>
+              <strong>${escapeHtml(getPaymentMethodLabel(order.paymentMethod))}</strong>
             </div>
           </div>
           <div class="customer-order-history-actions">
@@ -4799,7 +4834,7 @@ function createSocialConnectionRow(provider, connection = {}) {
 }
 
 function createPaymentMethodRow(method = {}) {
-  const type = method.type === "momo" ? "Ví MoMo" : "Tài khoản ngân hàng";
+  const type = getPaymentMethodLabel(method.type);
   return `
     <div class="customer-profile-payment-row">
       <div><strong>${escapeHtml(type)}${method.isDefault ? " - Mặc định" : ""}</strong><span>${escapeHtml(method.providerName || "Nhà cung cấp")} - ${escapeHtml(method.accountHolderName || "")} - ${escapeHtml(method.maskedAccountIdentifier || "")}</span></div>

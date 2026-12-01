@@ -5,7 +5,7 @@ import { PERMISSIONS } from "../permissions/permissions.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { paymentService } from "../services/payment.service.js";
 import { refreshAdminSidebarCounts } from "../components/sidebar/sidebar.js";
-import { formatPaymentMethod, formatPaymentStatus, normalizePaymentStatus } from "../utils/payment-formatters.js";
+import { formatOrderStatus, formatPaymentMethod, formatPaymentProvider, formatPaymentStatus, normalizePaymentStatus } from "../utils/payment-formatters.js";
 
 const DEFAULT_QUERY = Object.freeze({ page: 1, limit: 10, sortBy: "createdAt", sortOrder: "desc" });
 let state = { payments: [], pagination: null, query: { ...DEFAULT_QUERY }, error: null, busy: false };
@@ -238,13 +238,13 @@ function renderDetailModal(root, overlay, payment) {
     <div class="admin-payment-modal-body">
       <section class="admin-payment-section admin-payment-transaction-section"><div class="admin-payment-section-title"><i class="fa-solid fa-credit-card" aria-hidden="true"></i><h3>Th\u00f4ng tin giao d\u1ecbch</h3></div><div class="admin-payment-info-grid">
         ${detailField("Payment ID", payment.id)}${detailField("M\u00e3 giao d\u1ecbch", payment.transactionCode, true)}
-        ${detailField("Provider", payment.provider)}${detailField("Ph\u01b0\u01a1ng th\u1ee9c", formatPaymentMethod(resolvePaymentMethod(payment)))}
+        ${detailField("Đơn vị thanh toán", formatPaymentProvider(payment.provider))}${detailField("Ph\u01b0\u01a1ng th\u1ee9c", formatPaymentMethod(resolvePaymentMethod(payment)))}
         <div class="admin-payment-info-item"><span>Tr\u1ea1ng th\u00e1i thanh to\u00e1n</span>${statusBadge(payment.status)}</div>
         ${detailField("S\u1ed1 ti\u1ec1n", formatCurrency(payment.amount, payment.currency), true)}${detailField("Ti\u1ec1n t\u1ec7", payment.currency)}
         ${detailField("Ng\u00e0y thanh to\u00e1n", formatDate(payment.paidAt))}${detailField("Ng\u00e0y t\u1ea1o", formatDate(payment.createdAt))}${detailField("Ng\u00e0y c\u1eadp nh\u1eadt", formatDate(payment.updatedAt))}
       </div></section>
       <div class="admin-payment-side-sections">
-        <section class="admin-payment-section"><div class="admin-payment-section-title"><i class="fa-solid fa-bag-shopping" aria-hidden="true"></i><h3>Th\u00f4ng tin \u0111\u01a1n h\u00e0ng</h3></div><div class="admin-payment-info-grid is-compact">${detailField("Order ID", payment.orderId)}${detailField("M\u00e3 \u0111\u01a1n h\u00e0ng", payment.orderCode, true)}${detailField("Tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng", payment.orderStatus)}${detailField("T\u1ed5ng ti\u1ec1n \u0111\u01a1n", payment.orderTotal == null ? "-" : formatCurrency(payment.orderTotal, payment.currency))}</div>${payment.orderId ? `<a class="admin-payment-order-link" href="#orders/${numberId(payment.orderId)}" data-page="orders/${numberId(payment.orderId)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> Xem \u0111\u01a1n h\u00e0ng</a>` : ""}</section>
+        <section class="admin-payment-section"><div class="admin-payment-section-title"><i class="fa-solid fa-bag-shopping" aria-hidden="true"></i><h3>Th\u00f4ng tin \u0111\u01a1n h\u00e0ng</h3></div><div class="admin-payment-info-grid is-compact">${detailField("Order ID", payment.orderId)}${detailField("M\u00e3 \u0111\u01a1n h\u00e0ng", payment.orderCode, true)}${detailField("Tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng", formatOrderStatus(payment.orderStatus))}${detailField("T\u1ed5ng ti\u1ec1n \u0111\u01a1n", payment.orderTotal == null ? "-" : formatCurrency(payment.orderTotal, payment.currency))}</div>${payment.orderId ? `<a class="admin-payment-order-link" href="#orders/${numberId(payment.orderId)}" data-page="orders/${numberId(payment.orderId)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> Xem \u0111\u01a1n h\u00e0ng</a>` : ""}</section>
         <section class="admin-payment-section"><div class="admin-payment-section-title"><i class="fa-solid fa-user" aria-hidden="true"></i><h3>Th\u00f4ng tin kh\u00e1ch h\u00e0ng</h3></div><div class="admin-payment-info-grid is-compact">${detailField("H\u1ecd t\u00ean", payment.customerName, true)}${detailField("Email", payment.customerEmail)}${detailField("S\u1ed1 \u0111i\u1ec7n tho\u1ea1i", payment.customerPhone)}</div></section>
       </div>
     </div>
@@ -357,10 +357,7 @@ function closeDetailModal() { modalUxCleanup?.(); modalUxCleanup = null; activeM
 function setBusy(root, busy) { state.busy = busy; root?.querySelectorAll?.("button, input, select").forEach((element) => { element.disabled = busy; }); }
 function setModalBusy(busy) { activeModal?.querySelectorAll?.("button").forEach((element) => { element.disabled = busy; }); }
 function statusBadge(status) { const normalized = normalizePaymentStatus(status); return `<span class="admin-payment-badge is-${escapeHtml(normalized || "unknown")}">${escapeHtml(formatPaymentStatus(status))}</span>`; }
-function formatProviderLabel(provider) {
-  const key = String(provider || "").trim().toUpperCase();
-  return ({ MOMO_PERSONAL_QR: "MoMo QR", "MOMO QR": "MoMo QR", BANK_PERSONAL_QR: "Ng\u00e2n h\u00e0ng QR", BANK_QR: "Ng\u00e2n h\u00e0ng QR", BANK_TRANSFER_QR: "Ng\u00e2n h\u00e0ng QR", "CHUY\u1ec2N KHO\u1ea2N QR": "Ng\u00e2n h\u00e0ng QR", COD: "COD", CREDIT_CARD: "Th\u1ebb t\u00edn d\u1ee5ng", CREDIT_CARD_DEMO: "Th\u1ebb t\u00edn d\u1ee5ng", CARD: "Th\u1ebb t\u00edn d\u1ee5ng", MOMO: "MoMo" })[key] || provider || "-";
-}
+function formatProviderLabel(provider) { return formatPaymentProvider(provider); }
 function formatCompactDate(value) {
   if (!value) return "-";
   const date = new Date(value);

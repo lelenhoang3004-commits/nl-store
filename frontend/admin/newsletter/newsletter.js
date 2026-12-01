@@ -107,7 +107,7 @@ function renderPagination(root) {
 }
 
 function showDetails(subscriber) {
-  alert(`Email: ${subscriber.email}\nHọ tên: ${subscriber.fullName || "—"}\nSource: ${subscriber.source}\nStatus: ${subscriber.status}\nNgày đăng ký: ${formatDate(subscriber.subscribedAt || subscriber.createdAt)}\nNgày hủy: ${formatDate(subscriber.unsubscribedAt)}`);
+  alert(`Email: ${subscriber.email}\nHọ tên: ${subscriber.fullName || "—"}\nNguồn: ${formatSourceLabel(subscriber.source)}\nTrạng thái: ${statusLabel(subscriber.status)}\nNgày đăng ký: ${formatDate(subscriber.subscribedAt || subscriber.createdAt)}\nNgày hủy: ${formatDate(subscriber.unsubscribedAt)}`);
 }
 
 async function toggleStatus(root, subscriber) {
@@ -136,11 +136,9 @@ async function deleteSubscriber(root, subscriber) {
 
 function formatSourceLabel(source) {
   const key = String(source || "").trim().toLowerCase();
-  return ({ newsletter_popup: "Newsletter popup", website: "Website" })[key] || source || "-";
+  return ({ newsletter_popup: "Cửa sổ đăng ký", website: "Website" })[key] || source || "-";
 }
-function statusLabel(status) {
-  return ({ subscribed: "Subscribed", unsubscribed: "Unsubscribed" })[String(status || "").toLowerCase()] || status || "-";
-}
+function statusLabel(status) { return ({ subscribed: "Đang đăng ký", unsubscribed: "Đã hủy đăng ký" })[String(status || "").toLowerCase()] || "Chưa cập nhật"; }
 function formatCompactDate(value) {
   if (!value) return "-";
   const date = new Date(value);

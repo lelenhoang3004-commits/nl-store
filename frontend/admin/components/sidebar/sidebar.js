@@ -2,6 +2,7 @@ import { filterMenuByPermission } from "../../permissions/access-control.js";
 import { PERMISSIONS } from "../../permissions/permissions.js";
 import { getCurrentUser, isAuthenticated } from "../../permissions/user-session.js";
 import { sidebarCountsService } from "../../services/sidebar-counts.service.js";
+import { formatUserRole } from "../../utils/payment-formatters.js";
 
 const REFRESH_INTERVAL_MS = 60000;
 
@@ -59,7 +60,7 @@ export function createSidebar(activePage = "dashboard") {
       </div>
       <div class="brand-copy">
         <strong>N&amp;L Store</strong>
-        <span>${currentUser.role}</span>
+        <span>${formatUserRole(currentUser.role)}</span>
       </div>
       <button class="sidebar-collapse-button" type="button" aria-label="Thu gọn sidebar" data-sidebar-collapse>
         <i class="fa-solid fa-angles-left" aria-hidden="true"></i>

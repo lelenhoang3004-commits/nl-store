@@ -2,23 +2,24 @@ import { notifyError } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { API_CONFIG } from "../services/api/api.config.js";
 import { dashboardService } from "../services/dashboard.service.js";
+import { formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../utils/payment-formatters.js";
 
 const API_ORIGIN = new URL(API_CONFIG.baseURL).origin;
 const PLACEHOLDER_IMAGE = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1' y1='0' y2='1'%3E%3Cstop stop-color='%23f8fafc'/%3E%3Cstop offset='1' stop-color='%23e2e8f0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='160' height='160' rx='28' fill='url(%23g)'/%3E%3Cpath d='M55 101l13-22 11 16 10-12 16 18H55z' fill='%23cbd5e1'/%3E%3Ccircle cx='100' cy='59' r='11' fill='%23cbd5e1'/%3E%3C/svg%3E";
 const STATUS_ORDER = ["pending", "confirmed", "processing", "shipping", "completed", "cancelled"];
 const PAYMENT_METHODS = [
-  { key: "cod", aliases: ["cod"], label: "COD", icon: "fa-money-bill-wave", tone: "cash" },
-  { key: "bank_transfer", aliases: ["bank_transfer", "bank", "BANK_PERSONAL_QR", "BANK_TRANSFER", "BANK_QR"], label: "Ngân hàng", icon: "fa-building-columns", tone: "bank" },
-  { key: "momo", aliases: ["momo", "MOMO_PERSONAL_QR"], label: "MoMo", icon: "fa-wallet", tone: "momo" },
-  { key: "credit_card", aliases: ["credit_card", "CREDIT_CARD", "CREDIT_CARD_DEMO"], label: "Thẻ tín dụng", icon: "fa-credit-card", tone: "card" }
+  { key: "cod", aliases: ["cod"], label: formatPaymentMethod("cod"), icon: "fa-money-bill-wave", tone: "cash" },
+  { key: "bank_transfer", aliases: ["bank_transfer", "bank", "BANK_PERSONAL_QR", "BANK_TRANSFER", "BANK_QR"], label: formatPaymentMethod("bank_transfer"), icon: "fa-building-columns", tone: "bank" },
+  { key: "momo", aliases: ["momo", "MOMO_PERSONAL_QR"], label: formatPaymentMethod("momo"), icon: "fa-wallet", tone: "momo" },
+  { key: "credit_card", aliases: ["credit_card", "CREDIT_CARD", "CREDIT_CARD_DEMO"], label: formatPaymentMethod("credit_card"), icon: "fa-credit-card", tone: "card" }
 ];
 const STATUS_META = {
-  pending: { label: "Chờ xác nhận", icon: "fa-comment-dots", tone: "pending" },
-  confirmed: { label: "Đã xác nhận", icon: "fa-box", tone: "confirmed" },
-  processing: { label: "Đang xử lý", icon: "fa-hourglass-half", tone: "processing" },
-  shipping: { label: "Đang giao", icon: "fa-truck-fast", tone: "shipping" },
-  completed: { label: "Hoàn thành", icon: "fa-circle-check", tone: "completed" },
-  cancelled: { label: "Đã hủy", icon: "fa-circle-xmark", tone: "cancelled" }
+  pending: { label: formatOrderStatus("pending"), icon: "fa-comment-dots", tone: "pending" },
+  confirmed: { label: formatOrderStatus("confirmed"), icon: "fa-box", tone: "confirmed" },
+  processing: { label: formatOrderStatus("processing"), icon: "fa-hourglass-half", tone: "processing" },
+  shipping: { label: formatOrderStatus("shipping"), icon: "fa-truck-fast", tone: "shipping" },
+  completed: { label: formatOrderStatus("completed"), icon: "fa-circle-check", tone: "completed" },
+  cancelled: { label: formatOrderStatus("cancelled"), icon: "fa-circle-xmark", tone: "cancelled" }
 };
 
 let dashboardState = null;
@@ -258,12 +259,9 @@ function setBusy(root, busy) { root.querySelectorAll("button, select").forEach((
 function resolveImageUrl(url) { if (!url) return PLACEHOLDER_IMAGE; return globalThis.normalizeImageUrl?.(url) ?? url; }
 function normalizeKey(value) { return String(value || "").trim().toLowerCase(); }
 function resolvePaymentBucket(method) { const normalized = normalizeKey(method); return PAYMENT_METHODS.find((item) => item.aliases.some((alias) => normalizeKey(alias) === normalized))?.key || null; }
-function orderStatusLabel(status) { return STATUS_META[normalizeKey(status)]?.label || status || "—"; }
-function paymentStatusLabel(status) { return ({ unpaid: "Chưa thanh toán", pending: "Chờ thanh toán", partial: "Thanh toán một phần", paid: "Đã thanh toán", failed: "Thanh toán thất bại", refunded: "Đã hoàn tiền", cancelled: "Đã hủy" })[normalizeKey(status)] || status || "—"; }
-function paymentMethodLabel(method) {
-  const bucket = PAYMENT_METHODS.find((item) => item.aliases.some((alias) => normalizeKey(alias) === normalizeKey(method)));
-  return bucket?.label || ({ unknown: "Chưa xác định" })[normalizeKey(method)] || method || "—";
-}
+function orderStatusLabel(status) { return formatOrderStatus(status); }
+function paymentStatusLabel(status) { return formatPaymentStatus(status); }
+function paymentMethodLabel(method) { return formatPaymentMethod(method); }
 function formatCurrency(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value || 0)); }
 function formatCompactCurrency(value) { return new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 }).format(Number(value || 0)); }
 function formatNumber(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }

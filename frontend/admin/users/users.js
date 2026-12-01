@@ -1,6 +1,7 @@
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { adminUserService } from "../services/admin-user.service.js";
 import { loadTemplate } from "../router/template-cache.js";
+import { formatUserRole, formatUserStatus } from "../utils/payment-formatters.js";
 
 const DEFAULT_QUERY = Object.freeze({ page: 1, limit: 10, sortBy: "createdAt", sortOrder: "desc" });
 const ROLES = ["ADMIN", "STAFF", "CUSTOMER"];
@@ -170,8 +171,8 @@ function renderUserRow(user) {
       <td><strong>${escapeHtml(user.fullName || "-")}</strong></td>
       <td><span class="admin-users-email" title="${escapeHtml(user.email || "-")}">${escapeHtml(user.email || "-")}</span></td>
       <td class="admin-users-phone">${escapeHtml(user.phone || "\u2014")}</td>
-      <td><span class="admin-users-role is-${escapeHtml(String(user.role || "").toLowerCase())}">${escapeHtml(user.role || "-")}</span></td>
-      <td><span class="admin-users-status is-${escapeHtml(user.status || "unknown")}">${escapeHtml(user.status || "-")}</span></td>
+      <td><span class="admin-users-role is-${escapeHtml(String(user.role || "").toLowerCase())}">${escapeHtml(formatUserRole(user.role))}</span></td>
+      <td><span class="admin-users-status is-${escapeHtml(user.status || "unknown")}">${escapeHtml(formatUserStatus(user.status))}</span></td>
       <td><button type="button" class="admin-users-permission-chip" data-user-action="permissions" data-user-id="${escapeHtml(user.id)}">${permissions.length} quyền</button></td>
       <td class="admin-users-date">${escapeHtml(formatDate(user.createdAt))}</td>
       <td>
@@ -214,8 +215,8 @@ function openDetailModal(user) {
         ${detailItem("Họ tên", user.fullName)}
         ${detailItem("Email", user.email)}
         ${detailItem("Số điện thoại", user.phone || "-")}
-        ${detailItem("Role", user.role)}
-        ${detailItem("Status", user.status)}
+        ${detailItem("Vai trò", formatUserRole(user.role))}
+        ${detailItem("Trạng thái", formatUserStatus(user.status))}
         ${detailItem("Permissions", (user.permissions || []).join(", ") || "-")}
         ${detailItem("Ngày tạo", formatDate(user.createdAt))}
         ${detailItem("Cập nhật", formatDate(user.updatedAt))}
@@ -246,11 +247,11 @@ function openRoleModal(root, user) {
     title: "Đổi role",
     body: `
       <form class="admin-users-form" data-admin-user-form>
-        <label><span>Role</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${role}</option>`).join("")}</select></label>
+        <label><span>Vai trò</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${formatUserRole(role)}</option>`).join("")}</select></label>
         <div class="admin-users-form-error" data-user-form-error></div>
       </form>
     `,
-    saveText: "Cập nhật role",
+    saveText: "Cập nhật vai trò",
     onSave: async (modal) => {
       const role = modal.querySelector("select[name='role']")?.value;
       await adminUserService.updateRole(user.id, role, silent());
@@ -305,10 +306,10 @@ function userForm(user) {
       <label><span>Họ tên</span><input type="text" name="fullName" value="${escapeHtml(user.fullName || "")}" required></label>
       <label><span>Email</span><input type="email" name="email" value="${escapeHtml(user.email || "")}" readonly></label>
       <label><span>Số điện thoại</span><input type="tel" name="phone" value="${escapeHtml(user.phone || "")}" placeholder="Nhập số điện thoại"></label>
-      <label><span>Role</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${role}</option>`).join("")}</select></label>
-      <label><span>Status</span><select name="status">${STATUSES.map((status) => `<option value="${status}" ${user.status === status ? "selected" : ""}>${status}</option>`).join("")}</select></label>
+      <label><span>Vai trò</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${formatUserRole(role)}</option>`).join("")}</select></label>
+      <label><span>Trạng thái</span><select name="status">${STATUSES.map((status) => `<option value="${status}" ${user.status === status ? "selected" : ""}>${formatUserStatus(status)}</option>`).join("")}</select></label>
       <div>
-        <span class="admin-users-label">Permissions</span>
+        <span class="admin-users-label">Quyền</span>
         <div class="admin-users-permission-list">
           ${PERMISSIONS.map((permission) => `
             <label>

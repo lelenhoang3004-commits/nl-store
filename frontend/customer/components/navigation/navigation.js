@@ -23,7 +23,7 @@ const promoHighlights = [
 let activeNavigationRoot = null;
 let navigationGlobalListenersBound = false;
 let sectionObserver = null;
-const navigationSectionIds = ["promotion", "collection", "brand"];
+const navigationSectionIds = ["promotion", "new-arrival", "best-seller", "collection", "brand"];
 
 let categoryCache = {
   items: [],
@@ -98,7 +98,7 @@ export function initCustomerNavigation(root = document) {
         event.preventDefault();
         updateNavigationActiveLink(nav, `#${targetId}`);
         window.history?.pushState?.(null, "", `#${targetId}`);
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.scrollIntoView({ behavior: "auto", block: "start" });
       }
     } else {
       updateNavigationActiveLink(nav, href);

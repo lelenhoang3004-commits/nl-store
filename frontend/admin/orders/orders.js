@@ -6,7 +6,7 @@ import { apiClient } from "../services/api/index.js";
 import { API_CONFIG } from "../services/api/api.config.js";
 import { orderService } from "../services/order.service.js";
 import { refreshAdminSidebarCounts } from "../components/sidebar/sidebar.js";
-import { formatPaymentMethod, formatPaymentStatus, normalizeOrderStatus, normalizePaymentStatus } from "../utils/payment-formatters.js";
+import { formatOrderStatus, formatPaymentMethod, formatPaymentProvider, formatPaymentStatus, normalizeOrderStatus, normalizePaymentStatus } from "../utils/payment-formatters.js";
 
 const API_ORIGIN = new URL(API_CONFIG.baseURL).origin;
 const PLACEHOLDER_IMAGE = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='13'%3EKhông có ảnh%3C/text%3E%3C/svg%3E";
@@ -280,7 +280,7 @@ function renderPayment(payment, orderPaymentStatus, orderStatus = detailState?.o
       : method === "credit_card"
         ? `<p><span>Thương hiệu thẻ / 4 số cuối</span><strong>${escapeHtml([guide.cardBrand, guide.cardLast4].filter(Boolean).join(" / ") || "?")}</strong></p>`
         : "";
-  return `<div class="admin-order-payment"><p><span>Mã giao dịch</span><strong>${escapeHtml(payment.transactionCode || "?")}</strong></p><p><span>Nhà cung cấp</span><strong>${escapeHtml(payment.provider || "?")}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(payment.method))}</strong></p>${extra}<p><span>Số tiền</span><strong>${formatCurrency(payment.amount)}</strong></p><p><span>Trạng thái</span>${badge(paymentStatusLabel(payment.status), payment.status)}</p><p><span>Ngày thanh toán</span><strong>${payment.paidAt ? formatDate(payment.paidAt) : "—"}</strong></p>${canConfirm ? `<button class="admin-order-payment-confirm-button${isCod ? " is-cod" : ""}" type="button" data-confirm-payment="${payment.id}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>X&#225;c nh&#7853;n &#273;&#227; nh&#7853;n ti&#7873;n</span></button>` : ""}</div>`;
+  return `<div class="admin-order-payment"><p><span>Mã giao dịch</span><strong>${escapeHtml(payment.transactionCode || "?")}</strong></p><p><span>Nhà cung cấp</span><strong>${escapeHtml(formatPaymentProvider(payment.provider))}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(payment.method))}</strong></p>${extra}<p><span>Số tiền</span><strong>${formatCurrency(payment.amount)}</strong></p><p><span>Trạng thái</span>${badge(paymentStatusLabel(payment.status), payment.status)}</p><p><span>Ngày thanh toán</span><strong>${payment.paidAt ? formatDate(payment.paidAt) : "—"}</strong></p>${canConfirm ? `<button class="admin-order-payment-confirm-button${isCod ? " is-cod" : ""}" type="button" data-confirm-payment="${payment.id}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>X&#225;c nh&#7853;n &#273;&#227; nh&#7853;n ti&#7873;n</span></button>` : ""}</div>`;
 }
 
 function isMomoPayment(payment) {
@@ -564,7 +564,7 @@ function silentErrors() { return { showErrorToast: false }; }
 function setBusy(root, busy) { root?.querySelectorAll?.("button, select, textarea, input").forEach((element) => { element.disabled = busy; }); }
 function canCancel(order) { return ["pending", "confirmed"].includes(order.status); }
 function badge(label, status) { const className = normalizePaymentStatus(status) || normalizeOrderStatus(status) || String(status || "neutral").toLowerCase(); return `<span class="admin-order-badge is-${escapeHtml(className)}">${escapeHtml(label)}</span>`; }
-function orderStatusLabel(status) { return ({ pending: "Chờ xác nhận", confirmed: "Đã xác nhận", processing: "Đang xử lý", shipping: "Đang giao", completed: "Hoàn thành", cancelled: "Đã hủy", refunded: "Đã hoàn tiền" })[status] || status || "—"; }
+function orderStatusLabel(status) { return formatOrderStatus(status); }
 function paymentStatusLabel(status) { return formatPaymentStatus(status); }
 function paymentMethodLabel(method) { return formatPaymentMethod(method); }
 function formatCurrency(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value || 0)); }

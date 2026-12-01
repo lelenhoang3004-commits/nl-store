@@ -22,8 +22,8 @@
         <option value="pending">Chờ xác nhận</option>
         <option value="confirmed">Đã xác nhận</option>
         <option value="processing">Đang xử lý</option>
-        <option value="shipping">Đang giao</option>
-        <option value="completed">Hoàn thành</option>
+        <option value="shipping">Đang giao hàng</option>
+        <option value="completed">Hoàn tất</option>
         <option value="cancelled">Đã hủy</option>
         <option value="refunded">Đã hoàn tiền</option>
       </select>
@@ -32,7 +32,7 @@
       <span>Trạng thái thanh toán</span>
       <select name="paymentStatus">
         <option value="">Tất cả</option>
-        <option value="unpaid">Chưa thanh toán</option>
+        <option value="unpaid">Chờ thanh toán</option>
         <option value="partial">Thanh toán một phần</option>
         <option value="paid">Đã thanh toán</option>
         <option value="refunded">Đã hoàn tiền</option>
@@ -43,10 +43,10 @@
       <span>Phương thức thanh toán</span>
       <select name="paymentMethod">
         <option value="">Tất cả</option>
-        <option value="cod">COD</option>
-        <option value="bank_transfer">Chuyển khoản</option>
+        <option value="cod">Thanh toán khi nhận hàng (COD)</option>
+        <option value="bank_transfer">Chuyển khoản ngân hàng</option>
         <option value="CREDIT_CARD">Thẻ tín dụng</option>
-        <option value="momo">MoMo</option>
+        <option value="momo">Ví điện tử MoMo</option>
       </select>
     </label>
     <button type="submit"><i class="fa-solid fa-filter"></i> Lọc</button>

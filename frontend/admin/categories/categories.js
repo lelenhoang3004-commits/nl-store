@@ -441,9 +441,7 @@ async function deleteCategory(root, category) {
   }
 }
 
-function statusLabel(status) {
-  return status === "active" ? "Đang hiển thị" : status === "inactive" ? "Tạm ẩn" : status;
-}
+function statusLabel(status) { return ({ active: "Đang hiển thị", inactive: "Tạm ẩn" })[String(status || "").toLowerCase()] || "Chưa cập nhật"; }
 
 function formatDate(value) {
   const date = new Date(value);

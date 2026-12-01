@@ -9,6 +9,7 @@ import { refreshAdminSidebarCounts } from "../components/sidebar/sidebar.js";
 import { uploadService } from "../services/upload.service.js";
 import { syncProductVariantState } from "./variant-state.js";
 import { createProductPaginationModel } from "./pagination.js";
+import { formatProductStatus } from "../utils/payment-formatters.js";
 
 const OLD_UPLOAD_LOST_MESSAGE = "Ảnh cũ đã mất, vui lòng tải lại ảnh.";
 const PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='12'%3EKhong co anh%3C/text%3E%3C/svg%3E";
@@ -501,7 +502,7 @@ function openVariantModal(root, product) {
               <label data-product-field="price"><span>Giá</span><input type="number" name="price" min="0" step="1000"><small class="admin-field-error" data-field-error="price"></small></label>
               <label data-product-field="salePrice"><span>Giá sale</span><input type="number" name="salePrice" min="0" step="1000"><small class="admin-field-error" data-field-error="salePrice"></small></label>
               <label data-product-field="stock"><span>Tồn kho <em>*</em></span><input type="number" name="stock" min="0" step="1" required><small class="admin-field-error" data-field-error="stock"></small></label>
-              <label data-product-field="status"><span>Trạng thái</span><select name="status"><option value="active">active</option><option value="inactive">inactive</option></select><small class="admin-field-error" data-field-error="status"></small></label>
+              <label data-product-field="status"><span>Trạng thái</span><select name="status"><option value="active">Đang bán</option><option value="inactive">Tạm ngừng bán</option></select><small class="admin-field-error" data-field-error="status"></small></label>
             </div>
             <input type="hidden" name="variantId" value="">
             <footer class="admin-product-variant-form-actions"><button type="button" class="is-secondary" data-variant-cancel>Hủy</button><button type="submit">Lưu biến thể</button></footer>
@@ -678,7 +679,7 @@ function openVariantModal(root, product) {
   function renderVariantRow(variant) {
     const stock = Number(variant.stock || 0);
     const stockBadge = stock === 0 ? `<span class="variant-badge is-empty">Hết hàng</span>` : stock <= 5 ? `<span class="variant-badge is-low">Sắp hết · ${stock}</span>` : `<span class="variant-badge is-ok">Còn hàng · ${stock}</span>`;
-    return `<div class="admin-product-variant-row" data-variant-row="${id(variant.id)}"><span class="variant-sku">${escapeHtml(variant.sku || "-")}</span><span>${escapeHtml(variant.color || "-")}</span><span>${escapeHtml(variant.size || "-")}</span><span>${stockBadge}</span><span>${Number(variant.sold || 0)}</span><span>${escapeHtml(formatCurrency(variant.price ?? 0))}</span><span><span class="variant-status ${variant.status === "active" ? "is-active" : "is-inactive"}">${escapeHtml(variant.status || "active")}</span></span><span class="variant-actions"><button type="button" data-variant-edit="${id(variant.id)}"><i class="fa-regular fa-pen-to-square"></i> Sửa</button><button type="button" data-variant-delete="${id(variant.id)}" class="is-danger"><i class="fa-regular fa-trash-can"></i> Xóa</button></span></div>`;
+    return `<div class="admin-product-variant-row" data-variant-row="${id(variant.id)}"><span class="variant-sku">${escapeHtml(variant.sku || "-")}</span><span>${escapeHtml(variant.color || "-")}</span><span>${escapeHtml(variant.size || "-")}</span><span>${stockBadge}</span><span>${Number(variant.sold || 0)}</span><span>${escapeHtml(formatCurrency(variant.price ?? 0))}</span><span><span class="variant-status ${variant.status === "active" ? "is-active" : "is-inactive"}">${escapeHtml(formatProductStatus(variant.status))}</span></span><span class="variant-actions"><button type="button" data-variant-edit="${id(variant.id)}"><i class="fa-regular fa-pen-to-square"></i> Sửa</button><button type="button" data-variant-delete="${id(variant.id)}" class="is-danger"><i class="fa-regular fa-trash-can"></i> Xóa</button></span></div>`;
   }
 
   function populateForm(variant) {
@@ -1737,7 +1738,7 @@ function detailRow(label, value) { return `<p class="admin-product-detail-row"><
 function renderPageError(error) { return `<section class="admin-product-page-error"><h1>Không thể tải sản phẩm</h1><p>${escapeHtml(message(error))}</p><a href="#products" data-page="products">Về danh sách</a><button type="button" data-product-retry>Thử lại</button></section>`; }
 function stockBadge(stock) { const n = Number(stock || 0); return n === 0 ? '<span class="admin-stock-badge is-empty">Hết hàng · 0</span>' : n <= 5 ? `<span class="admin-stock-badge is-low">Sắp hết · ${n}</span>` : `<span class="admin-stock-badge">${n}</span>`; }
 function statusBadge(status) { return `<span class="admin-product-status is-${escapeHtml(status || "unknown")}">${escapeHtml(statusLabel(status))}</span>`; }
-function statusLabel(status) { return ({ active: "Đang bán", inactive: "Tạm ẩn", out_of_stock: "Hết hàng" })[status] || status || "-"; }
+function statusLabel(status) { return formatProductStatus(status); }
 function resolveImageUrl(url) { if (!url) return PLACEHOLDER; const normalized = normalizeProductImageUrl(url); return globalThis.normalizeImageUrl?.(normalized) ?? normalized; }
 function bindImageFallbacks(root) { root.querySelectorAll("[data-product-image]").forEach(img => img.addEventListener("error", () => { img.src = PLACEHOLDER; }, { once: true })); }
 function setBusy(root, busy) { state.busy = busy; root?.querySelectorAll?.("button,input,select").forEach(el => { el.disabled = busy; }); }

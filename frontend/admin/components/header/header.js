@@ -1,5 +1,6 @@
 import { createNotificationCenterTemplate } from "../notification-center/notification-center.js";
 import { getCurrentUser, isAuthenticated } from "../../permissions/user-session.js";
+import { formatUserRole } from "../../utils/payment-formatters.js";
 
 export function createHeader(activeLabel = "Dashboard") {
   if (!isAuthenticated()) return createGuestHeader(activeLabel);
@@ -55,7 +56,7 @@ export function createHeader(activeLabel = "Dashboard") {
           ${avatar}
           <span class="profile-copy">
             <strong>${escapeHtml(displayName)}</strong>
-            <small>${escapeHtml(user.role)}</small>
+            <small>${escapeHtml(formatUserRole(user.role))}</small>
           </span>
           <i class="fa-solid fa-chevron-down profile-chevron" aria-hidden="true"></i>
         </button>

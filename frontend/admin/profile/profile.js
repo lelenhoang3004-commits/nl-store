@@ -3,6 +3,7 @@ import { updateAuthenticatedUser } from "../auth/auth-session.js";
 import { setButtonLoading } from "../components/loading/loading.js";
 import { getCurrentUser } from "../permissions/user-session.js";
 import { userService } from "../services/user.service.js";
+import { formatRole as formatUserRole, formatUserStatus } from "../utils/payment-formatters.js";
 
 let profileState = {
   profile: null,
@@ -311,22 +312,9 @@ function createSessionUserPatch(profile) {
   };
 }
 
-function formatRole(role) {
-  const normalized = String(role || "").toUpperCase();
-  if (normalized === "ADMIN") return "ADMIN";
-  if (normalized === "STAFF") return "STAFF";
-  return normalized || "Chưa xác định";
-}
+function formatRole(role) { return formatUserRole(role); }
 
-function formatStatus(status) {
-  const normalized = String(status || "").toLowerCase();
-  const labels = {
-    active: "Đang hoạt động",
-    inactive: "Tạm khóa",
-    locked: "Đã khóa"
-  };
-  return labels[normalized] || "Chưa xác định";
-}
+function formatStatus(status) { return formatUserStatus(status); }
 
 function createInitials(name) {
   return String(name || "AD").trim().split(/\s+/).slice(-2).map((part) => part[0] || "").join("").toUpperCase() || "AD";
