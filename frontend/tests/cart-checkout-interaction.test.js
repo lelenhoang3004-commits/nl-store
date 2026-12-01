@@ -701,6 +701,8 @@ test("checkout form accepts input while cart verification runs and preserves it"
   const page = await context.newPage();
   const calls = [];
   let cartReads = 0;
+  let releaseCartVerificationFailure;
+  const cartVerificationFailure = new Promise((resolve) => { releaseCartVerificationFailure = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -711,7 +713,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     else if (url.pathname.endsWith("/cart")) {
       cartReads += 1;
       if (cartReads === 3) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
+        await cartVerificationFailure;
         return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Temporary QA cart failure" }) });
       }
       payload = { data: { cart: selectedCart } };
@@ -732,6 +734,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
     assert.equal(await page.locator("[data-cart-verification]").isVisible(), false, "cart validation should not show a wait line under the order button");
     assert.equal(await page.locator("[data-checkout-form]").getAttribute("aria-busy"), "true");
+    releaseCartVerificationFailure();
     await page.locator("[data-cart-retry]").waitFor({ state: "visible" });
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
     assert.equal(await page.locator("[data-cart-verification]").isVisible(), true, "only a failure should show retry guidance");
@@ -742,6 +745,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     assert.equal(await page.locator("[data-cart-verification]").count(), 0, "successful verification should not leave a redundant status line");
     assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, 4);
   } finally {
+    releaseCartVerificationFailure();
     await context.close();
   }
 });
@@ -760,6 +764,9 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
       if (event.target.closest?.("[data-checkout-submit]")) window.__checkoutUiTiming.clickAt = performance.now();
     }, true);
     window.fetch = async (...args) => {
+      if (String(args[0] || "").includes("/cart/checkout")) {
+        window.__checkoutUiTiming.requestAt = performance.now();
+      }
       const response = await nativeFetch(...args);
       if (String(args[0] || "").includes("/cart/checkout")) {
         window.__checkoutUiTiming.responseAt = performance.now();
@@ -775,6 +782,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
   });
   const checkoutKeys = [];
   let checkoutAttempts = 0;
+  let paymentStatusPolls = 0;
   let releaseSecondCheckout;
   const secondCheckoutGate = new Promise((resolve) => { releaseSecondCheckout = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
@@ -792,6 +800,9 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
         contentType: "application/json",
         body: JSON.stringify({ data: { order: { id: 501, orderCode: "ORD-QA-501", status: "pending", paymentMethod: "cod", paymentStatus: "unpaid", grandTotal: 130000 }, payment: { id: 601, method: "cod", status: "pending", amount: 130000 }, paymentGuide: null, payment_guide: null } })
       });
+    }
+    if (url.pathname.includes("/payments/transactions/") && url.pathname.endsWith("/status")) {
+      paymentStatusPolls += 1;
     }
     let payload = {};
     if (url.pathname.endsWith("/cart")) payload = { data: { cart: selectedCart } };
@@ -826,6 +837,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     assert.equal(await submit.locator(".customer-button-spinner").count(), 0, "checkout must not show a spinner");
     assert.equal(await submit.isDisabled(), true, "an ambiguous response must block duplicate order attempts");
     assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /kiểm tra Đơn hàng/i);
+    assert.ok(Number(await submit.evaluate((button) => getComputedStyle(button).opacity)) < 1, "an unresolved attempt should look disabled");
 
     await page.locator(".customer-payment-modal-close").click();
     await submit.click({ force: true });
@@ -841,9 +853,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     await submit.click();
     await page.waitForFunction(() => document.querySelector("[data-checkout-form]")?.dataset.isSubmitting === "true");
     assert.equal(await page.locator("[data-order-success-modal]").count(), 0, "no modal should appear while the order is not confirmed");
-    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), true, "customers should receive immediate feedback while checkout is being confirmed");
-    assert.equal(await page.locator("[data-checkout-submit-status]").getAttribute("data-state"), "submitting");
-    assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /Đang xác nhận đơn hàng/);
+    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "checkout should not show an intermediate waiting message");
     assert.equal(await submit.isDisabled(), true, "the active request remains protected from duplicate submission");
     assert.equal(await submit.getAttribute("aria-busy"), "true");
     assert.equal((await submit.textContent()).trim(), originalLabel);
@@ -852,7 +862,11 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     assert.equal(checkoutAttempts, 2, "repeated taps cannot start another checkout while the first request is active");
     releaseSecondCheckout();
     await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-order-success-modal] [data-payment-status-check]").count(), 0, "COD does not need a payment status action");
+    assert.equal(paymentStatusPolls, 0, "COD success should not start background payment polling");
     const checkoutUiTiming = await page.evaluate(() => window.__checkoutUiTiming);
+    const clickToRequestMs = checkoutUiTiming.requestAt - checkoutUiTiming.clickAt;
+    assert.ok(clickToRequestMs >= 0 && clickToRequestMs < 100, `checkout request should start immediately after the click (${clickToRequestMs}ms)`);
     const responseToModalMs = checkoutUiTiming.modalAt - checkoutUiTiming.responseAt;
     assert.ok(responseToModalMs >= 0 && responseToModalMs < 100, `success modal should follow the confirmed response immediately (${responseToModalMs}ms)`);
     assert.equal(await page.locator('[data-order-success-modal][data-modal-state="processing"]').count(), 0, "checkout must not render an intermediate processing modal");

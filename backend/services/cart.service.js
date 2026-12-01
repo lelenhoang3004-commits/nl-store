@@ -199,6 +199,19 @@ export class CartService extends BaseService {
         Number(left.productId) - Number(right.productId)
         || Number(left.variantId || 0) - Number(right.variantId || 0)
       ));
+      const productIdsToLock = [...new Set(lockOrder.map((item) => Number(item.productId)))].sort((left, right) => left - right);
+      if (!isBuyNow && this.repository.findProductsForUpdate) {
+        const productsById = await this.repository.findProductsForUpdate(productIdsToLock, connection);
+        productsById.forEach((product, productId) => lockedProducts.set(Number(productId), product));
+      }
+      const allItemsNeedingVariantLookup = lockOrder.filter((item) => item._variant === undefined && item.variantId != null);
+      const hasBatchedVariantLookup = allItemsNeedingVariantLookup.length > 0 && Boolean(this.variantRepository.findByIds);
+      const allVariantsById = hasBatchedVariantLookup
+        ? await this.variantRepository.findByIds(
+          allItemsNeedingVariantLookup.map((item) => item.variantId),
+          { connection, forUpdate: true }
+        )
+        : new Map();
       for (let offset = 0; offset < lockOrder.length;) {
         const productId = Number(lockOrder[offset].productId);
         let end = offset + 1;
@@ -209,25 +222,25 @@ export class CartService extends BaseService {
         lockedProducts.set(productId, product);
 
         const itemsNeedingVariantLookup = productItems.filter((item) => item._variant === undefined && item.variantId != null);
-        let variantsById = new Map();
-        if (itemsNeedingVariantLookup.length && this.variantRepository.findByIds) {
-          variantsById = await this.variantRepository.findByIds(
-            itemsNeedingVariantLookup.map((item) => item.variantId),
-            { connection, forUpdate: true }
-          );
-        } else if (itemsNeedingVariantLookup.length) {
+        if (!hasBatchedVariantLookup && itemsNeedingVariantLookup.length) {
+          const variantsById = new Map();
           for (const item of itemsNeedingVariantLookup) {
             const variant = await this.getCurrentVariant(item.variantId, connection, true);
             if (variant) variantsById.set(Number(item.variantId), variant);
           }
+          productItems.forEach((item) => {
+            if (item._variant === undefined && item.variantId != null) {
+              item._variant = variantsById.get(Number(item.variantId)) || null;
+            }
+          });
         }
 
         for (const item of productItems) {
           const variant = item._variant !== undefined
             ? item._variant
             : item.variantId != null
-              ? variantsById.has(Number(item.variantId))
-                ? variantsById.get(Number(item.variantId))
+              ? allVariantsById.has(Number(item.variantId))
+                ? allVariantsById.get(Number(item.variantId))
                 : null
               : null;
           if (variant) this.ensureVariantCanBeAdded(variant, item.quantity); else this.ensureProductCanBeAdded(product, item.quantity);

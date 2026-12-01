@@ -101,6 +101,26 @@ test("active cart upsert returns the existing id in one statement", async () => 
   assert.deepEqual(calls[0].values, [9]);
 });
 
+test("product checkout locks unique products in ascending order with one query", async () => {
+  let call;
+  const repository = new CartRepository({});
+  const connection = {
+    async execute(sql, values) {
+      call = { sql, values };
+      return [[
+        { id: 10, name: "First", status: "active", stock: 4, price: 100000, sku: "P-10" },
+        { id: 20, name: "Second", status: "active", stock: 3, price: 200000, sku: "P-20" }
+      ]];
+    }
+  };
+
+  const products = await repository.findProductsForUpdate([20, 10, 20], connection);
+
+  assert.match(call.sql, /ORDER BY id ASC\s+FOR UPDATE/);
+  assert.deepEqual(call.values, [10, 20]);
+  assert.deepEqual([...products.keys()], [10, 20]);
+});
+
 test("checkout locks shared products once in stable order and decrements aggregate stock once", async () => {
   const lockCalls = [];
   const dbCalls = [];
@@ -123,6 +143,11 @@ test("checkout locks shared products once in stable order and decrements aggrega
   const repository = {
     async createActiveCart() { dbCalls.push("cart upsert"); return 33; },
     async findSelectedItemsByCartId() { dbCalls.push("selected cart items"); return selectedItems; },
+    async findProductsForUpdate(productIds) {
+      dbCalls.push("product lock batch");
+      productIds.forEach((productId) => lockCalls.push(`product:${productId}`));
+      return new Map(productIds.map((productId) => [productId, products.get(Number(productId))]));
+    },
     async findProductForUpdate(productId) { dbCalls.push("product lock"); lockCalls.push(`product:${productId}`); return products.get(Number(productId)); },
     async createOrder(payload) { dbCalls.push("order insert"); createdOrderPayload = payload; return 501; },
     async createOrderDetails() { dbCalls.push("order details batch"); },
@@ -177,9 +202,11 @@ test("checkout locks shared products once in stable order and decrements aggrega
   assert.equal(result.order.status, "pending");
   assert.equal(result.order.grandTotal, 700000);
   assert.equal(result.order.createdAt, null, "the immediate checkout result does not wait for a timestamp-only reread");
-  assert.equal(dbCalls.length, 14, "three checkout lines batch variant locking and inventory writes");
+  assert.equal(dbCalls.length, 13, "cart checkout batches product and variant locks and inventory writes");
+  assert.equal(dbCalls.filter((call) => call === "product lock batch").length, 1);
+  assert.equal(dbCalls.filter((call) => call === "variant lock batch").length, 1);
   assert.equal(dbCalls.filter((call) => call.startsWith("admin notification batch:")).length, 1);
-  assert.deepEqual(lockCalls, ["product:10", "variant:201", "variant:202", "product:20"]);
+  assert.deepEqual(lockCalls, ["product:10", "product:20", "variant:201", "variant:202"]);
   assert.deepEqual(variantUpdates, [[201, 2], [202, 1]]);
   assert.deepEqual(productUpdates, [[10, 3], [20, 2]]);
 });

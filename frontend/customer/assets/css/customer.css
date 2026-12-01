@@ -952,8 +952,14 @@
   min-height: 48px;
 }
 
+.customer-checkout-submit:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 .customer-checkout-submit.is-loading {
-  opacity: 0.9;
+  opacity: 0.72;
 }
 
 .customer-checkout-submit-status {
@@ -965,10 +971,6 @@
 
 .customer-checkout-submit-status[data-state="unknown"] {
   color: #b45309;
-}
-
-.customer-checkout-submit-status[data-state="submitting"] {
-  color: #1d4ed8;
 }
 
 .customer-checkout-submit-recovery {

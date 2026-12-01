@@ -196,3 +196,77 @@ test("late catalog refresh preserves the current scroll position and chatbot wor
     }
   }
 });
+
+test("customer page and vertical scroll containers stay still while the visitor is idle", async () => {
+  for (const [engine, browser] of Object.entries(browsers)) {
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1366, height: 900 }
+    ]) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await page.route(`${apiBase}/**`, async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        const payload = pathname.endsWith("/products")
+          ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
+          : pathname.endsWith("/categories")
+            ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+            : { data: {} };
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+      });
+
+      try {
+        await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+        await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+        await page.evaluate(() => document.fonts?.ready);
+        await page.evaluate(() => {
+          const target = Math.max(0, document.documentElement.scrollHeight - window.innerHeight - 80);
+          window.scrollTo({ top: target, left: 0, behavior: "instant" });
+        });
+        await page.waitForTimeout(250);
+
+        const idleSnapshot = await page.evaluate(async () => {
+          const elements = Array.from(document.querySelectorAll("body *"))
+            .filter((element) => {
+              if (!element.getClientRects().length) return false;
+              const overflowY = getComputedStyle(element).overflowY;
+              return ["auto", "scroll", "overlay"].includes(overflowY)
+                && element.scrollHeight > element.clientHeight + 2;
+            });
+          const containers = elements.map((element, index) => ({
+              key: element.id || element.className?.toString().split(" ")[0] || `scroll-${index}`,
+              top: element.scrollTop
+            }));
+          const start = { windowY: window.scrollY, containers };
+          const samples = [];
+          for (let index = 0; index < 30; index += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            samples.push({
+              windowY: window.scrollY,
+              containers: elements.map((element) => element.scrollTop)
+            });
+          }
+          return { start, samples };
+        });
+
+        assert.ok(idleSnapshot.start.windowY > 0, `${engine} ${viewport.width}px: page should be scrollable before idle sampling`);
+        for (const [sampleIndex, sample] of idleSnapshot.samples.entries()) {
+          assert.ok(
+            Math.abs(sample.windowY - idleSnapshot.start.windowY) <= 2,
+            `${engine} ${viewport.width}px: window moved while idle at sample ${sampleIndex}: ${idleSnapshot.start.windowY} -> ${sample.windowY}`
+          );
+          idleSnapshot.start.containers.forEach((container, containerIndex) => {
+            const currentTop = sample.containers[containerIndex];
+            assert.ok(
+              Math.abs(currentTop - container.top) <= 2,
+              `${engine} ${viewport.width}px: ${container.key} moved while idle at sample ${sampleIndex}: ${container.top} -> ${currentTop}`
+            );
+          });
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  }
+});

@@ -340,6 +340,45 @@ export class CartRepository extends BaseRepository {
     return rows[0] ? new Product(rows[0]) : null;
   }
 
+  async findProductsForUpdate(productIds, connection) {
+    const ids = uniquePositiveIds(productIds).sort((left, right) => left - right);
+    if (!ids.length) return new Map();
+
+    const placeholders = ids.map(() => "?").join(", ");
+    const [rows] = await connection.execute(
+      `SELECT
+        id,
+        name,
+        slug,
+        sku,
+        category_id,
+        brand,
+        short_description,
+        description,
+        price,
+        sale_price,
+        stock,
+        sold,
+        status,
+        thumbnail_url,
+        gallery_urls,
+        tags,
+        created_at,
+        updated_at
+      FROM products
+      WHERE id IN (${placeholders}) AND deleted_at IS NULL
+      ORDER BY id ASC
+      FOR UPDATE`,
+      ids
+    );
+
+    return rows.reduce((products, row) => {
+      const product = new Product(row);
+      products.set(Number(product.id), product);
+      return products;
+    }, new Map());
+  }
+
   async updateProductInventory(productId, quantity, connection) {
     const [result] = await connection.execute(
       `UPDATE products

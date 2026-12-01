@@ -2678,7 +2678,9 @@ function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "
     : getPaymentStatusLabel(paymentStatus);
   const orderTotal = order?.grandTotal ?? order?.grand_total ?? payment?.amount ?? guide?.amount ?? 0;
   const saveFilename = isPersonalBank ? `NL-Store-Bank-QR-${orderSafeCode(displayOrderCode)}.png` : isPersonalMomo ? `NL-Store-MoMo-${orderSafeCode(displayOrderCode)}.png` : `NL-Store-QR-${orderSafeCode(displayOrderCode)}.png`;
-  const personalActions = isCreditCardDemo
+  const personalActions = isCodPayment
+    ? ""
+    : isCreditCardDemo
     ? `<button class="customer-button secondary" type="button" data-payment-status-check="${escapeHtml(paymentTransactionId)}">Ki&#7875;m tra tr&#7841;ng th&#225;i</button>`
     : isReportablePayment
     ? `<button class="customer-button" type="button" data-report-payment="${escapeHtml(paymentTransactionId)}">${isPersonalBank ? "T&#244;i &#273;&#227; chuy&#7875;n kho&#7843;n" : "T&#244;i &#273;&#227; thanh to&#225;n"}</button>`
@@ -3954,11 +3956,11 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   }
 
   if (status) {
-    status.hidden = !unknown && !active;
-    status.dataset.state = unknown ? "unknown" : active ? "submitting" : "";
+    status.hidden = !unknown;
+    status.dataset.state = unknown ? "unknown" : "";
     status.textContent = unknown
       ? "Chưa xác định được lần gửi trước đã tạo đơn hay chưa. Hãy kiểm tra đơn hàng trước khi thử lại."
-      : active ? "Đang xác nhận đơn hàng..." : "";
+      : "";
   }
   if (recovery) recovery.hidden = !unknown;
 }
