@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
+  getCheckoutAttemptDetails,
   getCheckoutAttemptStatus,
   getCheckoutIdempotencyKey,
   setCheckoutAttemptStatus
@@ -36,13 +37,17 @@ test("a completed checkout clears its key so a new order gets a fresh one", () =
   assert.notEqual(next, first);
 });
 
-test("ambiguous checkout attempts persist per account until explicitly reconciled", () => {
+test("ambiguous checkout attempts persist their exact recovery key per account", () => {
   const storage = createStorage();
-  assert.equal(setCheckoutAttemptStatus(9, "in_flight", storage), true);
+  const key = "12345678-1234-4234-8234-123456789012";
+  assert.equal(setCheckoutAttemptStatus(9, "in_flight", storage, key), true);
   assert.equal(getCheckoutAttemptStatus(9, storage), "in_flight");
+  assert.deepEqual(getCheckoutAttemptDetails(9, storage).attemptId, key);
   assert.equal(getCheckoutAttemptStatus(10, storage), null);
-  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage), true);
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, key), true);
   assert.equal(getCheckoutAttemptStatus(9, storage), "unknown");
+  assert.equal(clearCheckoutAttemptStatus(9, storage, "different-attempt"), false, "a stale recovery must not clear a newer checkout attempt");
+  assert.equal(clearCheckoutAttemptStatus(9, storage, key), true);
   clearCheckoutAttemptStatus(9, storage);
   assert.equal(getCheckoutAttemptStatus(9, storage), null);
   assert.equal(setCheckoutAttemptStatus(9, "paid", storage), false);

@@ -5,14 +5,17 @@ import { createProductGrid, initProductGrid } from "../../components/product-gri
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-scroll-stability";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261201-checkout-instant";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
+  getCheckoutAttemptDetails,
+  getCheckoutAttemptStorageKey,
   getCheckoutAttemptStatus,
   getCheckoutIdempotencyKey,
+  parseCheckoutAttemptDetails,
   setCheckoutAttemptStatus
-} from "./checkout-idempotency.js";
+} from "./checkout-idempotency.js?v=20261202-checkout-recovery";
 import { buildOrderTimeline } from "./order-timeline.js";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
@@ -166,6 +169,9 @@ let cartAddRequestsOverlapped = false;
 let cartAddBestResponse = null;
 const activeCartAddKeys = new Set();
 const activeCheckoutSubmissionAccounts = new Set();
+const activeCheckoutRecoveryAttempts = new Set();
+const confirmedCheckoutAttempts = new Set();
+const completedCheckoutRecoveryAttempts = new Map();
 const activeWishlistMutations = new Set();
 let wishlistMutationRevision = 0;
 let pendingVariantSelectionProductId = "";
@@ -2606,13 +2612,13 @@ function canChangePaymentMethod(payment = {}, guide = {}) {
   return !paid && !payment?.customerReportedPaymentAt && !guide?.customerReportedPaymentAt && status !== "processing";
 }
 
-function openCheckoutFailureModal(message, uncertain = false) {
+function openCheckoutFailureModal(message) {
   closeOrderSuccessModal({ clearTimer: true });
 
   const overlay = document.createElement("div");
   overlay.className = "customer-checkout-modal-backdrop";
   overlay.dataset.orderSuccessModal = "true";
-  overlay.dataset.modalState = uncertain ? "unknown" : "error";
+  overlay.dataset.modalState = "error";
   overlay.dataset.orderId = "";
   document.body.appendChild(overlay);
   document.body.classList.add("modal-open", "customer-modal-open", "customer-checkout-modal-open");
@@ -2620,32 +2626,26 @@ function openCheckoutFailureModal(message, uncertain = false) {
   layoutState.orderSuccessModal.root = overlay;
   layoutState.orderSuccessModal.orderId = "";
   layoutState.orderSuccessModal.hasRedirected = false;
-  updateCheckoutModalFailure(overlay, message, uncertain);
+  updateCheckoutModalFailure(overlay, message);
   bindOrderSuccessModalEvents(overlay);
   window.requestAnimationFrame(() => overlay.querySelector("[data-payment-modal-close]")?.focus({ preventScroll: true }));
   return overlay;
 }
 
-function updateCheckoutModalFailure(overlay, message, uncertain = false) {
+function updateCheckoutModalFailure(overlay, message) {
   if (!overlay?.isConnected) return false;
 
-  overlay.dataset.modalState = uncertain ? "unknown" : "error";
+  overlay.dataset.modalState = "error";
   overlay.dataset.orderId = "";
-  const title = uncertain ? "Chưa xác nhận được đơn hàng" : "Chưa thể tạo đơn hàng";
-  const description = uncertain
-    ? "Máy chủ chưa xác nhận kết quả cuối cùng. Hãy kiểm tra Đơn hàng trước khi xác nhận để thử lại."
-    : String(message || "Đặt hàng thất bại.");
-  const recoveryAction = uncertain
-    ? '<button class="customer-button secondary" type="button" data-order-success-view="">Kiểm tra đơn hàng</button>'
-    : "";
+  const title = "Chưa thể tạo đơn hàng";
+  const description = String(message || "Đặt hàng thất bại.");
 
   overlay.innerHTML = '<div class="customer-checkout-modal customer-payment-result-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-error-title">'
     + '<button class="customer-payment-modal-close" type="button" aria-label="Đóng cửa sổ" data-payment-modal-close>&times;</button>'
     + '<div class="customer-checkout-modal-icon is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div>'
     + '<h3 id="checkout-error-title">' + title + '</h3>'
     + '<p class="customer-order-success-next-step" role="alert">' + escapeHtml(description) + '</p>'
-    + '<div class="customer-checkout-modal-actions">' + recoveryAction
-    + '<button class="customer-button" type="button" data-payment-modal-close>Đóng</button></div></div>';
+    + '<div class="customer-checkout-modal-actions"><button class="customer-button" type="button" data-payment-modal-close>Đóng</button></div></div>';
   return true;
 }
 
@@ -3678,10 +3678,6 @@ async function renderCheckoutPage() {
             ${isBuyNow ? `<p class="customer-checkout-verification" data-buy-now-verification role="status" aria-live="polite" hidden></p>` : ""}
             <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form" ${isBuyNow || Boolean(cartValidation) ? "disabled" : ""}>Đặt hàng và thanh toán</button>
             <p class="customer-checkout-submit-status" data-checkout-submit-status role="status" aria-live="polite" hidden></p>
-            <div class="customer-checkout-submit-recovery" data-checkout-submit-recovery hidden>
-              <button class="customer-button secondary" type="button" data-checkout-review-orders>Kiểm tra đơn hàng</button>
-              <button class="customer-checkout-retry-confirm" type="button" data-checkout-confirm-no-order>Tôi đã kiểm tra, đơn chưa tạo</button>
-            </div>
           </aside>
         </div>
       </div>
@@ -3939,16 +3935,22 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   if (!form) return;
   const accountId = getCheckoutAccountId();
   const active = activeCheckoutSubmissionAccounts.has(accountId);
-  const storedStatus = getCheckoutAttemptStatus(accountId);
-  const unknown = !active && Boolean(storedStatus);
+  const attempt = getCheckoutAttemptDetails(accountId);
+  const recoveryKey = createCheckoutRecoveryKey(accountId, attempt?.attemptId);
+  const recovering = activeCheckoutRecoveryAttempts.has(recoveryKey);
+  const unknown = !active
+    && Boolean(attempt)
+    && !recovering
+    && (attempt.status === "unknown" || !attempt.attemptId);
   const checkoutShell = form.closest(".customer-checkout-shell");
   const button = checkoutShell?.querySelector("[data-checkout-submit]");
   const status = checkoutShell?.querySelector("[data-checkout-submit-status]");
-  const recovery = checkoutShell?.querySelector("[data-checkout-submit-recovery]");
 
   if (button) {
     button.disabled = !isCheckoutSummaryReady(checkoutSummary)
       || active
+      || recovering
+      || Boolean(attempt)
       || unknown
       || form.dataset.orderSubmitted === "true";
     if (active) button.setAttribute("aria-busy", "true");
@@ -3958,11 +3960,10 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   if (status) {
     status.hidden = !unknown;
     status.dataset.state = unknown ? "unknown" : "";
-    status.textContent = unknown
-      ? "Chưa xác định được lần gửi trước đã tạo đơn hay chưa. Hãy kiểm tra đơn hàng trước khi thử lại."
+    status.innerHTML = unknown
+      ? `${attempt?.attemptId ? "Chưa xác minh được đơn. Nút đặt hàng đang khóa để tránh tạo trùng." : "Lần đặt cũ chưa thể đối soát tự động. Nút đặt hàng đang khóa để tránh tạo trùng."} <a href="#orders" data-checkout-safe-orders>Mở mục Đơn hàng</a>`
       : "";
   }
-  if (recovery) recovery.hidden = !unknown;
 }
 
 function setCheckoutVerificationBusy(form, button, isBusy) {
@@ -3988,12 +3989,17 @@ function initCheckoutForm(container, checkoutSummary) {
   const detailAddressInput = container.querySelector("[data-map-trigger]");
   let currentWardList = [];
 
-  container.querySelector("[data-checkout-review-orders]")?.addEventListener("click", () => navigateToRoute("orders"));
-  container.querySelector("[data-checkout-confirm-no-order]")?.addEventListener("click", () => {
-    if (activeCheckoutSubmissionAccounts.has(checkoutAccountId)) return;
-    clearCheckoutAttemptStatus(checkoutAccountId);
-    syncCheckoutSubmitButtonState(form, checkoutSummary);
+  container.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-checkout-safe-orders]")) return;
+    event.preventDefault();
+    navigateToRoute("orders");
   });
+  const savedAttempt = getCheckoutAttemptDetails(checkoutAccountId);
+  if (savedAttempt && !savedAttempt.attemptId) {
+    syncCheckoutSubmitButtonState(form, checkoutSummary);
+  } else if (savedAttempt?.attemptId) {
+    void recoverCheckoutAttempt(checkoutAccountId, savedAttempt.attemptId, { form, checkoutSummary });
+  }
   syncCheckoutSubmitButtonState(form, checkoutSummary);
 
   function refreshWardOptions(filterText = "") {
@@ -4222,11 +4228,10 @@ function initCheckoutForm(container, checkoutSummary) {
     const fullAddress = [line1, wardName, provinceName, "Việt Nam"].filter(Boolean).join(", ").replace(/,\s*,/g, ",").trim();
     const idempotencyKey = getCheckoutIdempotencyKey(checkoutAccountId);
     activeCheckoutSubmissionAccounts.add(checkoutAccountId);
-    setCheckoutAttemptStatus(checkoutAccountId, "in_flight");
+    setCheckoutAttemptStatus(checkoutAccountId, "in_flight", globalThis.localStorage, idempotencyKey);
     form.dataset.isSubmitting = "true";
     if (submitButton) {
       submitButton.disabled = true;
-      submitButton.classList.add("is-loading");
       submitButton.setAttribute("aria-busy", "true");
     }
     syncCheckoutSubmitButtonState(form, checkoutSummary);
@@ -4260,18 +4265,19 @@ function initCheckoutForm(container, checkoutSummary) {
     } finally {
       activeCheckoutSubmissionAccounts.delete(checkoutAccountId);
       form.dataset.isSubmitting = "false";
-      submitButton?.classList.remove("is-loading");
       submitButton?.removeAttribute("aria-busy");
     }
 
     if (requestError) {
       const uncertain = isAmbiguousCheckoutError(requestError);
-      if (uncertain) setCheckoutAttemptStatus(checkoutAccountId, "unknown");
-      else clearCheckoutAttemptStatus(checkoutAccountId);
+      if (uncertain) {
+        setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey);
+        void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod });
+        return;
+      }
+      clearCheckoutAttemptStatus(checkoutAccountId, globalThis.localStorage, idempotencyKey);
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      openCheckoutFailureModal(uncertain
-        ? "Ch\u01b0a x\u00e1c nh\u1eadn \u0111\u01b0\u1ee3c \u0111\u01a1n. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i."
-        : requestError?.message || "\u0110\u1eb7t h\u00e0ng th\u1ea5t b\u1ea1i.", uncertain);
+      openCheckoutFailureModal(requestError?.message || "\u0110\u1eb7t h\u00e0ng th\u1ea5t b\u1ea1i.");
       return;
     }
 
@@ -4281,40 +4287,137 @@ function initCheckoutForm(container, checkoutSummary) {
     const confirmedOrderId = getOrderSuccessOrderId(confirmedOrder, paymentGuide, payment);
     const confirmedOrderCode = confirmedOrder?.orderCode || confirmedOrder?.order_code || confirmedOrderId;
     if (!confirmedOrderId || !confirmedOrderCode) {
-      setCheckoutAttemptStatus(checkoutAccountId, "unknown");
-      syncCheckoutSubmitButtonState(form, checkoutSummary);
-      openCheckoutFailureModal("M\u00e1y ch\u1ee7 ch\u01b0a x\u00e1c nh\u1eadn m\u00e3 \u0111\u01a1n h\u00e0ng. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i.", true);
+      setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey);
+      void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod });
       return;
     }
 
-    form.dataset.orderSubmitted = "true";
-    clearCheckoutAttemptStatus(checkoutAccountId);
-    clearCheckoutIdempotencyKey(checkoutAccountId);
-    syncCheckoutSubmitButtonState(form, checkoutSummary);
-    openOrderSuccessModal({
-      order: confirmedOrder,
-      orderCode: confirmedOrderCode,
-      paymentMethod,
-      paymentGuide,
-      payment,
-      orderPreview: createCheckoutOrderPreview(confirmedOrder, checkoutSummary, payment, paymentMethod, confirmedOrderId),
-      accountId: checkoutAccountId
+    presentConfirmedCheckout({
+      response,
+      accountId: checkoutAccountId,
+      attemptId: idempotencyKey,
+      form,
+      checkoutSummary,
+      paymentMethod
     });
-
-    if (checkoutSummary.checkoutMode === "buy_now") {
-      clearBuyNowCheckout();
-    } else {
-      const checkedOutItemIds = checkoutSummary.items.map((item) => item.id).filter((id) => id != null).map(String);
-      const currentCart = customerCart.getCachedCart() || layoutState.cart || createEmptyCart();
-      layoutState.cart = removeCheckedOutItemsFromCart(currentCart, checkedOutItemIds);
-      customerCart.setCachedCart(layoutState.cart);
-      syncCustomerCartBadge();
-      refreshCartAfterCheckout(checkoutAccountId);
-    }
   });
 
   form?.setAttribute("id", "checkout-form");
 }
+
+function createCheckoutRecoveryKey(accountId, attemptId) {
+  return `${String(accountId)}:${String(attemptId || "legacy")}`;
+}
+
+async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { force = false } = {}) {
+  const key = createCheckoutRecoveryKey(accountId, attemptId);
+  if (!attemptId || !customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
+  if (confirmedCheckoutAttempts.has(key) || activeCheckoutRecoveryAttempts.has(key)) return false;
+  const completedAt = completedCheckoutRecoveryAttempts.get(key) || 0;
+  if (!force && Date.now() - completedAt < 30000) return false;
+
+  activeCheckoutRecoveryAttempts.add(key);
+  if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
+  const delays = [0, 350, 800, 1600, 3200];
+  let result = null;
+  try {
+    for (const delay of delays) {
+      if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
+      if (!customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
+      try {
+        result = await customerCart.recoverCheckoutAttempt(attemptId);
+      } catch {
+        result = null;
+      }
+      if (result?.status === "confirmed" && result.order) {
+        const presented = presentConfirmedCheckout({
+          response: result,
+          accountId,
+          attemptId,
+          form: context.form,
+          checkoutSummary: context.checkoutSummary,
+          paymentMethod: result.order.paymentMethod || result.order.payment_method || context.paymentMethod
+        });
+        if (presented) return true;
+      }
+    }
+
+    const currentAttempt = getCheckoutAttemptDetails(accountId);
+    if (currentAttempt?.attemptId === attemptId) {
+      setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId);
+      if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
+    }
+    completedCheckoutRecoveryAttempts.set(key, Date.now());
+    return false;
+  } finally {
+    activeCheckoutRecoveryAttempts.delete(key);
+    if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
+  }
+}
+
+function presentConfirmedCheckout({ response, accountId, attemptId, form = null, checkoutSummary = null, paymentMethod = "cod" } = {}) {
+  const order = response?.order;
+  const paymentGuide = response?.payment_guide || response?.paymentGuide || null;
+  const payment = response?.payment || null;
+  const orderId = getOrderSuccessOrderId(order, paymentGuide, payment);
+  const orderCode = order?.orderCode || order?.order_code || orderId;
+  if (!orderId || !orderCode || !customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
+
+  const key = createCheckoutRecoveryKey(accountId, attemptId);
+  if (confirmedCheckoutAttempts.has(key)) return false;
+  const currentAttempt = getCheckoutAttemptDetails(accountId);
+  if (currentAttempt?.attemptId && currentAttempt.attemptId !== attemptId) return false;
+  confirmedCheckoutAttempts.add(key);
+  completedCheckoutRecoveryAttempts.delete(key);
+  clearCheckoutAttemptStatus(accountId, globalThis.localStorage, attemptId);
+  clearCheckoutIdempotencyKey(accountId, globalThis.localStorage, attemptId);
+
+  if (form?.isConnected) {
+    form.dataset.orderSubmitted = "true";
+    syncCheckoutSubmitButtonState(form, checkoutSummary);
+  }
+  const resolvedPaymentMethod = order.paymentMethod || order.payment_method || payment?.method || paymentMethod || "cod";
+  const orderPreview = checkoutSummary
+    ? createCheckoutOrderPreview(order, checkoutSummary, payment, resolvedPaymentMethod, orderId)
+    : null;
+  openOrderSuccessModal({
+    order,
+    orderCode,
+    paymentMethod: resolvedPaymentMethod,
+    paymentGuide,
+    payment,
+    orderPreview,
+    accountId
+  });
+
+  if (checkoutSummary?.checkoutMode === "buy_now") {
+    clearBuyNowCheckout();
+  } else if (checkoutSummary?.items?.length) {
+    const checkedOutItemIds = checkoutSummary.items.map((item) => item.id).filter((id) => id != null).map(String);
+    const currentCart = customerCart.getCachedCart() || layoutState.cart || createEmptyCart();
+    layoutState.cart = removeCheckedOutItemsFromCart(currentCart, checkedOutItemIds);
+    customerCart.setCachedCart(layoutState.cart);
+    syncCustomerCartBadge();
+  }
+  refreshCartAfterCheckout(String(accountId));
+  return true;
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key !== getCheckoutAttemptStorageKey(getCheckoutAccountId())) return;
+  const accountId = getCheckoutAccountId();
+  const attempt = parseCheckoutAttemptDetails(event.newValue) || parseCheckoutAttemptDetails(event.oldValue);
+  if (!attempt?.attemptId || activeCheckoutSubmissionAccounts.has(accountId)) return;
+  void recoverCheckoutAttempt(accountId, attempt.attemptId, {}, { force: !event.newValue });
+});
+
+window.addEventListener("focus", () => {
+  const accountId = getCheckoutAccountId();
+  const attempt = getCheckoutAttemptDetails(accountId);
+  if (attempt?.status === "unknown" && attempt.attemptId) {
+    void recoverCheckoutAttempt(accountId, attempt.attemptId);
+  }
+});
 
 function isAmbiguousCheckoutError(error = {}) {
   const status = Number(error?.status);

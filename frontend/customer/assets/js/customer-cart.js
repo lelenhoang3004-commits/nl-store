@@ -159,9 +159,18 @@ export const customerCart = {
     const response = await customerApi("/cart/checkout", {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
-      body: payload
+      body: payload,
+      timeout: 25000
     });
 
+    return response.data;
+  },
+
+  async recoverCheckoutAttempt(attemptId) {
+    const response = await customerApi(`/orders/my/checkout-attempts/${encodeURIComponent(attemptId)}`, {
+      routeScoped: false,
+      timeout: 4000
+    });
     return response.data;
   }
 };
