@@ -72,7 +72,7 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
       postCount += 1;
       if (postCount === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ message: "Mock inventory failure" }) });
       }
       await new Promise((resolve) => setTimeout(resolve, 700));
@@ -90,9 +90,17 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     const initialCartReads = calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length;
     const actionCalls = () => calls.filter((call) => call.path.endsWith("/cart") || call.path.endsWith("/cart/items"));
 
-    await page.locator("[data-add-to-cart]").first().click();
+    const firstAddButton = page.locator("[data-add-to-cart]").first();
+    await firstAddButton.click();
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "1");
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "1");
+    assert.equal((await firstAddButton.textContent()).trim(), "Thêm giỏ", "the card keeps its action label while the request is pending");
+    assert.equal(await firstAddButton.isEnabled(), true, "the card stays interactive while the request is pending");
+    assert.equal(await firstAddButton.getAttribute("aria-busy"), null);
+    assert.equal(await firstAddButton.locator(".fa-spinner").count(), 0);
+    await firstAddButton.click();
+    await page.waitForTimeout(25);
+    assert.equal(postCount, 1, "repeated clicks on the same item must not create duplicate requests");
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "0");
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "0", "failed writes must rollback the optimistic badge");
     assert.equal(await page.locator(".toast-error").count(), 1, "backend failure should be shown as an error");
@@ -115,15 +123,265 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     const optimisticUiMs = timing.elapsed;
     assert.equal(timing.badge, "1");
     assert.ok(optimisticUiMs < 200, `optimistic UI took ${optimisticUiMs}ms`);
+    assert.equal((await page.locator("[data-add-to-cart]").first().textContent()).trim(), "Thêm giỏ");
+    assert.equal(await page.locator("[data-add-to-cart]").first().isEnabled(), true);
     await page.waitForTimeout(100);
     assert.equal(await page.locator(".toast-success").count(), 0, "do not announce success before the server responds");
     assert.equal(await page.locator("[data-add-to-cart]").nth(1).isEnabled(), true, "other products remain usable while one add is pending");
-    await page.waitForFunction(() => document.querySelector("[data-add-to-cart]")?.getAttribute("aria-busy") !== "true");
+    await page.locator(".toast-success").waitFor({ state: "visible" });
+    assert.equal((await page.locator(".toast-success strong").textContent()).trim(), "Thành công");
+    assert.equal((await page.locator(".toast-success p").textContent()).trim(), "Đã thêm sản phẩm vào giỏ hàng.");
 
     const callsAfter = actionCalls();
     assert.equal(callsAfter.filter((call) => call.path.endsWith("/cart/items") && call.method === "POST").length, 2);
     assert.equal(callsAfter.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, initialCartReads);
     assert.ok((await page.evaluate(() => window.__headerMutationTargets)).every(Boolean), "only the cart badge should mutate inside the header");
+  } finally {
+    await context.close();
+  }
+});
+
+test("variant cards route to selection without POST and add only after size and color are selected", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const variantProduct = { ...product, id: 41, name: "Variant QA item", variantCount: 2, hasVariants: true, stock: 5 };
+  const variants = [
+    { id: 4101, productId: 41, sku: "QA-41-M-BLK", size: "M", color: "Đen", colorCode: "#111111", stock: 3, status: "active", price: 100000, salePrice: null },
+    { id: 4102, productId: 41, sku: "QA-41-L-BLK", size: "L", color: "Đen", colorCode: "#111111", stock: 2, status: "active", price: 100000, salePrice: null }
+  ];
+  const calls = [];
+  const cartWrites = [];
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    calls.push({ path: url.pathname, method: request.method() });
+    let payload = {};
+    if (url.pathname.endsWith("/products/41")) {
+      payload = { data: { product: { ...variantProduct, variants } } };
+    } else if (url.pathname.endsWith("/products")) {
+      payload = { data: { products: [variantProduct], pagination: { page: 1, totalPages: 1, totalItems: 1 } } };
+    } else if (url.pathname.endsWith("/categories")) {
+      payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
+    } else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
+      const body = JSON.parse(request.postData() || "{}");
+      cartWrites.push(body);
+      payload = { data: { cart: { items: [{ id: 1, productId: 41, productName: variantProduct.name, quantity: 1, unitPrice: 100000, totalPrice: 100000, isSelected: true }], totalQuantity: 1, subtotal: 100000 } } };
+    } else if (url.pathname.endsWith("/cart")) {
+      payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    } else if (url.pathname.endsWith("/wishlist")) {
+      payload = { data: { wishlist: [], total: 0 } };
+    } else if (url.pathname.endsWith("/notifications")) {
+      payload = { data: { notifications: [], unreadCount: 0 } };
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-product-card]").first().waitFor({ state: "visible" });
+    await page.locator("[data-add-to-cart]").first().click();
+    await page.locator("[data-product-detail]").waitFor({ state: "visible" });
+    await page.locator("[data-variant-color]").waitFor({ state: "visible" });
+    await page.locator("[data-variant-sizes]").waitFor({ state: "visible" });
+
+    assert.match(page.url(), /#product-detail\/41$/);
+    assert.equal((await page.locator(".toast-error p").filter({ hasText: "Vui lòng chọn size/màu sắc sản phẩm." }).textContent()).trim(), "Vui lòng chọn size/màu sắc sản phẩm.");
+    assert.equal(await page.locator(".toast-error p").filter({ hasText: "Vui lòng chọn size/màu sắc sản phẩm." }).count(), 1);
+    assert.equal(await page.locator("[data-variant-colors]").locator("..").evaluate((element) => element.classList.contains("is-selection-highlighted")), true);
+    await page.waitForFunction(() => {
+      const group = document.querySelector("[data-variant-colors]")?.closest(".product-detail-option-group");
+      if (!group) return false;
+      const rect = group.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    });
+    assert.equal(cartWrites.length, 0, "a card click with variants must not POST to the cart");
+
+    await page.locator("[data-product-detail-add-to-cart]").click();
+    assert.equal(cartWrites.length, 0, "incomplete selection must not POST to the cart");
+    await page.locator("[data-variant-color]").first().click();
+    assert.equal(cartWrites.length, 0, "choosing only a color must not POST to the cart");
+    await page.locator('[data-variant-size="M"]').click();
+    const cartReadsBeforeAdd = calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length;
+    await page.locator("[data-product-detail-add-to-cart]").click();
+    await page.locator(".toast-success p").filter({ hasText: "Đã thêm sản phẩm vào giỏ hàng." }).waitFor({ state: "visible" });
+
+    assert.equal(cartWrites.length, 1);
+    assert.deepEqual({ variantId: cartWrites[0].variantId, size: cartWrites[0].size, color: cartWrites[0].color }, { variantId: 4101, size: "M", color: "Đen" });
+    assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, cartReadsBeforeAdd, "successful POST response should update the cart without an extra GET");
+    assert.equal((await page.locator("[data-product-detail-add-to-cart]").textContent()).trim(), "Thêm vào giỏ");
+  } finally {
+    await context.close();
+  }
+});
+
+test("concurrent add responses cannot let an older cart snapshot overwrite a newer one", async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const firstProduct = { ...product, id: 51, name: "Concurrent QA item one" };
+  const secondProduct = { ...product, id: 52, name: "Concurrent QA item two" };
+  let completedPosts = 0;
+  let resolvePosts;
+  const bothPostsCompleted = new Promise((resolve) => { resolvePosts = resolve; });
+  const calls = [];
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    calls.push({ path: url.pathname, method: request.method() });
+    let payload = {};
+    if (url.pathname.endsWith("/products")) {
+      payload = { data: { products: [firstProduct, secondProduct], pagination: { page: 1, totalPages: 1, totalItems: 2 } } };
+    } else if (url.pathname.endsWith("/categories")) {
+      payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
+    } else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
+      const body = JSON.parse(request.postData() || "{}");
+      const newerSnapshot = Number(body.productId ?? body.product_id) === secondProduct.id;
+      await new Promise((resolve) => setTimeout(resolve, newerSnapshot ? 100 : 350));
+      payload = newerSnapshot
+        ? { data: { cart: { items: [{ id: 1, productId: 51, quantity: 1 }, { id: 2, productId: 52, quantity: 1 }], totalQuantity: 2, subtotal: 200000 } } }
+        : { data: { cart: { items: [{ id: 1, productId: 51, quantity: 1 }], totalQuantity: 1, subtotal: 100000 } } };
+      completedPosts += 1;
+      if (completedPosts === 2) resolvePosts();
+    } else if (url.pathname.endsWith("/cart")) {
+      payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    } else if (url.pathname.endsWith("/wishlist")) {
+      payload = { data: { wishlist: [], total: 0 } };
+    } else if (url.pathname.endsWith("/notifications")) {
+      payload = { data: { notifications: [], unreadCount: 0 } };
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-product-card]").nth(1).waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "0");
+    const cartReadsBeforeAdd = calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length;
+
+    await page.locator("[data-add-to-cart]").nth(0).click();
+    await page.locator("[data-add-to-cart]").nth(1).click();
+    await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
+    await bothPostsCompleted;
+    await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
+
+    const cachedCart = await page.evaluate(async () => {
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-add-to-cart-ux", location.href).href);
+      return customerCart.getCachedCart();
+    });
+    assert.equal(cachedCart.totalQuantity, 2, "a late stale POST response must not replace the newer cached cart");
+    assert.equal(calls.filter((call) => call.path.endsWith("/cart/items") && call.method === "POST").length, 2);
+    assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, cartReadsBeforeAdd, "confirmed POST cart snapshots should not trigger an extra GET");
+    assert.equal(await page.locator(".toast-success").count(), 1, "matching concurrent successes should not duplicate the toast");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a late initial cart read cannot overwrite a confirmed add-to-cart response", async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  let initialCartReadFinished = false;
+  let resolveInitialCartRead;
+  const initialCartRead = new Promise((resolve) => { resolveInitialCartRead = resolve; });
+  const addedCart = { items: [{ id: 31, productId: product.id, quantity: 1 }], totalQuantity: 1, subtotal: product.price };
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    let payload = {};
+    if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, totalItems: 1 } } };
+    else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
+    else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") payload = { data: { cart: addedCart } };
+    else if (url.pathname.endsWith("/cart") && request.method() === "GET") {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      initialCartReadFinished = true;
+      resolveInitialCartRead();
+      payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    } else if (url.pathname.endsWith("/wishlist")) payload = { data: { wishlist: [], total: 0 } };
+    else if (url.pathname.endsWith("/notifications")) payload = { data: { notifications: [], unreadCount: 0 } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-product-card]").first().waitFor({ state: "visible" });
+    assert.equal(initialCartReadFinished, false, "the first cart read is still pending before the customer adds an item");
+
+    await page.locator("[data-add-to-cart]").first().click();
+    await page.locator(".toast-success p").filter({ hasText: "Đã thêm sản phẩm vào giỏ hàng." }).waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-cart-badge]").textContent(), "1");
+    assert.equal(initialCartReadFinished, false, "the add is confirmed before the initial GET returns");
+
+    await initialCartRead;
+    const cachedCart = await page.evaluate(async () => {
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-add-to-cart-ux", location.href).href);
+      return customerCart.getCachedCart();
+    });
+    assert.equal(initialCartReadFinished, true, "the original GET eventually returns its stale empty snapshot");
+    assert.equal(await page.locator("[data-cart-badge]").textContent(), "1", "a late empty GET must not roll back the confirmed badge");
+    assert.equal(cachedCart.totalQuantity, 1, "the confirmed POST cart remains cached after the late GET");
+  } finally {
+    await context.close();
+  }
+});
+
+test("invalid one-dimension variants and sold-out variants never send a cart POST", async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const invalidProducts = [
+    { ...product, id: 61, name: "Size only invalid", stock: 4, variants: [{ id: 6101, sku: "QA-61-M", size: "M", color: null, stock: 4, status: "active" }] },
+    { ...product, id: 62, name: "Color only invalid", stock: 4, variants: [{ id: 6201, sku: "QA-62-BLK", size: null, color: "Đen", stock: 4, status: "active" }] },
+    { ...product, id: 63, name: "Malformed variant", stock: 4, variants: [{ sku: "QA-63", size: "M", color: "Đen", stock: 4, status: "active" }] },
+    { ...product, id: 64, name: "Sold out variant", stock: 0, variants: [{ id: 6401, sku: "QA-64-M-BLK", size: "M", color: "Đen", stock: 0, status: "active" }] }
+  ];
+  const posts = [];
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const productMatch = url.pathname.match(/\/products\/(\d+)$/);
+    let payload = {};
+    if (productMatch) {
+      const detail = invalidProducts.find((item) => item.id === Number(productMatch[1]));
+      payload = { data: { product: detail } };
+    } else if (url.pathname.endsWith("/products")) {
+      payload = { data: { products: invalidProducts.map(({ variants: productVariants, ...item }) => ({ ...item, variantCount: productVariants.length, hasVariants: true })), pagination: { page: 1, totalPages: 1, totalItems: invalidProducts.length } } };
+    } else if (url.pathname.endsWith("/categories")) {
+      payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
+    } else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
+      posts.push(JSON.parse(request.postData() || "{}"));
+      payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    } else if (url.pathname.endsWith("/cart")) {
+      payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    } else if (url.pathname.endsWith("/wishlist")) {
+      payload = { data: { wishlist: [], total: 0 } };
+    } else if (url.pathname.endsWith("/notifications")) {
+      payload = { data: { notifications: [], unreadCount: 0 } };
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    for (const item of invalidProducts) {
+      await page.goto(`${baseUrl}/customer/#product-detail/${item.id}`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-product-detail] h1").filter({ hasText: item.name }).waitFor({ state: "visible" });
+      await page.locator("[data-product-detail-add-to-cart]").waitFor({ state: "attached" });
+      assert.equal(await page.locator("[data-product-detail-add-to-cart]").isDisabled(), true, `${item.name} must not be addable`);
+      assert.equal(posts.length, 0, "invalid or sold-out variant data must not reach the cart API");
+    }
   } finally {
     await context.close();
   }

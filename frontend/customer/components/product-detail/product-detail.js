@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261201-add-to-cart-ux";
 import { notifyWarning } from "../../../assets/js/notify.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
@@ -55,14 +55,15 @@ export async function initProductDetailPage(root = document, productId = "", opt
 function createProductDetailMarkup(product, relatedProducts = []) {
   const images = getProductImages(product);
   const variants = Array.isArray(product.variants) ? product.variants : [];
-  const displayPrice = getInitialProductPrice(product, variants);
+  const selectableVariants = getSelectableVariants(variants);
+  const displayPrice = getInitialProductPrice(product, selectableVariants);
   const activePrice = displayPrice.activePrice;
   const comparePrice = displayPrice.comparePrice;
   const rating = Number(product.rating_average ?? product.ratingAverage ?? product.rating ?? 4.8);
   const reviews = Array.isArray(product.reviews) ? product.reviews : [];
-  const colors = getVariantColors(product, variants);
+  const colors = getVariantColors(product, selectableVariants);
   const variantLabels = getVariantLabels(product);
-  const hasVariantSizes = variants.some((variant) => String(variant.size || "").trim());
+  const hasVariantSizes = selectableVariants.some((variant) => String(variant.size || "").trim());
 
   return `
     <section class="premium-section product-detail" data-product-detail>
@@ -103,12 +104,14 @@ function createProductDetailMarkup(product, relatedProducts = []) {
         ${createProductAttributeBox(product)}
 
         <div class="product-detail-options">
-          ${variants.length ? `
+          ${variants.length && selectableVariants.length ? `
             ${colors.length ? `<div class="product-detail-option-group"><span>Màu sắc</span><div class="product-detail-option-list" data-variant-colors>
               ${colors.map((color) => `<button class="product-detail-option is-color${isLightColorOption(color) ? " is-light-swatch" : ""}" type="button" data-variant-color="${escapeAttr(color.name)}"><i style="background:${escapeAttr(color.code || "#94a3b8")}"></i><span>${escapeHtml(color.name)}</span><span class="product-detail-option-check" aria-hidden="true">&#10003;</span></button>`).join("")}
             </div></div>` : ""}
-            ${hasVariantSizes ? `<div class="product-detail-option-group"><span>${escapeHtml(variantLabels.sizeLabel)}</span><div class="product-detail-option-list" data-variant-sizes>${colors.length ? `<small>${escapeHtml(variantLabels.waitingLabel)}</small>` : createVariantSizeButtons(variants)}</div></div>` : ""}
-          ` : `<div class="product-detail-option-group product-detail-no-variants"><p>Sản phẩm hiện chưa có biến thể.</p></div>`}
+            ${hasVariantSizes ? `<div class="product-detail-option-group"><span>${escapeHtml(variantLabels.sizeLabel)}</span><div class="product-detail-option-list" data-variant-sizes>${colors.length ? `<small>${escapeHtml(variantLabels.waitingLabel)}</small>` : createVariantSizeButtons(selectableVariants)}</div></div>` : ""}
+          ` : variants.length
+            ? `<div class="product-detail-option-group product-detail-no-variants" role="status"><p>Thông tin biến thể của sản phẩm chưa hợp lệ hoặc hiện không còn hàng.</p></div>`
+            : `<div class="product-detail-option-group product-detail-no-variants"><p>Sản phẩm hiện chưa có biến thể.</p></div>`}
           <label class="product-detail-quantity">
             <span>Số lượng</span>
             <div class="product-quantity-control" data-quantity-control>
@@ -239,7 +242,7 @@ function initProductDetailInteractions(root, product, options = {}) {
   const variants = Array.isArray(product.variants) ? product.variants : [];
   const galleryIsSelectable = isSelectableGalleryProduct(product, variants);
   const variantLabels = getVariantLabels(product);
-  const activeVariants = variants.filter((variant) => variant.status === "active");
+  const activeVariants = getSelectableVariants(variants);
   const requiresColor = Boolean(root.querySelector("[data-variant-colors]"));
   const requiresSize = activeVariants.some((variant) => String(variant.size || "").trim());
   const thumbs = root.querySelector(".product-detail-thumbs");
@@ -311,6 +314,12 @@ function initProductDetailInteractions(root, product, options = {}) {
     group?.classList.remove("is-invalid");
   }
 
+  function clearSelectionHighlight(type) {
+    const selector = type === "color" ? "[data-variant-colors]" : "[data-variant-sizes]";
+    const group = root.querySelector(selector)?.closest(".product-detail-option-group");
+    group?.classList.remove("is-selection-highlighted");
+  }
+
   function clearSelectionErrors() {
     clearSelectionError("color");
     clearSelectionError("size");
@@ -326,10 +335,8 @@ function initProductDetailInteractions(root, product, options = {}) {
   function focusSelectionGroup(group) {
     if (!group) return;
     group.scrollIntoView({ behavior: "smooth", block: "center" });
-    window.setTimeout(() => {
-      const focusTarget = group.querySelector("button:not(:disabled), input:not(:disabled)") || group;
-      focusTarget.focus?.({ preventScroll: true });
-    }, 180);
+    const focusTarget = group.querySelector("button:not(:disabled), input:not(:disabled)") || group;
+    focusTarget.focus?.({ preventScroll: true });
   }
 
   function updateVariantStockUi(stock) {
@@ -359,8 +366,10 @@ function initProductDetailInteractions(root, product, options = {}) {
     if (qtyIncBtn) qtyIncBtn.disabled = maxStock <= 0 || quantity >= maxStock;
     if (qtyDecBtn) qtyDecBtn.disabled = quantity <= 1;
     quantityInput.disabled = maxStock <= 0;
-    const waitingForVariant = variants.length && !selectedVariant;
-    const shouldDisableAction = !waitingForVariant && (maxStock <= 0 || quantity < 1 || quantity > maxStock);
+    const hasPurchasableVariant = activeVariants.some((variant) => Number(variant.stock) > 0);
+    const waitingForVariant = hasPurchasableVariant && !selectedVariant;
+    const noPurchasableVariant = variants.length > 0 && !hasPurchasableVariant;
+    const shouldDisableAction = noPurchasableVariant || (!waitingForVariant && (maxStock <= 0 || quantity < 1 || quantity > maxStock));
     if (addButton) addButton.disabled = shouldDisableAction;
     if (buyNowButton) buyNowButton.disabled = shouldDisableAction;
   }
@@ -395,6 +404,16 @@ function initProductDetailInteractions(root, product, options = {}) {
   function validateProductSelection() {
     clearSelectionErrors();
     if (variants.length) {
+      const availableVariants = activeVariants.filter((variant) => Number(variant.stock) > 0);
+      if (!availableVariants.length) {
+        notifyWarning("Sản phẩm này đã hết hàng.");
+        return null;
+      }
+      if (requiresColor && selectedColor
+        && !availableVariants.some((variant) => variant.color === selectedColor)) {
+        notifyWarning("Màu sắc này hiện đã hết hàng.");
+        return null;
+      }
       const missingColor = requiresColor && !selectedColor;
       const missingSize = requiresSize && !selectedVariant;
       if (missingColor || missingSize) {
@@ -411,12 +430,21 @@ function initProductDetailInteractions(root, product, options = {}) {
       }
 
       if (!selectedVariant) {
-        const candidates = selectedColor ? getAvailableVariantsForColor(selectedColor) : activeVariants;
-        selectedVariant = candidates.find((variant) => Number(variant.stock || 0) > 0) || candidates[0] || null;
+        notifyWarning("Vui lòng chọn size/màu sắc sản phẩm.");
+        return null;
+      }
+      if (!isSelectableVariant(selectedVariant) || !activeVariants.some((variant) => String(variant.id) === String(selectedVariant.id))) {
+        notifyWarning("Phiên bản sản phẩm không hợp lệ. Vui lòng chọn lại size và màu sắc.");
+        return null;
+      }
+      if (Number(selectedVariant.stock || 0) <= 0) {
+        notifyWarning("Sản phẩm này đã hết hàng");
+        return null;
       }
 
-      if (!selectedVariant || Number(selectedVariant.stock || 0) <= 0) {
-        notifyWarning("Sản phẩm này đã hết hàng");
+      if ((requiresColor && selectedVariant.color !== selectedColor)
+        || (requiresSize && !String(selectedVariant.size || "").trim())) {
+        notifyWarning("Vui lòng chọn size/màu sắc sản phẩm.");
         return null;
       }
     }
@@ -443,6 +471,7 @@ function initProductDetailInteractions(root, product, options = {}) {
       selectedVariant = available.find((variant) => variant.size === sizeButton.dataset.variantSize) || null;
       sizeTarget.querySelectorAll("[data-variant-size]").forEach((item) => item.classList.toggle("is-selected", item === sizeButton));
       clearSelectionError("size");
+      clearSelectionHighlight("size");
       const stock = Number(selectedVariant?.stock || 0);
       updateVariantStockUi(stock);
       if (stock > 0) quantity = 1; else quantity = 0;
@@ -455,6 +484,7 @@ function initProductDetailInteractions(root, product, options = {}) {
     selectedVariant = null;
     root.querySelectorAll("[data-variant-color]").forEach((item) => item.classList.toggle("is-selected", item === button));
     clearSelectionError("color");
+    clearSelectionHighlight("color");
     const available = getAvailableVariantsForColor(selectedColor);
     const sizeTarget = root.querySelector("[data-variant-sizes]");
 
@@ -467,15 +497,20 @@ function initProductDetailInteractions(root, product, options = {}) {
       return;
     }
 
-    selectedVariant = available.find((variant) => Number(variant.stock || 0) > 0) || available[0] || null;
-    const stock = Number(selectedVariant?.stock || 0);
-    updateVariantStockUi(stock);
-    if (stock > 0) quantity = 1; else quantity = 0;
-    syncQuantityToStock(stock);
+    selectedVariant = null;
+    renderQuantity();
   }));
 
   if (variants.length && !requiresColor) {
     bindSizeButtons(activeVariants);
+  }
+
+  if (options.focusVariantSelection && variants.length) {
+    const selectionGroups = [...root.querySelectorAll("[data-variant-colors], [data-variant-sizes]")]
+      .map((selector) => selector.closest(".product-detail-option-group"))
+      .filter(Boolean);
+    selectionGroups.forEach((group) => group.classList.add("is-selection-highlighted"));
+    focusSelectionGroup(selectionGroups[0]);
   }
 
   quantityInput?.addEventListener("input", (e) => handleQuantityChange(e.target.value));
@@ -525,6 +560,8 @@ function initProductDetailInteractions(root, product, options = {}) {
       selected_image_url: !validation.variant && galleryIsSelectable ? selectedImageUrl : null
     });
   });
+
+  renderQuantity();
 }
 
 function getVariantLabels(product = {}) {
@@ -536,9 +573,22 @@ function getVariantLabels(product = {}) {
 }
 
 function getVariantColors(product = {}, variants = []) {
-  const colors = Array.isArray(product.colors) ? product.colors : [];
-  if (colors.length) return colors;
   return [...new Map(variants.filter((variant) => String(variant.color || "").trim()).map((variant) => [variant.color, { name: variant.color, code: variant.colorCode || variant.color_code || "#94a3b8" }])).values()];
+}
+
+function getSelectableVariants(variants = []) {
+  return (Array.isArray(variants) ? variants : []).filter((variant) =>
+    String(variant?.status || "").toLowerCase() === "active" && isSelectableVariant(variant)
+  );
+}
+
+function isSelectableVariant(variant = {}) {
+  const id = Number(variant.id);
+  const stock = Number(variant.stock);
+  return Number.isInteger(id) && id > 0
+    && Boolean(String(variant.size || "").trim())
+    && Boolean(String(variant.color || "").trim())
+    && Number.isInteger(stock) && stock >= 0;
 }
 
 function createVariantSizeButtons(variants = []) {
@@ -660,7 +710,11 @@ function mapRelatedProduct(product = {}) {
     rating: Number(product.ratingAverage ?? product.rating_average ?? product.rating ?? 4.8),
     sold: Number(product.sold || 0),
     badge: salePrice ? "GIẢM GIÁ" : "MỚI",
-    inStock: Number(product.stock || 0) > 0
+    inStock: Number(product.stock || 0) > 0,
+    stock: Number(product.stock || 0),
+    variantCount: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)),
+    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)) > 0),
+    variants: Array.isArray(product.variants) ? product.variants : []
   };
 }
 

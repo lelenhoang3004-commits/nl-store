@@ -37,6 +37,11 @@ export function normalizeProductCardData(product = {}) {
     selectedImageUrl: globalThis.normalizeImageUrl?.(product.selectedImageUrl || product.selected_image_url || product.image) ?? (product.selectedImageUrl || product.selected_image_url || product.image || defaultProduct.image),
     variantCount: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)),
     hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)) > 0),
+    hasVariantMetadata: product.hasVariants !== undefined
+      || product.has_variants !== undefined
+      || product.variantCount !== undefined
+      || product.variant_count !== undefined
+      || Array.isArray(product.variants),
     isWishlist: Boolean(product.isWishlist),
     isCompare: Boolean(product.isCompare)
   };
@@ -53,7 +58,11 @@ export function createProductCard(product) {
   const fallbackImage = escapeHtml(globalThis.FASHION_IMAGE_PLACEHOLDER || "");
 
   return `
-    <article class="product-card ds-hover" data-product-card="${item.id}">
+    <article class="product-card ds-hover" data-product-card="${item.id}"
+      data-product-has-variant-metadata="${item.hasVariantMetadata ? "true" : "false"}"
+      data-product-has-variants="${item.hasVariants ? "true" : "false"}"
+      data-product-variant-count="${Number(item.variantCount || 0)}"
+      data-product-stock="${Number(item.stock || 0)}">
       <div class="product-card-media-wrap">
         <a class="product-media" href="#product-detail/${item.id}" aria-label="${escapeHtml(item.name)}">
           <span class="product-badge-cluster">

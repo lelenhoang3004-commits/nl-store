@@ -3,6 +3,7 @@ import { getCartErrorMessage } from "./cart-error-message.js";
 
 let cachedCart = null;
 let cachedAccountId = null;
+let cartAddRevision = 0;
 
 function getAccountId() {
   const user = customerAuth.getUser();
@@ -22,6 +23,26 @@ function rememberCart(cart, requestedAccountId = getAccountId()) {
   cachedAccountId = accountId;
   cachedCart = cart || createEmptyCart();
   return cachedCart;
+}
+
+function rememberCartAfterAdd(cart, requestedAccountId = getAccountId()) {
+  const accountId = getAccountId();
+  if (!customerAuth.isAuthenticated() || accountId == null) {
+    clearCachedCart();
+    return createEmptyCart();
+  }
+  if (requestedAccountId !== accountId) return createEmptyCart();
+
+  if (cachedAccountId === accountId && getCartTotalQuantity(cachedCart) > getCartTotalQuantity(cart)) {
+    return cachedCart;
+  }
+  return rememberCart(cart, requestedAccountId);
+}
+
+function getCartTotalQuantity(cart = {}) {
+  const totalQuantity = Number(cart.totalQuantity ?? cart.total_quantity);
+  if (Number.isFinite(totalQuantity)) return Math.max(0, totalQuantity);
+  return (Array.isArray(cart.items) ? cart.items : []).reduce((total, item) => total + Number(item.quantity || 0), 0);
 }
 
 function clearCachedCart() {
@@ -53,7 +74,14 @@ export const customerCart = {
     }
 
     const requestedAccountId = getAccountId();
+    const requestedRevision = cartAddRevision;
     const response = await customerApi("/cart", options);
+    if (requestedRevision !== cartAddRevision
+      && requestedAccountId === getAccountId()
+      && cachedAccountId === requestedAccountId
+      && cachedCart) {
+      return cachedCart;
+    }
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -64,7 +92,8 @@ export const customerCart = {
       body: payload
     });
 
-    return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
+    cartAddRevision += 1;
+    return rememberCartAfterAdd(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
   async updateQuantity(itemId, quantity) {

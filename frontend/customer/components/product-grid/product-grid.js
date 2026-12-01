@@ -1,4 +1,4 @@
-import { createProductCard, createProductCardSkeleton, initProductCard } from "../product-card/product-card.js";
+import { createProductCard, createProductCardSkeleton, initProductCard } from "../product-card/product-card.js?v=20261201-add-to-cart-ux";
 
 export function createProductGrid(options = {}) {
   const {

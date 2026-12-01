@@ -38,9 +38,12 @@ test("adding an existing wishlist product remains idempotent", async () => {
   const productRepository = {
     async findById(productId) { return productId === 9 ? items[0] : null; }
   };
-  const service = new WishlistService(repository, productRepository);
+  const variantRepository = {
+    async countByProductIds() { return new Map([[9, 2]]); }
+  };
+  const service = new WishlistService(repository, productRepository, variantRepository);
 
-  assert.deepEqual(await service.addProduct(7, 9), { items, total: 1 });
-  assert.deepEqual(await service.addProduct(7, 9), { items, total: 1 });
+  assert.deepEqual(await service.addProduct(7, 9), { items: [{ ...items[0], variantCount: 2, hasVariants: true }], total: 1 });
+  assert.deepEqual(await service.addProduct(7, 9), { items: [{ ...items[0], variantCount: 2, hasVariants: true }], total: 1 });
   assert.equal(insertCalls, 2);
 });

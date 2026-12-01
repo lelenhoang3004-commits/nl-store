@@ -1,11 +1,11 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
-import { createProductCard, initProductCard } from "../../components/product-card/product-card.js";
-import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-flash-sale-pagination";
+import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
+import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-add-to-cart-ux";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261201-add-to-cart-ux";
 import { clearCheckoutIdempotencyKey, getCheckoutIdempotencyKey } from "./checkout-idempotency.js";
 import { buildOrderTimeline } from "./order-timeline.js";
 import { validateCheckoutValues } from "./checkout-validation.js";
@@ -94,7 +94,7 @@ async function findProvinceByCode(provinceCode) {
 let productDetailModulePromise = null;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261201-add-to-cart-ux");
   return productDetailModulePromise;
 }
 
@@ -154,7 +154,9 @@ const layoutState = {
 let optimisticCartAddQuantity = 0;
 let activeCartAddCount = 0;
 let cartAddRequestsOverlapped = false;
+let cartAddBestResponse = null;
 const activeCartAddKeys = new Set();
+let pendingVariantSelectionProductId = "";
 
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
@@ -887,11 +889,15 @@ function renderRoute() {
 }
 
 async function renderProductDetailRoute(id) {
+  const focusVariantSelection = pendingVariantSelectionProductId === String(id);
+  if (focusVariantSelection) pendingVariantSelectionProductId = "";
+
   try {
     const { createProductDetailPage, initProductDetailPage } = await getProductDetailModule();
     layoutState.main.replaceChildren();
     layoutState.main.innerHTML = createProductDetailPage(id);
     const detailInit = initProductDetailPage(layoutState.main, id, {
+      focusVariantSelection,
       onAddToCart: async (payload) => {
         await handleAddToCartPayload(payload);
       },
@@ -5164,6 +5170,7 @@ function mapWishlistProductForCard(product = {}) {
   const price = Number(product.salePrice ?? product.sale_price ?? product.price ?? product.unitPrice ?? 0);
   const originalPrice = Number(product.price ?? product.unitPrice ?? product.comparePrice ?? product.sale_price ?? 0);
   const discount = originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0;
+  const variantCount = Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0));
 
   return {
     id: product.id || product.product_id || product.productId || "",
@@ -5178,6 +5185,10 @@ function mapWishlistProductForCard(product = {}) {
     sold: Number(product.sold || 0),
     badge: discount > 0 ? "GIẢM GIÁ" : "YÊU THÍCH",
     inStock: Number(product.stock || product.stock_qty || product.quantity || 0) > 0,
+    stock: Number(product.stock || product.stock_qty || product.quantity || 0),
+    variantCount,
+    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? variantCount > 0),
+    variants: Array.isArray(product.variants) ? product.variants : [],
     isWishlist: true
   };
 }
@@ -5259,10 +5270,28 @@ function syncWishlistToggleButtons() {
 
 async function handleAddToCart(productId, button = null) {
   if (!productId) return;
+
+  const productCard = button?.closest?.("[data-product-card]");
+  const productStock = Number(productCard?.dataset?.productStock);
+  if (Number.isFinite(productStock) && productStock <= 0) {
+    notifyError("Sản phẩm này đã hết hàng.");
+    return;
+  }
+
+  const hasVariantMetadata = productCard?.dataset?.productHasVariantMetadata === "true";
+  const hasVariants = productCard?.dataset?.productHasVariants === "true"
+    || Number(productCard?.dataset?.productVariantCount || 0) > 0;
+  if (!hasVariantMetadata || hasVariants) {
+    pendingVariantSelectionProductId = String(productId);
+    notifyError("Vui lòng chọn size/màu sắc sản phẩm.", { duration: 6000 });
+    navigateToRoute(`product-detail/${encodeURIComponent(productId)}`);
+    return;
+  }
+
   await handleAddToCartPayload({
     productId,
     quantity: 1
-  }, { button });
+  });
 }
 
 async function handleProductCardBuyNow(button) {
@@ -5529,7 +5558,7 @@ function mapBuyNowItemForCheckout(item = {}) {
   };
 }
 
-async function handleAddToCartPayload(payload, { button = null } = {}) {
+async function handleAddToCartPayload(payload) {
   if (!customerAuth.isAuthenticated()) {
     notifyError("Vui lòng đăng nhập trước khi thêm vào giỏ hàng.");
     navigateToRoute('login');
@@ -5540,38 +5569,52 @@ async function handleAddToCartPayload(payload, { button = null } = {}) {
   const addKey = [payload?.productId ?? payload?.product_id, payload?.variantId ?? payload?.variant_id ?? "base", payload?.size || "", payload?.color || ""].join("|");
   if (activeCartAddKeys.has(addKey)) return;
 
-  activeCartAddKeys.add(addKey);
-  if (activeCartAddCount > 0) cartAddRequestsOverlapped = true;
-  activeCartAddCount += 1;
-  optimisticCartAddQuantity += Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
-  const buttonLabel = button?.textContent;
-  if (button) {
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
-    button.textContent = "Đang thêm…";
+  if (activeCartAddCount === 0) {
+    cartAddRequestsOverlapped = false;
+    cartAddBestResponse = null;
+  } else {
+    cartAddRequestsOverlapped = true;
   }
+
+  activeCartAddKeys.add(addKey);
+  activeCartAddCount += 1;
+  const optimisticQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
+  optimisticCartAddQuantity += optimisticQuantity;
   syncCustomerCartBadge();
 
   try {
-    layoutState.cart = await customerCart.addItem(payload);
-    notifySuccess("Đã thêm vào giỏ hàng.");
+    const confirmedCart = await customerCart.addItem(payload);
+    if (cartAddRequestsOverlapped) {
+      if (!cartAddBestResponse || getCartTotalQuantity(confirmedCart) >= getCartTotalQuantity(cartAddBestResponse)) {
+        cartAddBestResponse = confirmedCart;
+      }
+    } else {
+      layoutState.cart = confirmedCart;
+      optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - optimisticQuantity);
+    }
+    notifySuccess("Đã thêm sản phẩm vào giỏ hàng.");
   } catch (error) {
+    optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - optimisticQuantity);
     notifyError(getCartErrorMessage(error));
   } finally {
-    optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - (Number.isFinite(quantity) && quantity > 0 ? quantity : 1));
     activeCartAddKeys.delete(addKey);
     activeCartAddCount = Math.max(0, activeCartAddCount - 1);
-    if (button) {
-      button.disabled = false;
-      button.removeAttribute("aria-busy");
-      button.textContent = buttonLabel || "Thêm giỏ";
+    if (activeCartAddCount === 0) {
+      if (cartAddRequestsOverlapped && cartAddBestResponse) {
+        layoutState.cart = cartAddBestResponse;
+        optimisticCartAddQuantity = 0;
+      }
+      cartAddRequestsOverlapped = false;
+      cartAddBestResponse = null;
     }
     syncCustomerCartBadge();
-    if (activeCartAddCount === 0 && cartAddRequestsOverlapped) {
-      cartAddRequestsOverlapped = false;
-      refreshCart({ routeScoped: false }).then(syncCustomerCartBadge);
-    }
   }
+}
+
+function getCartTotalQuantity(cart = {}) {
+  const totalQuantity = Number(cart.totalQuantity ?? cart.total_quantity);
+  if (Number.isFinite(totalQuantity)) return Math.max(0, totalQuantity);
+  return (Array.isArray(cart.items) ? cart.items : []).reduce((total, item) => total + Number(item.quantity || 0), 0);
 }
 
 async function refreshCart({ routeScoped = true } = {}) {

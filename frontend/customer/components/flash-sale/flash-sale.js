@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261201-add-to-cart-ux";
 
 export function createFlashSaleSection(options = {}) {
   const {

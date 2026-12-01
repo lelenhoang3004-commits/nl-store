@@ -203,6 +203,25 @@
   border-color: #fca5a5;
 }
 
+.product-detail-option-group.is-selection-highlighted .product-detail-option-list {
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 40%, transparent);
+  outline-offset: 4px;
+  animation: product-option-highlight 1.4s ease-in-out 2;
+}
+
+@keyframes product-option-highlight {
+  50% {
+    outline-color: color-mix(in srgb, var(--color-primary) 75%, transparent);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-primary) 10%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .product-detail-option-group.is-selection-highlighted .product-detail-option-list {
+    animation: none;
+  }
+}
+
 .product-detail-option {
   position: relative;
   display: inline-flex;

@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js";
+import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
 import { createHeroComponent, initHeroComponent } from "../components/hero/hero.js?v=20260730-hero-refresh";
 import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js";
 import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js";
