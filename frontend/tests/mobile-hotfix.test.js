@@ -56,6 +56,55 @@ test("product pagination follows result totals and stays compact", () => {
   assert.equal(createProductPaginationModel({ page: 1, limit: 10, totalItems: 0, totalPages: 7 }, 0).totalPages, 1);
 });
 
+test("homepage flash sale pagination renders products on every page", async () => {
+  const context = await browser.newContext({ viewport: { width: 1584, height: 1000 } });
+  try {
+    const products = Array.from({ length: 7 }, (_, index) => ({
+      id: index + 1,
+      name: `Sản phẩm sale ${index + 1}`,
+      categoryName: "Thời trang",
+      price: 200000,
+      salePrice: 150000,
+      stock: 8,
+      sold: index + 1,
+      ratingAverage: 4.8
+    }));
+    await context.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/products")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { products, pagination: { page: 1, limit: 20, totalItems: products.length, totalPages: 1 } } })
+        });
+      }
+      if (url.pathname.endsWith("/categories")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [], pagination: { page: 1, totalItems: 0, totalPages: 1 } } }) });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+    });
+
+    const page = await context.newPage();
+    await page.goto(`${server.baseUrl}/customer/index.html#home`, { waitUntil: "domcontentloaded" });
+    const saleGrid = page.locator("#promotion [data-product-grid]");
+    await saleGrid.locator(".product-card").nth(4).waitFor({ state: "visible" });
+    assert.equal(await saleGrid.locator(".product-card").count(), 5);
+    const firstPageProducts = await saleGrid.locator(".product-card").allTextContents();
+
+    await page.locator("#promotion .product-pagination .product-page-btn").nth(2).click();
+    await page.locator("#promotion .product-pagination [aria-current='page']").filter({ hasText: "2" }).waitFor({ state: "visible" });
+    assert.equal(await saleGrid.locator(".product-card").count(), 2);
+    const secondPageProducts = await saleGrid.locator(".product-card").allTextContents();
+    assert.ok(secondPageProducts.every((product) => !firstPageProducts.includes(product)), "page two must show products outside page one");
+
+    await page.locator("#promotion .product-pagination .product-page-btn").nth(1).click();
+    await page.locator("#promotion .product-pagination [aria-current='page']").filter({ hasText: "1" }).waitFor({ state: "visible" });
+    assert.equal(await saleGrid.locator(".product-card").count(), 5);
+  } finally {
+    await context.close();
+  }
+});
+
 test("admin product pagination follows filtered product metadata", async () => {
   assert.deepEqual(createProductPaginationModel({ page: 1, limit: 10, totalItems: 8, totalPages: 5 }, 8), {
     page: 1, pageSize: 10, totalItems: 8, totalPages: 1, hasPreviousPage: false, hasNextPage: false

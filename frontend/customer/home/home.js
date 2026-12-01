@@ -635,7 +635,7 @@ function rerenderHomeSection(section, page, options = {}) {
   const items = getHomeSectionItems(section, data?.products || [], categories);
   const totalPages = getHomeSectionTotalPages(section, items);
   homeSectionPages[section] = Math.min(Math.max(1, Number(page || 1)), totalPages);
-  const sectionId = { flashSale: "flash-sale", featured: "featured-product", newArrival: "new-arrival", bestSeller: "best-seller", jewelry: "jewelry" }[section];
+  const sectionId = { flashSale: "promotion", featured: "featured-product", newArrival: "new-arrival", bestSeller: "best-seller", jewelry: "jewelry" }[section];
   const sectionNode = document.getElementById(sectionId);
   const current = sectionNode?.querySelector("[data-product-grid-shell]");
   if (!sectionNode || !current || !data) return;
