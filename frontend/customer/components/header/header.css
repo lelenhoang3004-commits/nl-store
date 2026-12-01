@@ -376,12 +376,17 @@
 }
 
 @media (max-width: 560px) {
+  .customer-header {
+    min-height: 98px;
+  }
+
   .customer-header-inner {
     min-height: 72px;
+    row-gap: 8px;
   }
 
   .store-logo small,
-  .header-icon-button[aria-label="Wishlist"] {
+  .header-icon-button[href="#wishlist"] {
     display: none;
   }
 
@@ -425,7 +430,7 @@
 
   .header-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     justify-items: center;
     gap: 6px;
     width: 100%;
@@ -438,11 +443,17 @@
   }
 
   .header-login-button {
-    grid-column: 1 / -1;
-    justify-self: stretch;
+    grid-column: auto;
+    justify-self: center;
+    width: 34px;
+    min-width: 34px;
     min-height: 34px;
-    width: 100%;
+    padding: 0;
     justify-content: center;
+  }
+
+  .header-login-button span {
+    display: none;
   }
 }
 
@@ -468,14 +479,17 @@
   }
 
   .header-actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
   }
 
   .header-icon-button,
-  .user-menu-button {
+  .user-menu-button,
+  .header-login-button {
     width: 30px;
+    min-width: 30px;
     height: 30px;
+    min-height: 30px;
   }
 }
 

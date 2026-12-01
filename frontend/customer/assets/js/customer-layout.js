@@ -382,7 +382,11 @@ function bootstrapCustomerWebsite() {
   customerAuth.restoreSession().finally(() => {
     settled = true;
     renderOnce();
-    Promise.all([refreshCart({ routeScoped: false }), refreshWishlist({ routeScoped: false })]).then(renderHeader).catch(() => {});
+    const activeRoute = normalizeRoute(window.location.hash);
+    const cartRefresh = ["cart", "checkout"].includes(activeRoute)
+      ? Promise.resolve(layoutState.cart)
+      : refreshCart({ routeScoped: false });
+    Promise.all([cartRefresh, refreshWishlist({ routeScoped: false })]).then(renderHeader).catch(() => {});
   });
 
   const firstRoute = normalizeRoute(window.location.hash) || "home";
@@ -676,7 +680,11 @@ function bindGlobalEvents() {
     const now = Date.now();
     if (now - layoutState.lastAuthChangedTime < 400) return;
     layoutState.lastAuthChangedTime = now;
-    Promise.all([refreshCart(), refreshWishlist()]).finally(() => {
+    const activeRoute = normalizeRoute(window.location.hash);
+    const cartRefresh = ["cart", "checkout"].includes(activeRoute)
+      ? Promise.resolve(layoutState.cart)
+      : refreshCart();
+    Promise.all([cartRefresh, refreshWishlist()]).finally(() => {
       renderHeader();
       if (protectedRoutes.has(normalizeRoute(window.location.hash))) {
         renderRoute();
@@ -1987,7 +1995,11 @@ async function renderCartPage() {
     return;
   }
 
-  layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartSkeleton());
+  const cachedCart = customerCart.getCachedCart();
+  const cachedItems = Array.isArray(cachedCart?.items) ? cachedCart.items : [];
+  layoutState.main.innerHTML = renderPageShell("Giỏ hàng", cachedItems.length
+    ? renderCartCachePreview(cachedItems)
+    : renderCartSkeleton());
 
   try {
     const cart = await customerCart.load();
@@ -2100,7 +2112,12 @@ async function renderCartPage() {
 
     bindCartPageEvents();
   } catch (error) {
-    layoutState.main.innerHTML = renderPageShell("Giỏ hàng", `
+    const cachedItems = Array.isArray(cachedCart?.items) ? cachedCart.items : [];
+    layoutState.main.innerHTML = renderPageShell("Giỏ hàng", cachedItems.length ? `
+      ${renderCartCachePreview(cachedItems, "Chưa đồng bộ được giỏ hàng. Đây là bản xem trước gần nhất; hãy thử tải lại trước khi thao tác.")}
+      <div class="customer-cart-sync-error" role="alert">${escapeHtml(error?.message || "Không thể cập nhật giỏ hàng.")}</div>
+      <button class="customer-button" type="button" data-cart-retry>Thử lại</button>
+    ` : `
       <div class="customer-cart-empty-state">
         <div class="customer-cart-empty-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
         <h2>Không thể tải giỏ hàng</h2>
@@ -2113,6 +2130,16 @@ async function renderCartPage() {
       renderCartPage();
     });
   }
+}
+
+function renderCartCachePreview(items, status = "Đang đồng bộ bản xem trước với giỏ hàng hiện tại…") {
+  return `
+    <section class="customer-cart-cache-preview" data-cart-cache-preview aria-live="polite">
+      <p class="customer-cart-cache-status"><span class="customer-cart-cache-spinner" aria-hidden="true"></span>${escapeHtml(status)}</p>
+      <h2>Giỏ hàng gần đây</h2>
+      <ul>${items.map((item) => `<li><span>${escapeHtml(item.productName || "Sản phẩm")}</span><strong>× ${Math.max(0, Number(item.quantity) || 0)}</strong></li>`).join("")}</ul>
+    </section>
+  `;
 }
 
 function renderCartSkeleton() {
@@ -3962,6 +3989,7 @@ function initCheckoutForm(container, checkoutSummary) {
         clearBuyNowCheckout();
       } else {
         layoutState.cart = createEmptyCart();
+        customerCart.clearCachedCart();
         renderHeader();
       }
       openOrderSuccessModal({ order: response?.order || null, orderCode: response?.order?.orderCode || response?.order?.id || "DON HANG", paymentMethod, paymentGuide: response?.payment_guide || response?.paymentGuide || null, payment: response?.payment || null });

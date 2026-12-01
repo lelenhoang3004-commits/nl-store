@@ -1,10 +1,16 @@
 .categories-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px;
   width: 100%;
+  min-width: 0;
   max-width: 1440px;
   margin: 0 auto;
   padding: 4px 0 24px;
+}
+
+.admin-main:has(.categories-page) {
+  min-width: 0;
 }
 
 .categories-hero {
@@ -1177,6 +1183,8 @@
 
 /* Category list card/action refinement. Presentation only. */
 .admin-category-table-surface {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 0;
   padding: 0;
   overflow: hidden;
@@ -1187,6 +1195,7 @@
 }
 
 .admin-category-table-header {
+  min-width: 0;
   padding: 17px 18px;
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 78%, transparent);
   background: var(--color-card);
@@ -1364,10 +1373,12 @@
 
 /* Keep the unified card clipping while allowing action menus to breathe inside the table area. */
 .admin-category-table-card {
+  min-width: 0;
   overflow: visible;
 }
 
 .admin-category-table-scroll {
+  min-width: 0;
   overflow-x: auto;
   overflow-y: visible;
 }

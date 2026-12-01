@@ -1,23 +1,26 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { createProductGrid } from "../customer/components/product-grid/product-grid.js";
 import { createProductPaginationModel } from "../admin/products/pagination.js";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
 let browser;
 let server;
+let useWebKit = false;
 
 before(async () => {
   server = await startFrontendTestServer();
-  const candidates = [
+  useWebKit = process.env.HOTFIX_BROWSER === "webkit";
+  const engine = useWebKit ? webkit : chromium;
+  const candidates = useWebKit ? [] : [
     process.env.CHROMIUM_PATH,
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   ].filter(Boolean);
   const executablePath = candidates.find((candidate) => existsSync(candidate));
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  browser = await engine.launch({ headless: true, ...(!useWebKit && executablePath ? { executablePath } : {}) });
 });
 
 after(async () => {
@@ -25,6 +28,9 @@ after(async () => {
 });
 
 test("product pagination follows result totals and stays compact", () => {
+  const noProducts = createProductGrid({ items: [], totalPages: 9, pageSize: 10, serverPaginated: true, onPageChange: "changePage" });
+  assert.doesNotMatch(noProducts, /class="product-pagination"/);
+
   const products = Array.from({ length: 10 }, (_, index) => ({ id: index + 1, name: `Product ${index + 1}` }));
   const onePage = createProductGrid({ items: products, totalPages: 1, pageSize: 10, serverPaginated: true, onPageChange: "changePage" });
   assert.doesNotMatch(onePage, /class="product-pagination"/);
@@ -59,14 +65,127 @@ test("admin product pagination follows filtered product metadata", async () => {
   });
 });
 
+test("cached customer cart appears before a delayed revalidation and stays account scoped", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let cartReads = 0;
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion-customer-access-token", "mock-access-token");
+      localStorage.setItem("fashion-customer-session-access-token", "mock-session-token");
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 77, fullName: "Mock Customer" }));
+      localStorage.setItem("fashion_auth_session", "true");
+    });
+    const page = await context.newPage();
+    await page.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/cart") && route.request().method() === "GET") {
+        cartReads += 1;
+        if (cartReads > 1) await new Promise((resolve) => setTimeout(resolve, 900));
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { cart: { items: [{ id: 31, productName: "Áo mock trong giỏ", quantity: 2, unitPrice: 100000, totalPrice: 200000, isSelected: true }], totalQuantity: 2, subtotal: 200000 } } })
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+    });
+    await page.goto(`${server.baseUrl}/customer/#cart`, { waitUntil: "domcontentloaded", timeout: 7000 });
+    await page.locator(".customer-cart-item:not(.customer-cart-skeleton-item)").waitFor({ timeout: 7000 });
+    assert.equal(cartReads, 1);
+
+    await page.evaluate(() => { window.location.hash = "#home"; });
+    await page.waitForFunction(() => location.hash === "#home");
+    await page.evaluate(() => { window.location.hash = "#cart"; });
+    await page.locator("[data-cart-cache-preview]").waitFor({ state: "visible", timeout: 500 });
+    assert.match(await page.locator("[data-cart-cache-preview]").innerText(), /Áo mock trong giỏ/);
+    assert.equal(await page.locator(".customer-cart-empty-state").count(), 0);
+    await page.locator(".customer-cart-item:not(.customer-cart-skeleton-item)").waitFor({ timeout: 3000 });
+    assert.equal(cartReads, 2);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a delayed cart response from a previous account cannot replace the current account cache", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let cartReads = 0;
+  let resolveInitialCart;
+  const initialCartRead = new Promise((resolve) => { resolveInitialCart = resolve; });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion-customer-access-token", "mock-access-token");
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 77, fullName: "First Customer" }));
+    });
+    const page = await context.newPage();
+    await page.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/cart") && route.request().method() === "GET") {
+        cartReads += 1;
+        if (cartReads === 1) {
+          resolveInitialCart();
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } }) });
+        }
+        if (cartReads === 2) await new Promise((resolve) => setTimeout(resolve, 500));
+        const name = cartReads === 2 ? "Giỏ cũ tài khoản 77" : "Giỏ mới tài khoản 88";
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ success: true, data: { cart: { items: [{ id: cartReads, productName: name, quantity: 1, isSelected: true }], totalQuantity: 1, subtotal: 100000 } } })
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+    });
+    await page.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await initialCartRead;
+    await page.waitForTimeout(50);
+    const result = await page.evaluate(async () => {
+      const moduleUrl = new URL("./assets/js/customer-cart.js", location.href);
+      const { customerCart } = await import(moduleUrl.href);
+      const oldAccountRequest = customerCart.load();
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 88, fullName: "Second Customer" }));
+      const currentAccountCart = await customerCart.load();
+      const oldAccountCart = await oldAccountRequest;
+      return {
+        currentName: currentAccountCart.items[0]?.productName,
+        staleItemCount: oldAccountCart.items.length,
+        cachedName: customerCart.getCachedCart()?.items[0]?.productName
+      };
+    });
+    assert.equal(cartReads, 3);
+    assert.deepEqual(result, { currentName: "Giỏ mới tài khoản 88", staleItemCount: 0, cachedName: "Giỏ mới tài khoản 88" });
+  } finally {
+    await context.close();
+  }
+});
+
 test("mobile chatbot avoids auto-focus, iOS input zoom, and keyboard overlap", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const sentMessages = [];
   try {
-    await page.route("https://nl-store.onrender.com/**", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ success: true, data: { products: [], categories: [], pagination: { page: 1, limit: 10, totalItems: 0, totalPages: 0 } } })
-    }));
+    await page.addInitScript(() => {
+      sessionStorage.setItem("newsletterPopupClosed", "true");
+      const viewport = new EventTarget();
+      Object.defineProperties(viewport, {
+        height: { configurable: true, writable: true, value: window.innerHeight },
+        offsetTop: { configurable: true, writable: true, value: 0 },
+        width: { configurable: true, writable: true, value: window.innerWidth },
+        scale: { configurable: true, writable: true, value: 1 }
+      });
+      Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
+      window.__testVisualViewport = viewport;
+    });
+    await page.route("https://nl-store.onrender.com/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/chatbot/message")) {
+        sentMessages.push(JSON.parse(route.request().postData() || "{}").message);
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { reply: "Phản hồi kiểm thử", suggestions: [] } }) });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { products: [], categories: [], pagination: { page: 1, limit: 10, totalItems: 0, totalPages: 0 } } })
+      });
+    });
     await page.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
     const toggle = page.locator("[data-chatbot-toggle]");
     await toggle.waitFor({ state: "visible" });
@@ -83,49 +202,123 @@ test("mobile chatbot avoids auto-focus, iOS input zoom, and keyboard overlap", a
     assert.ok(initial.panel.top >= 0 && initial.panel.right <= 390 && initial.panel.bottom <= 844);
 
     await page.locator("[data-chatbot-close]").click();
-    await page.evaluate(() => {
-      const action = document.createElement("button");
-      action.dataset.checkoutSubmit = "";
-      action.style.cssText = "position:fixed;right:0;bottom:0;width:110px;height:90px";
-      document.body.append(action);
-      window.dispatchEvent(new Event("scroll"));
-    });
-    await page.locator("[data-nl-chatbot].is-over-action").waitFor({ state: "attached" });
-    assert.equal(await toggle.evaluate((element) => getComputedStyle(element).visibility), "hidden");
-    await page.locator("[data-checkout-submit]").evaluate((element) => element.remove());
-    await page.locator("[data-nl-chatbot].is-over-action").waitFor({ state: "detached" });
+    for (const selector of ["[data-page-btn]", "[data-add-to-cart]", "[data-buy-now]", "[data-checkout-submit]"]) {
+      const attribute = selector.slice(1, -1);
+      await page.evaluate((dataAttribute) => {
+        const action = document.createElement("button");
+        action.setAttribute(dataAttribute, "test");
+        action.style.cssText = "position:fixed;right:0;bottom:0;width:110px;height:90px";
+        document.body.append(action);
+        window.dispatchEvent(new Event("scroll"));
+      }, attribute);
+      await page.locator("[data-nl-chatbot].is-over-action").waitFor({ state: "attached" });
+      assert.equal(await toggle.evaluate((element) => getComputedStyle(element).visibility), "hidden", `chatbot must move away from ${selector}`);
+      await page.locator(selector).last().evaluate((element) => element.remove());
+      await page.locator("[data-nl-chatbot].is-over-action").waitFor({ state: "detached" });
+    }
     await toggle.click();
+
+    for (let index = 0; index < 5; index += 1) {
+      await input.fill(`Câu hỏi kiểm thử số ${index + 1} về sản phẩm và kích thước`);
+      await page.locator("[data-chatbot-send]").click();
+      await page.waitForFunction((expected) => [...document.querySelectorAll(".nl-chatbot-message.is-bot .nl-chatbot-text")].filter((element) => element.innerText.includes("Phản hồi kiểm thử")).length >= expected, index + 1, { timeout: 4000 });
+      await page.waitForFunction(() => !document.querySelector("[data-chatbot-send]").disabled, null, { timeout: 4000 });
+    }
+    assert.equal(sentMessages.length, 5);
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await page.locator("[data-chatbot-send]").isDisabled(), false);
+    const messageScroll = await page.locator("[data-chatbot-messages]").evaluate((element) => ({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+    assert.ok(messageScroll.scrollHeight > messageScroll.clientHeight, `chat transcript should scroll within its panel: ${JSON.stringify(messageScroll)}`);
 
     await input.focus();
     await page.evaluate(() => {
-      const root = document.querySelector("[data-nl-chatbot]");
-      root.style.setProperty("--nl-chatbot-visual-height", "300px");
-      root.style.setProperty("--nl-chatbot-visual-offset", "0px");
-      root.style.setProperty("--nl-chatbot-keyboard-gap", "544px");
-      root.classList.add("is-keyboard-open");
+      window.__testVisualViewport.offsetTop = 12;
+      window.__testVisualViewport.height = 300;
+      window.__testVisualViewport.dispatchEvent(new Event("resize"));
     });
+    await page.locator("[data-nl-chatbot].is-keyboard-open").waitFor();
     const keyboardPanel = await page.locator(".nl-chatbot-panel").boundingBox();
-    assert.ok(keyboardPanel.y >= 0 && keyboardPanel.y + keyboardPanel.height <= 300, `chat panel must fit above the simulated keyboard: ${JSON.stringify(keyboardPanel)}`);
+    const keyboardControls = await page.evaluate(() => {
+      const rect = (selector) => {
+        const { top, bottom, left, right } = document.querySelector(selector).getBoundingClientRect();
+        return { top, bottom, left, right };
+      };
+      const root = document.querySelector("[data-nl-chatbot]");
+      return {
+        visualHeight: getComputedStyle(root).getPropertyValue("--nl-chatbot-visual-height").trim(),
+        visualOffset: getComputedStyle(root).getPropertyValue("--nl-chatbot-visual-offset").trim(),
+        keyboardGap: getComputedStyle(root).getPropertyValue("--nl-chatbot-keyboard-gap").trim(),
+        close: rect("[data-chatbot-close]"), input: rect("[data-chatbot-input]"), send: rect("[data-chatbot-send]"),
+        messagesOverflow: getComputedStyle(document.querySelector("[data-chatbot-messages]")).overflowY
+      };
+    });
+    assert.ok(keyboardPanel.y >= 12 && keyboardPanel.y + keyboardPanel.height <= 312, `chat panel must fit within the simulated visual viewport: ${JSON.stringify(keyboardPanel)}`);
+    assert.deepEqual([keyboardControls.visualHeight, keyboardControls.visualOffset, keyboardControls.keyboardGap], ["300px", "12px", "532px"]);
+    assert.ok([keyboardControls.close, keyboardControls.input, keyboardControls.send].every((rect) => rect.top >= 12 && rect.bottom <= 312), `chat controls must remain visible: ${JSON.stringify(keyboardControls)}`);
+    assert.equal(keyboardControls.messagesOverflow, "auto");
+
+    await page.evaluate(() => {
+      window.__testVisualViewport.offsetTop = 0;
+      window.__testVisualViewport.height = window.innerHeight;
+      window.__testVisualViewport.dispatchEvent(new Event("resize"));
+    });
+    await page.locator("[data-nl-chatbot].is-keyboard-open").waitFor({ state: "detached" });
+    const restoredViewport = await page.evaluate(() => {
+      const root = document.querySelector("[data-nl-chatbot]");
+      return [
+        getComputedStyle(root).getPropertyValue("--nl-chatbot-visual-height").trim(),
+        getComputedStyle(root).getPropertyValue("--nl-chatbot-visual-offset").trim(),
+        getComputedStyle(root).getPropertyValue("--nl-chatbot-keyboard-gap").trim()
+      ];
+    });
+    assert.deepEqual(restoredViewport, ["844px", "0px", "0px"]);
+    await input.blur();
+    await page.locator("[data-chatbot-close]").click();
+    assert.equal(await page.locator("[data-nl-chatbot]").evaluate((element) => element.classList.contains("is-open")), false);
   } finally {
     await page.close();
   }
 });
 
 test("mobile checkout summary follows the shipping and payment form", async () => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
-    await page.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
-    const order = await page.evaluate(() => {
-      const layout = document.createElement("div");
-      layout.className = "customer-checkout-layout";
-      const form = document.createElement("div"); form.className = "customer-checkout-form-card";
-      const summary = document.createElement("aside"); summary.className = "customer-checkout-summary-card";
-      layout.append(form, summary); document.body.append(layout);
-      return { form: getComputedStyle(form).order, summary: getComputedStyle(summary).order };
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion-customer-access-token", "mock-access-token");
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 78, fullName: "QA Customer", email: "qa@example.invalid" }));
     });
-    assert.ok(Number(order.summary) >= Number(order.form));
+    const page = await context.newPage();
+    await page.route("**/api/v1/**", async (route) => {
+      const url = new URL(route.request().url());
+      const cart = { items: [{ id: 1, productId: 1, productName: "Áo thử nghiệm", quantity: 1, unitPrice: 100000, totalPrice: 100000, isSelected: true, variantStock: 5 }], totalQuantity: 1, subtotal: 100000 };
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: url.pathname.endsWith("/cart") ? { cart } : {} }) });
+    });
+    await page.route("https://www.google.com/**", (route) => route.abort());
+    await page.goto(`${server.baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-payment-group]").waitFor({ state: "visible" });
+    const mobile = await page.evaluate(() => {
+      const form = document.querySelector(".customer-checkout-form-card");
+      const delivery = form.querySelector(":scope > .customer-checkout-section-title");
+      const payment = form.querySelector("[data-checkout-payment-group]");
+      const summary = document.querySelector(".customer-checkout-summary-card");
+      const total = summary.querySelector(".customer-checkout-total");
+      const submit = summary.querySelector("[data-checkout-submit]");
+      const top = (element) => element.getBoundingClientRect().top;
+      return { delivery: top(delivery), payment: top(payment), paymentBottom: payment.getBoundingClientRect().bottom, summary: top(summary), total: top(total), submit: top(submit) };
+    });
+    assert.ok(mobile.delivery < mobile.payment && mobile.paymentBottom <= mobile.summary, `shipping and payment must precede the order summary: ${JSON.stringify(mobile)}`);
+    assert.ok(mobile.summary < mobile.total && mobile.total < mobile.submit, `summary must precede total and submit: ${JSON.stringify(mobile)}`);
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const desktop = await page.evaluate(() => {
+      const form = document.querySelector(".customer-checkout-form-card").getBoundingClientRect();
+      const summary = document.querySelector(".customer-checkout-summary-card").getBoundingClientRect();
+      return { formX: form.x, summaryX: summary.x, formTop: form.top, summaryTop: summary.top, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
+    });
+    assert.ok(desktop.formX < desktop.summaryX && Math.abs(desktop.formTop - desktop.summaryTop) < 20, `desktop checkout columns should remain side by side: ${JSON.stringify(desktop)}`);
+    assert.ok(desktop.scrollWidth <= desktop.clientWidth + 1);
   } finally {
-    await page.close();
+    await context.close();
   }
 });
 
@@ -138,11 +331,31 @@ test("mobile payment QR dialog can scroll while keeping its close control sticky
       const close = document.createElement("button"); close.className = "customer-payment-modal-close";
       const content = document.createElement("div"); content.style.height = "1000px"; modal.append(close, content); document.body.append(modal);
       const style = getComputedStyle(modal);
-      return { maxHeight: parseFloat(style.maxHeight), overflowY: style.overflowY, closePosition: getComputedStyle(close).position };
+      const overflowY = style.overflowY;
+      const closePosition = getComputedStyle(close).position;
+      const initialTop = close.getBoundingClientRect().top;
+      modal.scrollTop = 500;
+      const closeRect = close.getBoundingClientRect();
+      const modalRect = modal.getBoundingClientRect();
+      close.addEventListener("click", () => modal.remove());
+      close.click();
+      return {
+        modalHeight: modalRect.height,
+        overflowY,
+        closePosition,
+        initialTop,
+        closeTopAfterScroll: closeRect.top,
+        modalTop: modalRect.top,
+        modalBottom: modalRect.bottom,
+        closeVisibleAfterScroll: closeRect.top >= modalRect.top - 1 && closeRect.bottom <= modalRect.bottom + 1,
+        closeActionWorks: !modal.isConnected
+      };
     });
-    assert.ok(result.maxHeight <= 640);
+    assert.ok(result.modalHeight <= 640, `payment modal must stay within the mobile viewport: ${result.modalHeight}px`);
     assert.equal(result.overflowY, "auto");
     assert.equal(result.closePosition, "sticky");
+    assert.ok(result.closeVisibleAfterScroll, `close action should stay in the scrolled modal viewport: ${JSON.stringify(result)}`);
+    assert.equal(result.closeActionWorks, true);
   } finally {
     await page.close();
   }
@@ -166,5 +379,47 @@ test("admin product filters fit mobile width and wide table scrolls inside its c
     assert.ok(measurements.inputRight <= 320);
   } finally {
     await page.close();
+  }
+});
+
+test("customer mobile header remains compact, fits, and keeps its menu usable", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  let desktop;
+  try {
+    await page.route("https://nl-store.onrender.com/**", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: {} })
+    }));
+    await page.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.locator(".customer-header").waitFor();
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      const bounds = await page.evaluate(() => {
+        const header = document.querySelector(".customer-header").getBoundingClientRect();
+        return { height: header.height, right: header.right, pageWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
+      });
+      assert.ok(bounds.height <= 108, `mobile header is too tall at ${width}px: ${bounds.height}px`);
+      assert.ok(bounds.right <= width && bounds.pageWidth <= bounds.clientWidth + 1, `header overflows at ${width}px`);
+    }
+    const menuButton = page.locator("[data-customer-menu-toggle]");
+    await menuButton.click();
+    assert.equal(await page.locator("[data-customer-nav]").evaluate((element) => getComputedStyle(element).display), "flex");
+    await page.close();
+
+    desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await desktop.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    const desktopHeader = await desktop.evaluate(() => ({
+      height: document.querySelector(".customer-header").getBoundingClientRect().height,
+      navDisplay: getComputedStyle(document.querySelector("[data-customer-nav]")).display,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth
+    }));
+    assert.ok(desktopHeader.height <= 90, `desktop header height changed unexpectedly: ${desktopHeader.height}px`);
+    assert.equal(desktopHeader.navDisplay, "flex");
+    assert.ok(desktopHeader.scrollWidth <= desktopHeader.clientWidth + 1);
+  } finally {
+    await page.close().catch(() => {});
+    await desktop?.close();
   }
 });

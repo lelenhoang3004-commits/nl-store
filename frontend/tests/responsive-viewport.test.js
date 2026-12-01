@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
 let baseUrl = process.env.RESPONSIVE_BASE_URL?.replace(/\/$/, "") || "";
@@ -35,13 +35,18 @@ before(async () => {
     frontendServer = await startFrontendTestServer();
     baseUrl = frontendServer.baseUrl;
   }
-  const chromeCandidates = [
-    process.env.CHROMIUM_PATH,
-    "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-  ].filter(Boolean);
-  const executablePath = chromeCandidates.find((candidate) => existsSync(candidate));
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  const engine = process.env.RESPONSIVE_BROWSER === "webkit" ? webkit : chromium;
+  const browserOptions = {};
+  if (engine === chromium) {
+    const chromeCandidates = [
+      process.env.CHROMIUM_PATH,
+      "C:/Program Files/Google/Chrome/Application/chrome.exe",
+      "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+    ].filter(Boolean);
+    const executablePath = chromeCandidates.find((candidate) => existsSync(candidate));
+    if (executablePath) browserOptions.executablePath = executablePath;
+  }
+  browser = await engine.launch({ headless: true, ...browserOptions });
 });
 after(async () => {
   try { await browser?.close(); } finally { await frontendServer?.close(); }
@@ -53,6 +58,11 @@ for (const [name, route] of routes) {
     const pageErrors = [];
     try {
       page.on("pageerror", (error) => pageErrors.push(error.message));
+      await page.route("https://nl-store.onrender.com/**", (route) => route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: { products: [], categories: [], product: null, pagination: { page: 1, limit: 20, totalItems: 0, totalPages: 0 } } })
+      }));
       await page.goto(`${baseUrl}${route}`, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(250);
 
@@ -91,5 +101,54 @@ test("customer layout reflows after portrait-to-landscape resize", async () => {
     }
   } finally {
     await page.close();
+  }
+});
+
+test("authenticated admin pages stay within the viewport from phone to desktop", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion_admin_access_token", "responsive-mock-token");
+      localStorage.setItem("fashion_admin_user", JSON.stringify({ id: 1, name: "QA Admin", email: "admin@example.invalid", role: "ADMIN" }));
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/v1/**", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: {} })
+    }));
+
+    const adminRoutes = [
+      "dashboard", "categories", "products", "products/1", "users", "orders", "orders/1",
+      "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline"
+    ];
+    const adminWidths = [320, 360, 390, 430, 768, 1024, 1280, 1440];
+    for (const route of adminRoutes) {
+      await page.goto(`${baseUrl}/admin/#${route}`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-router-page]").waitFor({ state: "visible" });
+      await page.waitForTimeout(40);
+      assert.notEqual(await page.locator("[data-router-page]").innerText(), "", `${route} should render its admin page`);
+      for (const width of adminWidths) {
+        await page.setViewportSize({ width, height: 900 });
+        const dimensions = await page.evaluate(() => ({
+          clientWidth: document.documentElement.clientWidth,
+          pageWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
+        }));
+        assert.ok(dimensions.pageWidth <= dimensions.clientWidth + 1, `${route} overflows at ${width}px (${dimensions.pageWidth}px > ${dimensions.clientWidth}px)`);
+        if (route === "categories" && width === 320) {
+          const table = await page.locator(".admin-category-table-scroll").evaluate((element) => ({
+            clientWidth: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+            right: element.getBoundingClientRect().right
+          }));
+          assert.ok(table.scrollWidth > table.clientWidth && table.right <= width, `category table must scroll inside its card on mobile: ${JSON.stringify(table)}`);
+        }
+      }
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
   }
 });
