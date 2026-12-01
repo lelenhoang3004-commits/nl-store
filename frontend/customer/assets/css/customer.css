@@ -967,6 +967,10 @@
   color: #b45309;
 }
 
+.customer-checkout-submit-status[data-state="submitting"] {
+  color: #1d4ed8;
+}
+
 .customer-checkout-submit-recovery {
   display: flex;
   flex-wrap: wrap;

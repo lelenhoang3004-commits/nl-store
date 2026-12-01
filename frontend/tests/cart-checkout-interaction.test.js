@@ -841,7 +841,9 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     await submit.click();
     await page.waitForFunction(() => document.querySelector("[data-checkout-form]")?.dataset.isSubmitting === "true");
     assert.equal(await page.locator("[data-order-success-modal]").count(), 0, "no modal should appear while the order is not confirmed");
-    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "slow requests should not show a checkout wait message");
+    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), true, "customers should receive immediate feedback while checkout is being confirmed");
+    assert.equal(await page.locator("[data-checkout-submit-status]").getAttribute("data-state"), "submitting");
+    assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /Đang xác nhận đơn hàng/);
     assert.equal(await submit.isDisabled(), true, "the active request remains protected from duplicate submission");
     assert.equal(await submit.getAttribute("aria-busy"), "true");
     assert.equal((await submit.textContent()).trim(), originalLabel);

@@ -3954,11 +3954,11 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   }
 
   if (status) {
-    status.hidden = !unknown;
-    status.dataset.state = unknown ? "unknown" : "";
+    status.hidden = !unknown && !active;
+    status.dataset.state = unknown ? "unknown" : active ? "submitting" : "";
     status.textContent = unknown
       ? "Chưa xác định được lần gửi trước đã tạo đơn hay chưa. Hãy kiểm tra đơn hàng trước khi thử lại."
-      : "";
+      : active ? "Đang xác nhận đơn hàng..." : "";
   }
   if (recovery) recovery.hidden = !unknown;
 }
