@@ -842,7 +842,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
             orderCode: "ORD-QA-502",
             amount: 330000,
             transferContent: "NL ORDQA502",
-            qrCodeUrl: "assets/images/payments/bank-personal-qr.652d95dcd1730fad.png",
+            qrCodeUrl: "assets/images/payments/bank-personal-qr.png",
             bank: { bankName: "MB Bank", accountName: "QA ACCOUNT", accountNumber: "123456789" }
           }
         } })

@@ -2,8 +2,8 @@ import crypto from "node:crypto";
 import { appConfig } from "../../config/app.config.js";
 
 const MOMO_PERSONAL_QR_IMAGE = "assets/images/payments/momo-personal-qr.png";
-const MOMO_PERSONAL_QR_CROP_IMAGE = "assets/images/payments/momo-personal-qr-crop.75ab63ae843c37c2.png";
-const BANK_PERSONAL_QR_IMAGE = "assets/images/payments/bank-personal-qr.652d95dcd1730fad.png";
+const MOMO_PERSONAL_QR_CROP_IMAGE = "assets/images/payments/momo-personal-qr-crop.png";
+const BANK_PERSONAL_QR_IMAGE = "assets/images/payments/bank-personal-qr.png";
 
 const DEFAULT_BANK_CONFIG = Object.freeze({
   bankName: "MB Bank",
