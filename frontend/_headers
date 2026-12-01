@@ -25,3 +25,9 @@
 /customer/assets/images/hero/*.webp
   Cache-Control: public, max-age=31536000, immutable
 
+/customer/assets/images/payments/bank-personal-qr.652d95dcd1730fad.png
+  Cache-Control: public, max-age=31536000, immutable
+
+/customer/assets/images/payments/momo-personal-qr-crop.75ab63ae843c37c2.png
+  Cache-Control: public, max-age=31536000, immutable
+

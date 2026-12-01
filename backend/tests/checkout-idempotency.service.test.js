@@ -49,7 +49,7 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, ide
     repository,
     { async updateInventory() { return true; } },
     {},
-    { async notifyAdmin() { calls.notifications += 1; } },
+    { async notifyAdminMany(payloads) { calls.notifications += payloads.length; } },
     idempotencyRepository,
     async (callback) => callback({}),
     idempotencyEnabled

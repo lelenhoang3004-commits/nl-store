@@ -225,6 +225,44 @@ export class NotificationRepository extends BaseRepository {
     return result.insertId;
   }
 
+  async createMany(payloads, connection = null) {
+    const notifications = Array.isArray(payloads) ? payloads : [];
+    if (!notifications.length) return 0;
+
+    const values = notifications.map((payload) => {
+      const audience = normalizeAudience(payload.audience || (payload.userId ? "CUSTOMER" : "ADMIN"));
+      const type = normalizeType(payload.type, audience);
+      const eventKey = payload.eventKey || payload.dedupeKey || null;
+      const recipientUserId = payload.recipientUserId || payload.userId || null;
+      return [
+        recipientUserId,
+        recipientUserId,
+        payload.role || null,
+        payload.targetType || (recipientUserId ? "user" : "role"),
+        audience,
+        type,
+        payload.title,
+        payload.message,
+        payload.link || null,
+        payload.relatedId || null,
+        payload.expiresAt || null,
+        payload.status || "active",
+        eventKey,
+        eventKey
+      ];
+    });
+    const rowPlaceholders = notifications.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)").join(", ");
+    const hasEventKey = values.some((row) => row[12]);
+    const executor = connection || this.client.getPool();
+    const [result] = await executor.execute(
+      `INSERT INTO notifications (user_id, recipient_user_id, role, target_type, audience, type, title, message, link, related_id, expires_at, status, dedupe_key, event_key, is_read)
+      VALUES ${rowPlaceholders}
+      ${hasEventKey ? "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)" : ""}`,
+      normalizeSqlParams(values.flat())
+    );
+    return result.affectedRows;
+  }
+
   async findWishlistUserIds(productId, connection = null) {
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(

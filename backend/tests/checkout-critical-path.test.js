@@ -35,8 +35,25 @@ test("order detail inserts are batched without dropping or reordering cart lines
   assert.deepEqual(calls[1].values, [77, 101, "Product 101", "SKU-101", "/image-101.webp", null, null, null, 1, 1100, 0, 1100]);
 });
 
+test("active cart upsert returns the existing id in one statement", async () => {
+  const calls = [];
+  const repository = new CartRepository({});
+  const connection = {
+    async execute(sql, values) {
+      calls.push({ sql, values });
+      return [{ insertId: 33 }];
+    }
+  };
+
+  assert.equal(await repository.createActiveCart(9, connection), 33);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID\(id\)/);
+  assert.deepEqual(calls[0].values, [9]);
+});
+
 test("checkout locks shared products once in stable order and decrements aggregate stock once", async () => {
   const lockCalls = [];
+  const dbCalls = [];
   const variantUpdates = [];
   const productUpdates = [];
   const products = new Map([
@@ -52,28 +69,29 @@ test("checkout locks shared products once in stable order and decrements aggrega
     { id: 2, productId: 20, variantId: null, quantity: 2, unitPrice: 200000, totalPrice: 400000, isSelected: true, productName: "Simple product", productSku: "P-20", productImageUrl: "/p20.webp" },
     { id: 3, productId: 10, variantId: 201, variantKey: "v201", size: "M", color: "Black", quantity: 2, unitPrice: 100000, totalPrice: 200000, isSelected: true, productName: "Variant product", productSku: "P-10", productImageUrl: "/p10.webp" }
   ];
+  let createdOrderPayload;
   const repository = {
-    async createActiveCart() { return 33; },
-    async findSelectedItemsByCartId() { return selectedItems; },
-    async findProductForUpdate(productId) { lockCalls.push(`product:${productId}`); return products.get(Number(productId)); },
-    async createOrder() { return 501; },
-    async createOrderDetails() {},
-    async addOrderHistory() {},
-    async createPaymentTransaction() { return 601; },
-    async addPaymentHistory() {},
-    async updateProductInventory(productId, quantity) { productUpdates.push([productId, quantity]); return true; },
-    async deleteItems() {},
-    async findOrderById() { return { toJSON: () => ({ id: 501, orderCode: "ORD-QA-501", status: "pending", paymentMethod: "cod", grandTotal: 530000 }) }; }
+    async createActiveCart() { dbCalls.push("cart upsert"); return 33; },
+    async findSelectedItemsByCartId() { dbCalls.push("selected cart items"); return selectedItems; },
+    async findProductForUpdate(productId) { dbCalls.push("product lock"); lockCalls.push(`product:${productId}`); return products.get(Number(productId)); },
+    async createOrder(payload) { dbCalls.push("order insert"); createdOrderPayload = payload; return 501; },
+    async createOrderDetails() { dbCalls.push("order details batch"); },
+    async addOrderHistory() { dbCalls.push("order history"); },
+    async createPaymentTransaction() { dbCalls.push("payment insert"); return 601; },
+    async addPaymentHistory() { dbCalls.push("payment history"); },
+    async updateProductInventory(productId, quantity) { dbCalls.push("product inventory"); productUpdates.push([productId, quantity]); return true; },
+    async deleteItems() { dbCalls.push("cart cleanup"); },
+    async findOrderById() { throw new Error("checkout response should not re-read the inserted order"); }
   };
   const variantsRepository = {
-    async findById(id) { lockCalls.push(`variant:${id}`); return variants.get(Number(id)); },
-    async updateInventory(id, quantity) { variantUpdates.push([Number(id), quantity]); return true; }
+    async findById(id) { dbCalls.push("variant lock"); lockCalls.push(`variant:${id}`); return variants.get(Number(id)); },
+    async updateInventory(id, quantity) { dbCalls.push("variant inventory"); variantUpdates.push([Number(id), quantity]); return true; }
   };
   const service = new CartService(
     repository,
     variantsRepository,
     { async validateVoucher() { return null; } },
-    { async notifyAdmin() {} },
+    { async notifyAdminMany(payloads) { dbCalls.push(`admin notification batch:${payloads.length}`); } },
     {},
     async (callback) => callback({}),
     false
@@ -88,7 +106,15 @@ test("checkout locks shared products once in stable order and decrements aggrega
     paymentMethod: "cod"
   });
 
-  assert.equal(result.order.orderCode, "ORD-QA-501");
+  assert.equal(result.order.orderCode, createdOrderPayload.orderCode);
+  assert.equal(result.order.id, 501);
+  assert.equal(result.order.customerId, 9);
+  assert.equal(result.order.customerEmail, "qa@example.invalid");
+  assert.equal(result.order.status, "pending");
+  assert.equal(result.order.grandTotal, 700000);
+  assert.equal(result.order.createdAt, null, "the immediate checkout result does not wait for a timestamp-only reread");
+  assert.equal(dbCalls.length, 17, "three checkout lines use 17 serialized repository round trips in this mock path");
+  assert.equal(dbCalls.filter((call) => call.startsWith("admin notification batch:")).length, 1);
   assert.deepEqual(lockCalls, ["product:10", "variant:201", "variant:202", "product:20"]);
   assert.deepEqual(variantUpdates, [[202, 1], [201, 2]]);
   assert.deepEqual(productUpdates, [[10, 3], [20, 2]]);

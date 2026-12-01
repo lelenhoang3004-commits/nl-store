@@ -2580,38 +2580,21 @@ function canChangePaymentMethod(payment = {}, guide = {}) {
   return !paid && !payment?.customerReportedPaymentAt && !guide?.customerReportedPaymentAt && status !== "processing";
 }
 
-function openCheckoutPendingModal(paymentMethod = "cod") {
+function openCheckoutFailureModal(message, uncertain = false) {
   closeOrderSuccessModal({ clearTimer: true });
-
-  const method = normalizePaymentMethodValue(paymentMethod);
-  const isOnlinePayment = method !== "cod";
-  const paymentContent = isOnlinePayment
-    ? '<section class="customer-payment-guide customer-payment-pending-guide" aria-label="Thông tin thanh toán đang chuẩn bị">'
-      + '<div class="customer-payment-qr-placeholder"><i class="fa-solid fa-qrcode" aria-hidden="true"></i>'
-      + '<span>Mã QR chính xác sẽ hiện sau khi máy chủ xác nhận đơn.</span></div>'
-      + '<p class="customer-payment-guide-note">' + escapeHtml(getPaymentMethodLabel(method))
-      + ' · Chưa có giao dịch hoặc mã QR nào được xác nhận.</p></section>'
-    : '<p class="customer-payment-guide-note is-cod-note">Thông báo đặt hàng sẽ hiện ngay sau khi máy chủ lưu đơn.</p>';
 
   const overlay = document.createElement("div");
   overlay.className = "customer-checkout-modal-backdrop";
   overlay.dataset.orderSuccessModal = "true";
-  overlay.dataset.modalState = "processing";
+  overlay.dataset.modalState = uncertain ? "unknown" : "error";
   overlay.dataset.orderId = "";
-  overlay.innerHTML = '<div class="customer-checkout-modal customer-payment-result-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-processing-title" aria-busy="true">'
-    + '<button class="customer-payment-modal-close" type="button" aria-label="Đóng cửa sổ" data-payment-modal-close>&times;</button>'
-    + '<div class="customer-checkout-modal-icon is-pending"><i class="fa-regular fa-clock" aria-hidden="true"></i></div>'
-    + '<h3 id="checkout-processing-title">Đang xác nhận đơn hàng</h3>'
-    + '<p class="customer-order-success-next-step" role="status" aria-live="polite">Đơn hàng đang được ghi nhận.</p>'
-    + paymentContent
-    + '</div>';
-
   document.body.appendChild(overlay);
   document.body.classList.add("modal-open", "customer-modal-open", "customer-checkout-modal-open");
   document.body.style.overflow = "hidden";
   layoutState.orderSuccessModal.root = overlay;
   layoutState.orderSuccessModal.orderId = "";
   layoutState.orderSuccessModal.hasRedirected = false;
+  updateCheckoutModalFailure(overlay, message, uncertain);
   bindOrderSuccessModalEvents(overlay);
   window.requestAnimationFrame(() => overlay.querySelector("[data-payment-modal-close]")?.focus({ preventScroll: true }));
   return overlay;
@@ -2825,7 +2808,7 @@ function renderPaymentGuideModal(paymentMethod, guide = null, context = {}) {
       <section class="customer-payment-guide is-bank is-bank-personal">
         <div class="customer-payment-bank-layout">
           <div class="customer-payment-qr-panel is-bank-qr">
-            ${guide.qrCodeUrl ? `<img class="customer-payment-qr" data-payment-qr-image src="${escapeHtml(guide.qrCodeUrl)}" alt="QR chuyển khoản ngân hàng">` : ""}
+            ${guide.qrCodeUrl ? renderPaymentQrMarkup(guide) : ""}
           </div>
           <div class="customer-payment-recipient-card is-bank-info">
             <div class="customer-payment-recipient-head">
@@ -2930,7 +2913,7 @@ function renderPaymentQrMarkup(guide = {}, fallbackUrl = "") {
   const raw = String(guide.qrCodeUrl || guide.qr_code_content || guide.qrImage || guide.qr_image || guide.qrData || fallbackUrl || "").trim();
   if (!raw) return "";
   if (isImageQrSource(raw)) {
-    return '<img class="customer-payment-qr" data-payment-qr-image src="' + escapeHtml(normalizeQrImageSource(raw)) + '" alt="QR thanh toán">';
+    return '<img class="customer-payment-qr" data-payment-qr-image src="' + escapeHtml(versionCheckoutPaymentQrSource(normalizeQrImageSource(raw))) + '" alt="QR thanh toán">';
   }
   return '<canvas class="customer-payment-qr" width="220" height="220" data-payment-qr-canvas data-payment-qr-text="' + escapeHtml(raw) + '" aria-label="QR thanh toán"></canvas>';
 }
@@ -4161,7 +4144,6 @@ function initCheckoutForm(container, checkoutSummary) {
     }
     syncCheckoutSubmitButtonState(form, checkoutSummary);
 
-    const checkoutModal = openCheckoutPendingModal(paymentMethod);
     let response = null;
     let requestError = null;
     try {
@@ -4199,12 +4181,9 @@ function initCheckoutForm(container, checkoutSummary) {
       if (uncertain) setCheckoutAttemptStatus(checkoutAccountId, "unknown");
       else clearCheckoutAttemptStatus(checkoutAccountId);
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      updateCheckoutModalFailure(checkoutModal, uncertain
-        ? "Chưa xác nhận được đơn. Hãy kiểm tra Đơn hàng trước khi thử lại."
-        : requestError?.message || "Đặt hàng thất bại.", uncertain);
-      if (!checkoutModal?.isConnected) notifyError(uncertain
-        ? "Chưa nhận được xác nhận cuối cùng từ máy chủ. Hãy kiểm tra Đơn hàng trước khi thử lại."
-        : requestError?.message || "Đặt hàng thất bại.");
+      openCheckoutFailureModal(uncertain
+        ? "Ch\u01b0a x\u00e1c nh\u1eadn \u0111\u01b0\u1ee3c \u0111\u01a1n. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i."
+        : requestError?.message || "\u0110\u1eb7t h\u00e0ng th\u1ea5t b\u1ea1i.", uncertain);
       return;
     }
 
@@ -4213,8 +4192,7 @@ function initCheckoutForm(container, checkoutSummary) {
     if (!confirmedOrderCode) {
       setCheckoutAttemptStatus(checkoutAccountId, "unknown");
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      updateCheckoutModalFailure(checkoutModal, "Máy chủ chưa trả mã đơn hàng. Hãy kiểm tra Đơn hàng trước khi thử lại.", true);
-      if (!checkoutModal?.isConnected) notifyError("Máy chủ chưa trả mã đơn hàng. Hãy kiểm tra Đơn hàng trước khi thử lại.");
+      openCheckoutFailureModal("M\u00e1y ch\u1ee7 ch\u01b0a tr\u1ea3 m\u00e3 \u0111\u01a1n h\u00e0ng. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i.", true);
       return;
     }
 
@@ -4228,7 +4206,7 @@ function initCheckoutForm(container, checkoutSummary) {
       paymentMethod,
       paymentGuide: response?.payment_guide || response?.paymentGuide || null,
       payment: response?.payment || null
-    }, checkoutModal);
+    });
 
     if (checkoutSummary.checkoutMode === "buy_now") {
       clearBuyNowCheckout();
@@ -6013,23 +5991,52 @@ function getCheckoutPaymentDescription(method = "") {
 }
 
 function preloadCheckoutPaymentQr(method = "") {
-  const normalized = normalizePaymentMethodValue(method);
-  const imagePath = normalized === "bank_transfer"
-    ? "./assets/images/payments/bank-personal-qr.png"
-    : normalized === "momo"
-      ? "./assets/images/payments/momo-personal-qr-crop.png"
-      : "";
-  if (!imagePath) return;
-
-  const url = new URL(imagePath, document.baseURI).href;
+  const url = getCheckoutPaymentQrUrl(method);
+  if (!url) return;
   const preloads = globalThis.__checkoutPaymentQrPreloads ||= new Map();
   if (preloads.has(url)) return;
 
   const image = new Image();
   image.decoding = "async";
-  image.fetchPriority = "low";
+  image.fetchPriority = "high";
   image.src = url;
-  preloads.set(url, image);
+  image.ready = typeof image.decode === "function"
+    ? image.decode().catch(() => null)
+    : new Promise((resolve) => {
+      if (image.complete) return resolve();
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", resolve, { once: true });
+    });
+  preloads.set(url, { image, ready: image.ready });
+}
+
+function getCheckoutPaymentQrUrl(method = "") {
+  // Filename hashes are the first 16 SHA-256 characters of each static QR asset.
+  const assets = {
+    bank_transfer: "./assets/images/payments/bank-personal-qr.652d95dcd1730fad.png",
+    momo: "./assets/images/payments/momo-personal-qr-crop.75ab63ae843c37c2.png"
+  };
+  const asset = assets[normalizePaymentMethodValue(method)];
+  if (!asset) return "";
+  return new URL(asset, document.baseURI).href;
+}
+
+function versionCheckoutPaymentQrSource(source = "") {
+  try {
+    const url = new URL(source, document.baseURI);
+    if (url.origin !== new URL(document.baseURI).origin) return source;
+    const isBankQr = url.pathname.endsWith("/bank-personal-qr.png")
+      || url.pathname.endsWith("/bank-personal-qr.652d95dcd1730fad.png");
+    const isMomoQr = url.pathname.endsWith("/momo-personal-qr-crop.png")
+      || url.pathname.endsWith("/momo-personal-qr-crop.75ab63ae843c37c2.png");
+    const method = isBankQr ? "bank_transfer" : isMomoQr ? "momo" : "";
+    if (!method) return source;
+    const versioned = new URL(getCheckoutPaymentQrUrl(method));
+    url.pathname = versioned.pathname;
+    return url.href;
+  } catch {
+    return source;
+  }
 }
 
 function observeCheckoutPaymentCards() {

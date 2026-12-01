@@ -37,6 +37,14 @@ export class NotificationService extends BaseService {
     return this.repository.create({ ...payload, audience: "ADMIN", targetType: "role", role: "ADMIN" }, connection);
   }
 
+  async notifyAdminMany(payloads, connection = null) {
+    const notifications = Array.isArray(payloads) ? payloads : [];
+    return this.repository.createMany(
+      notifications.map((payload) => ({ ...payload, audience: "ADMIN", targetType: "role", role: "ADMIN" })),
+      connection
+    );
+  }
+
   async notifyCustomer(userId, payload, connection = null) {
     if (!userId) return null;
     return this.repository.create({ ...payload, audience: "CUSTOMER", targetType: "user", userId }, connection);

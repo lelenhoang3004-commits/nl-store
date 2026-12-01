@@ -8,6 +8,7 @@ import { VoucherService } from "./voucher.service.js";
 import { NotificationService } from "./notification.service.js";
 import { IdempotencyRepository } from "../repositories/idempotency.repository.js";
 import { BaseService } from "./base.service.js";
+import { Order } from "../models/order.model.js";
 import { AppError } from "../utils/app-error.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
@@ -302,22 +303,25 @@ export class CartService extends BaseService {
         changedBy: userId
       }, connection);
 
-      await this.notificationService.notifyAdmin({
-        type: "ORDER_CREATED",
-        title: "Đơn hàng mới",
-        message: `Đơn ${createdOrderId} vừa được tạo với tổng ${grandTotal.toLocaleString("vi-VN")}đ.`,
-        link: "#orders",
-        relatedId: createdOrderId,
-        eventKey: `order-created:${createdOrderId}`
-      }, connection);
-      await this.notificationService.notifyAdmin({
-        type: "PAYMENT_UPDATED",
-        title: "Thanh toán mới",
-        message: `Giao dịch ${paymentMethod.toUpperCase()} cho đơn ${createdOrderId} đang chờ xử lý.`,
-        link: "#payments",
-        relatedId: paymentTransactionId,
-        eventKey: `payment-created:${paymentTransactionId}`
-      }, connection);
+      const adminNotifications = [
+        {
+          type: "ORDER_CREATED",
+          title: "Đơn hàng mới",
+          message: `Đơn ${createdOrderId} vừa được tạo với tổng ${grandTotal.toLocaleString("vi-VN")}đ.`,
+          link: "#orders",
+          relatedId: createdOrderId,
+          eventKey: `order-created:${createdOrderId}`
+        },
+        {
+          type: "PAYMENT_UPDATED",
+          title: "Thanh toán mới",
+          message: `Giao dịch ${paymentMethod.toUpperCase()} cho đơn ${createdOrderId} đang chờ xử lý.`,
+          link: "#payments",
+          relatedId: paymentTransactionId,
+          eventKey: `payment-created:${paymentTransactionId}`
+        }
+      ];
+
       if (voucherResult?.code) {
         await this.voucherService.markVoucherUsed(voucherResult.code, connection);
       }
@@ -338,22 +342,41 @@ export class CartService extends BaseService {
         const product = lockedProducts.get(productId);
         const remainingStock = Math.max(Number(product?.stock || 0) - quantity, 0);
         if (remainingStock <= 5) {
-          await this.notificationService.notifyAdmin({
+          adminNotifications.push({
             type: remainingStock <= 0 ? "PRODUCT_OUT_OF_STOCK" : "LOW_STOCK",
             title: remainingStock <= 0 ? "Sản phẩm hết hàng" : "Sản phẩm sắp hết hàng",
             message: `${product?.name || `Sản phẩm ${productId}`} còn ${remainingStock} sản phẩm.`,
             link: "#products",
             relatedId: productId,
             eventKey: `stock:${productId}:${remainingStock <= 0 ? "out" : "low"}`
-          }, connection);
+          });
         }
       }
+
+      await this.notificationService.notifyAdminMany(adminNotifications, connection);
 
       if (!isBuyNow) {
         await this.repository.deleteItems(selectedItems.map((item) => item.id), connection);
       }
-      const order = await this.repository.findOrderById(createdOrderId, connection);
-      const orderPayload = order.toJSON();
+      const orderPayload = new Order({
+        id: createdOrderId,
+        orderCode,
+        customerId: userId,
+        customerName: normalizedPayload.customerName,
+        customerEmail: normalizedPayload.customerEmail,
+        customerPhone: normalizedPayload.customerPhone,
+        shippingAddress: normalizedPayload.shippingAddress,
+        status: "pending",
+        paymentStatus: isPaid ? "paid" : "unpaid",
+        paymentMethod,
+        subtotal,
+        discountTotal,
+        shippingFee,
+        taxTotal,
+        grandTotal,
+        paidAmount: isPaid ? grandTotal : 0,
+        note: normalizedPayload.note
+      }).toJSON();
       if (createdPaymentGuide) {
         createdPaymentGuide.orderCode = orderPayload.orderCode || createdPaymentGuide.orderCode;
         if (createdPaymentGuide.transferContent) {

@@ -108,20 +108,11 @@ export class CartRepository extends BaseRepository {
     const [result] = await executor.execute(
       `INSERT INTO carts (user_id, status)
       VALUES (?, 'active')
-      ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP`,
+      ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), updated_at = CURRENT_TIMESTAMP`,
       [userId]
     );
 
-    if (result.insertId) {
-      return result.insertId;
-    }
-
-    const [rows] = await executor.execute(
-      `SELECT id FROM carts WHERE user_id = ? AND status = 'active' AND deleted_at IS NULL LIMIT 1`,
-      [userId]
-    );
-
-    return rows[0]?.id;
+    return result.insertId || null;
   }
 
   async findProductById(productId) {
