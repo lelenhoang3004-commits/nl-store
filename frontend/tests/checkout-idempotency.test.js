@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clearCheckoutIdempotencyKey, getCheckoutIdempotencyKey } from "../customer/assets/js/checkout-idempotency.js";
+import {
+  clearCheckoutAttemptStatus,
+  clearCheckoutIdempotencyKey,
+  getCheckoutAttemptStatus,
+  getCheckoutIdempotencyKey,
+  setCheckoutAttemptStatus
+} from "../customer/assets/js/checkout-idempotency.js";
 
 function createStorage() {
   const values = new Map();
@@ -28,4 +34,16 @@ test("a completed checkout clears its key so a new order gets a fresh one", () =
   clearCheckoutIdempotencyKey(9, storage);
   const next = getCheckoutIdempotencyKey(9, storage, cryptoProvider);
   assert.notEqual(next, first);
+});
+
+test("ambiguous checkout attempts persist per account until explicitly reconciled", () => {
+  const storage = createStorage();
+  assert.equal(setCheckoutAttemptStatus(9, "in_flight", storage), true);
+  assert.equal(getCheckoutAttemptStatus(9, storage), "in_flight");
+  assert.equal(getCheckoutAttemptStatus(10, storage), null);
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage), true);
+  assert.equal(getCheckoutAttemptStatus(9, storage), "unknown");
+  clearCheckoutAttemptStatus(9, storage);
+  assert.equal(getCheckoutAttemptStatus(9, storage), null);
+  assert.equal(setCheckoutAttemptStatus(9, "paid", storage), false);
 });

@@ -972,6 +972,41 @@
   opacity: 0.9;
 }
 
+.customer-checkout-submit-status {
+  margin: 8px 0 0;
+  color: #475569;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.customer-checkout-submit-status[data-state="unknown"] {
+  color: #b45309;
+}
+
+.customer-checkout-submit-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.customer-checkout-submit-recovery[hidden],
+.customer-checkout-submit-status[hidden] {
+  display: none;
+}
+
+.customer-checkout-retry-confirm {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
 .customer-button-spinner {
   display: inline-block;
   width: 16px;
@@ -3744,6 +3779,7 @@
   text-align: left;
   border-radius: 18px;
   box-shadow: 0 22px 62px rgba(15, 23, 42, 0.2);
+  animation: customer-order-success-enter 160ms ease-out both;
 }
 
 .customer-payment-result-modal > h3,
@@ -4025,16 +4061,71 @@
   line-height: 1.35;
 }
 
+.customer-payment-result-modal .customer-order-success-thanks {
+  max-width: 620px;
+  margin: 4px auto 12px;
+  color: #475569;
+}
+
+.customer-payment-result-modal .customer-order-success-next-step {
+  max-width: 620px;
+  margin: 0 auto 12px;
+  color: #475569;
+}
+
+.customer-order-success-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.customer-order-success-details > div {
+  min-width: 0;
+  padding: 4px 6px;
+}
+
+.customer-order-success-details dt {
+  margin-bottom: 3px;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+
+.customer-order-success-details dd {
+  margin: 0;
+  color: #172554;
+  font-size: 0.86rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .customer-payment-result-modal .customer-checkout-modal-actions {
   margin-top: 12px;
   gap: 8px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .customer-payment-result-modal .customer-checkout-modal-actions .customer-button {
   min-height: 38px;
   padding: 0 14px;
-  white-space: nowrap;
+  white-space: normal;
+  flex: 1 1 auto;
+}
+
+@keyframes customer-order-success-enter {
+  from { opacity: 0; transform: translateY(5px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-payment-result-modal {
+    animation: none;
+  }
 }
 
 @media (max-width: 720px) {
@@ -4157,6 +4248,12 @@
 }
 
 @media (max-width: 560px) {
+  .customer-order-success-details {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 8px;
+  }
+
   .customer-payment-copy-row.is-payment-copy-grid,
   .customer-payment-switch-actions {
     grid-template-columns: 1fr;

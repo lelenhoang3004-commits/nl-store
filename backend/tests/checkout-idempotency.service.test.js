@@ -7,7 +7,7 @@ const idempotencyKey = "12345678-1234-4234-8234-123456789012";
 
 function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, idempotencyEnabled = true } = {}) {
   const records = new Map();
-  const calls = { orders: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0 };
+  const calls = { orders: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0, cartReads: 0 };
   const order = {
     toJSON: () => ({ id: 501, orderCode: "ORD-QA-501", customerId: 9, paymentMethod: "cod", grandTotal: 280000 })
   };
@@ -23,7 +23,7 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, ide
     async addPaymentHistory() {},
     async updateProductInventory() { calls.stockUpdates += 1; return stockResult; },
     async findOrderById() { return order; },
-    async findActiveCartByUserId() { return { toJSON: () => ({ items: [], totalQuantity: 0, subtotal: 0 }) }; }
+    async findActiveCartByUserId() { calls.cartReads += 1; return { toJSON: () => ({ items: [], totalQuantity: 0, subtotal: 0 }) }; }
   };
   const idempotencyRepository = {
     async claim(actorScope, key, requestHash) {
@@ -79,6 +79,7 @@ test("same checkout idempotency key replays the original order without repeating
   assert.equal(calls.paymentTransactions, 1);
   assert.equal(calls.stockUpdates, 1);
   assert.equal(calls.notifications, 3);
+  assert.equal(calls.cartReads, 0, "idempotent replay should not reload the cart after order creation");
 });
 
 test("reusing an idempotency key with changed checkout details returns conflict", async () => {
@@ -109,9 +110,11 @@ test("checkout keeps working without the idempotency migration while the feature
 
   assert.equal(result.order.id, 501);
   assert.equal(result.idempotentReplay, false);
+  assert.equal("cart" in result, false, "checkout should not wait for a post-commit cart reload");
   assert.equal(calls.orders, 1);
   assert.equal(calls.idempotencyClaims, 0);
   assert.equal(calls.idempotencyCompleted, 0);
+  assert.equal(calls.cartReads, 0);
 });
 
 test("direct order creation does not require the optional idempotency table while disabled", async () => {

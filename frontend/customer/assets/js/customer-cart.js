@@ -3,7 +3,7 @@ import { getCartErrorMessage } from "./cart-error-message.js";
 
 let cachedCart = null;
 let cachedAccountId = null;
-let cartAddRevision = 0;
+let cartMutationRevision = 0;
 
 function getAccountId() {
   const user = customerAuth.getUser();
@@ -67,6 +67,11 @@ export const customerCart = {
 
   clearCachedCart,
 
+  setCachedCart(cart) {
+    cartMutationRevision += 1;
+    return rememberCart(cart || createEmptyCart());
+  },
+
   async load(options = {}) {
     if (!customerAuth.isAuthenticated()) {
       clearCachedCart();
@@ -74,9 +79,9 @@ export const customerCart = {
     }
 
     const requestedAccountId = getAccountId();
-    const requestedRevision = cartAddRevision;
+    const requestedRevision = cartMutationRevision;
     const response = await customerApi("/cart", options);
-    if (requestedRevision !== cartAddRevision
+    if (requestedRevision !== cartMutationRevision
       && requestedAccountId === getAccountId()
       && cachedAccountId === requestedAccountId
       && cachedCart) {
@@ -92,7 +97,7 @@ export const customerCart = {
       body: payload
     });
 
-    cartAddRevision += 1;
+    cartMutationRevision += 1;
     return rememberCartAfterAdd(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -103,6 +108,7 @@ export const customerCart = {
       body: { quantity }
     });
 
+    cartMutationRevision += 1;
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -112,6 +118,7 @@ export const customerCart = {
       method: "DELETE"
     });
 
+    cartMutationRevision += 1;
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -122,6 +129,7 @@ export const customerCart = {
       body: { itemIds }
     });
 
+    cartMutationRevision += 1;
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -132,6 +140,7 @@ export const customerCart = {
       body: { isSelected }
     });
 
+    cartMutationRevision += 1;
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 
@@ -142,6 +151,7 @@ export const customerCart = {
       body: { isSelected }
     });
 
+    cartMutationRevision += 1;
     return rememberCart(response.data.cart || createEmptyCart(), requestedAccountId);
   },
 

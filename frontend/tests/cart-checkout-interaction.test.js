@@ -37,6 +37,19 @@ const selectedCart = {
 
 let browser;
 let frontendServer;
+
+async function fillCheckoutDetails(page, paymentMethod = "cod") {
+  await page.locator("[name='customerPhone']").fill("0900000000");
+  await page.locator("[name='line1']").fill("QA address");
+  const province = page.locator("[data-province-select]");
+  await page.waitForFunction(() => document.querySelector("[data-province-select]")?.options.length > 1);
+  await province.selectOption({ index: 1 });
+  const ward = page.locator("[data-ward-select]");
+  await page.waitForFunction(() => document.querySelector("[data-ward-select]")?.options.length > 1 && !document.querySelector("[data-ward-select]").disabled);
+  await ward.selectOption({ index: 1 });
+  await page.locator(`input[name='paymentMethod'][value='${paymentMethod}']`).check();
+}
+
 before(async () => {
   if (!baseUrl) {
     frontendServer = await startFrontendTestServer();
@@ -62,6 +75,8 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
   const page = await context.newPage();
   const calls = [];
   let postCount = 0;
+  let releaseFirstAdd;
+  const firstAddGate = new Promise((resolve) => { releaseFirstAdd = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -72,7 +87,7 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
       postCount += 1;
       if (postCount === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await firstAddGate;
         return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ message: "Mock inventory failure" }) });
       }
       await new Promise((resolve) => setTimeout(resolve, 700));
@@ -101,6 +116,7 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     await firstAddButton.click();
     await page.waitForTimeout(25);
     assert.equal(postCount, 1, "repeated clicks on the same item must not create duplicate requests");
+    releaseFirstAdd();
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "0");
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "0", "failed writes must rollback the optimistic badge");
     assert.equal(await page.locator(".toast-error").count(), 1, "backend failure should be shown as an error");
@@ -272,7 +288,7 @@ test("concurrent add responses cannot let an older cart snapshot overwrite a new
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
 
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-add-to-cart-ux", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-checkout-instant", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(cachedCart.totalQuantity, 2, "a late stale POST response must not replace the newer cached cart");
@@ -292,6 +308,8 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
   });
   const page = await context.newPage();
   let initialCartReadFinished = false;
+  let releaseInitialCartRead;
+  const initialCartReadGate = new Promise((resolve) => { releaseInitialCartRead = resolve; });
   let resolveInitialCartRead;
   const initialCartRead = new Promise((resolve) => { resolveInitialCartRead = resolve; });
   const addedCart = { items: [{ id: 31, productId: product.id, quantity: 1 }], totalQuantity: 1, subtotal: product.price };
@@ -303,7 +321,7 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
     else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
     else if (url.pathname.endsWith("/cart/items") && request.method() === "POST") payload = { data: { cart: addedCart } };
     else if (url.pathname.endsWith("/cart") && request.method() === "GET") {
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      await initialCartReadGate;
       initialCartReadFinished = true;
       resolveInitialCartRead();
       payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
@@ -313,7 +331,9 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
   });
 
   try {
+    const firstCartRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/cart") && request.method() === "GET");
     await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await firstCartRequest;
     await page.locator("[data-product-card]").first().waitFor({ state: "visible" });
     assert.equal(initialCartReadFinished, false, "the first cart read is still pending before the customer adds an item");
 
@@ -322,9 +342,10 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "1");
     assert.equal(initialCartReadFinished, false, "the add is confirmed before the initial GET returns");
 
+    releaseInitialCartRead();
     await initialCartRead;
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-add-to-cart-ux", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-checkout-instant", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(initialCartReadFinished, true, "the original GET eventually returns its stale empty snapshot");
@@ -395,13 +416,17 @@ test("Buy Now opens checkout before product verification completes and submits o
   });
   const page = await context.newPage();
   const calls = [];
+  let productVerificationFinished = false;
+  let releaseProductVerification;
+  const productVerificationGate = new Promise((resolve) => { releaseProductVerification = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products/11")) {
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      await productVerificationGate;
+      productVerificationFinished = true;
       payload = { data: { product: { ...product, variants: [] } } };
     } else if (url.pathname.endsWith("/products")) payload = { data: { products: [product, otherProduct], pagination: { page: 1, totalPages: 1, total: 2 } } };
     else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
@@ -416,12 +441,14 @@ test("Buy Now opens checkout before product verification completes and submits o
     await page.locator("[data-buy-now]").first().waitFor({ state: "visible" });
     await page.waitForTimeout(400);
     const beforeBuyNow = calls.length;
-    const start = Date.now();
+    const productRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/products/11") && request.method() === "GET");
     await page.locator("[data-buy-now]").first().click();
     await page.locator("[data-checkout-form]").waitFor({ state: "visible" });
-    const formVisibleMs = Date.now() - start;
-    assert.ok(formVisibleMs < 300, `checkout form became visible in ${formVisibleMs}ms`);
+    await productRequest;
+    assert.equal(productVerificationFinished, false, "checkout should render before product verification finishes");
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
+    assert.match(await page.locator("[data-buy-now-verification]").textContent(), /Đang xác minh/);
+    releaseProductVerification();
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     const buyNowCalls = calls.slice(beforeBuyNow);
     assert.equal(buyNowCalls.filter((call) => call.path.endsWith("/products/11") && call.method === "GET").length, 1);
@@ -484,7 +511,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
   }
 });
 
-test("checkout retries reuse the persisted idempotency key and clear it after success", async () => {
+test("checkout keeps the button stable, blocks ambiguous retries, then confirms COD success", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
     localStorage.setItem("fashion-customer-access-token", "qa-token");
@@ -502,10 +529,11 @@ test("checkout retries reuse the persisted idempotency key and clear it after su
       if (checkoutAttempts === 1) {
         return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Temporary QA network failure" }) });
       }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       return route.fulfill({
         status: 201,
         contentType: "application/json",
-        body: JSON.stringify({ data: { order: { id: 501, orderCode: "ORD-QA-501", grandTotal: 280000 }, payment: { status: "pending" }, paymentGuide: null, payment_guide: null } })
+        body: JSON.stringify({ data: { order: { id: 501, orderCode: "ORD-QA-501", status: "pending", paymentMethod: "cod", paymentStatus: "unpaid", grandTotal: 130000 }, payment: { id: 601, method: "cod", status: "pending", amount: 130000 }, paymentGuide: null, payment_guide: null } })
       });
     }
     let payload = {};
@@ -531,16 +559,148 @@ test("checkout retries reuse the persisted idempotency key and clear it after su
     await ward.selectOption({ index: 1 });
     await page.locator("input[name='paymentMethod'][value='cod']").check();
 
-    await page.locator("[data-checkout-submit]").click();
+    const submit = page.locator("[data-checkout-submit]");
+    const originalLabel = (await submit.textContent()).trim();
+    await submit.click();
     await page.locator(".toast-error").waitFor({ state: "visible" });
     assert.equal(checkoutAttempts, 1);
     assert.match(checkoutKeys[0] || "", /^[A-Za-z0-9._~-]{16,128}$/);
+    assert.equal((await submit.textContent()).trim(), originalLabel, "the CTA label must not change while submitting");
+    assert.equal(await submit.locator(".customer-button-spinner").count(), 0, "checkout must not show a spinner");
+    assert.equal(await submit.isDisabled(), true, "an ambiguous response must block duplicate order attempts");
+    assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /kiểm tra Đơn hàng/i);
 
-    await page.locator("[data-checkout-submit]").click();
+    await submit.click({ force: true });
+    assert.equal(checkoutAttempts, 1, "clicking a disabled CTA cannot issue another checkout request");
+    await page.locator("[data-checkout-confirm-no-order]").click();
+    assert.equal(await submit.isDisabled(), false, "manual reconciliation unlocks checkout only after explicit confirmation");
+    await submit.click();
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "fast requests should not show a wait message");
+    await page.locator("[data-checkout-submit-status][data-state='in-flight']").waitFor({ state: "visible" });
+    assert.equal((await submit.textContent()).trim(), originalLabel);
+    assert.equal(await submit.locator(".customer-button-spinner").count(), 0);
     await page.locator("[data-order-success-modal]").waitFor({ state: "visible" });
     assert.equal(checkoutAttempts, 2);
     assert.equal(checkoutKeys[1], checkoutKeys[0]);
     assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), null);
+    assert.equal(await page.locator("[data-order-success-modal] h3").textContent(), "Đặt hàng thành công!");
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /ORD-QA-501/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /Cảm ơn bạn đã mua sắm tại N&L Store/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /130\.000/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /COD/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /Chờ thanh toán/);
+    assert.equal(await page.locator("[data-order-success-modal] [data-order-success-continue]").count(), 1);
+    await page.waitForTimeout(3200);
+    assert.equal(await page.locator("[data-order-success-modal]").isVisible(), true, "success modal must remain until customer closes it");
+    await page.locator("[data-order-success-continue]").click();
+    assert.equal(await page.locator("[data-order-success-modal]").count(), 0);
+    assert.match(page.url(), /#home$/, "continue shopping should return to the storefront");
+  } finally {
+    await context.close();
+  }
+});
+
+test("QR checkout stays pending and preserves unselected cart items during background sync", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const unselectedItem = {
+    id: 22,
+    productId: otherProduct.id,
+    productName: otherProduct.name,
+    productImageUrl: otherProduct.thumbnailUrl,
+    sku: otherProduct.sku,
+    unitPrice: 100000,
+    quantity: 2,
+    totalPrice: 200000,
+    isSelected: false
+  };
+  const cartBeforeCheckout = {
+    ...selectedCart,
+    items: [...selectedCart.items, unselectedItem],
+    totalQuantity: 3,
+    subtotal: 300000
+  };
+  const remainingCart = { items: [unselectedItem], totalQuantity: 2, subtotal: 200000 };
+  let checkoutSucceeded = false;
+  let checkoutAttempts = 0;
+  let postCheckoutCartRead = false;
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/cart/checkout") && request.method() === "POST") {
+      checkoutAttempts += 1;
+      checkoutSucceeded = true;
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ data: {
+          order: { id: 502, orderCode: "ORD-QA-502", status: "pending", paymentMethod: "bank_transfer", paymentStatus: "unpaid", grandTotal: 330000 },
+          payment: { id: 602, method: "bank_transfer", status: "pending", amount: 330000 },
+          payment_guide: {
+            provider: "BANK_PERSONAL_QR",
+            status: "pending",
+            orderCode: "ORD-QA-502",
+            amount: 330000,
+            transferContent: "NL ORDQA502",
+            qrCodeUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/k2cAAAAASUVORK5CYII=",
+            bank: { bankName: "MB Bank", accountName: "QA ACCOUNT", accountNumber: "123456789" }
+          }
+        } })
+      });
+    }
+    let payload = {};
+    if (url.pathname.endsWith("/cart") && request.method() === "GET") {
+      if (checkoutSucceeded) {
+        postCheckoutCartRead = true;
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        payload = { data: { cart: remainingCart } };
+      } else payload = { data: { cart: cartBeforeCheckout } };
+    } else if (url.pathname.endsWith("/products")) payload = { data: { products: [product, otherProduct], pagination: { page: 1, totalPages: 1, total: 2 } } };
+    else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
+    else if (url.pathname.endsWith("/wishlist")) payload = { data: { wishlist: [], total: 0 } };
+    else if (url.pathname.endsWith("/notifications")) payload = { data: { notifications: [], unreadCount: 0 } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-submit]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+    await fillCheckoutDetails(page, "bank_transfer");
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator("[data-order-success-modal]").waitFor({ state: "visible" });
+
+    assert.equal(checkoutAttempts, 1);
+    assert.equal(postCheckoutCartRead, true, "cart reconciliation should start without delaying the success modal");
+    assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "unselected products should remain in the cart badge");
+    assert.equal(await page.locator("[data-order-success-modal] [data-payment-qr-image]").count(), 1);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /Chờ thanh toán/);
+    assert.doesNotMatch(await page.locator("[data-order-success-modal]").textContent(), /Đã thanh toán/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /Vui lòng hoàn tất thanh toán để tiếp tục/);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /330\.000/);
+    assert.equal(await page.locator("[data-order-success-modal] [data-copy-payment]").count(), 3);
+    assert.equal(await page.locator("[data-order-success-modal] [data-save-payment-qr]").count(), 1);
+
+    const cachedItemsDuringSync = await page.evaluate(async () => {
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-checkout-instant", location.href).href);
+      return customerCart.getCachedCart()?.items?.map((item) => item.id);
+    });
+    assert.deepEqual(cachedItemsDuringSync, [22]);
+
+    await page.locator("[data-payment-modal-close]").click();
+    assert.equal(await page.locator("[data-order-success-modal]").count(), 0);
+    assert.match(page.url(), /#checkout$/, "closing the QR modal should not unexpectedly redirect the customer");
+    await page.waitForTimeout(1000);
+    assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "server cart sync should keep unselected products");
+    assert.deepEqual(await page.evaluate(async () => {
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-checkout-instant", location.href).href);
+      return customerCart.getCachedCart()?.items?.map((item) => item.id);
+    }), [22]);
   } finally {
     await context.close();
   }

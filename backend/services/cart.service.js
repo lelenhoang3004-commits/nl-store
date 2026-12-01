@@ -381,14 +381,12 @@ export class CartService extends BaseService {
       return {
         ...storedResult,
         ...(order ? { order: order.toJSON() } : {}),
-        cart: await this.getCart(userId),
         idempotentReplay: true
       };
     }
 
     return {
       ...resultPayload,
-      cart: await this.getCart(userId),
       idempotentReplay: false
     };
   }

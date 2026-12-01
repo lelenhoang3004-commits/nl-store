@@ -1,5 +1,7 @@
 const STORAGE_PREFIX = "nl-checkout-idempotency-v1:";
+const ATTEMPT_PREFIX = "nl-checkout-attempt-v1:";
 const KEY_PATTERN = /^[A-Za-z0-9._~-]{16,128}$/;
+const ATTEMPT_STATES = new Set(["in_flight", "unknown"]);
 
 export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, cryptoProvider = globalThis.crypto) {
   const storageKey = `${STORAGE_PREFIX}${String(userId || "authenticated")}`;
@@ -15,6 +17,29 @@ export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStor
 
 export function clearCheckoutIdempotencyKey(userId, storage = globalThis.localStorage) {
   try { storage?.removeItem(`${STORAGE_PREFIX}${String(userId || "authenticated")}`); } catch {}
+}
+
+export function getCheckoutAttemptStatus(userId, storage = globalThis.localStorage) {
+  try {
+    const value = JSON.parse(storage?.getItem(`${ATTEMPT_PREFIX}${String(userId || "authenticated")}`) || "null");
+    return ATTEMPT_STATES.has(value?.status) ? value.status : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCheckoutAttemptStatus(userId, status, storage = globalThis.localStorage) {
+  if (!ATTEMPT_STATES.has(status)) return false;
+  try {
+    storage?.setItem(`${ATTEMPT_PREFIX}${String(userId || "authenticated")}`, JSON.stringify({ status, updatedAt: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearCheckoutAttemptStatus(userId, storage = globalThis.localStorage) {
+  try { storage?.removeItem(`${ATTEMPT_PREFIX}${String(userId || "authenticated")}`); } catch {}
 }
 
 function createKey(cryptoProvider) {
