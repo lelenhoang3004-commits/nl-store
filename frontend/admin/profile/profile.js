@@ -1,6 +1,5 @@
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { updateAuthenticatedUser } from "../auth/auth-session.js";
-import { setButtonLoading } from "../components/loading/loading.js";
 import { getCurrentUser } from "../permissions/user-session.js";
 import { userService } from "../services/user.service.js";
 import { formatRole as formatUserRole, formatUserStatus } from "../utils/payment-formatters.js";
@@ -162,7 +161,8 @@ function bindProfileForm(root) {
     }
 
     const payload = createProfilePayload(form);
-    setButtonLoading(saveButton, true, "Đang cập nhật...");
+    saveButton.disabled = true;
+    saveButton.setAttribute("aria-busy", "true");
 
     try {
       const response = await userService.updateProfile(payload, {
@@ -181,10 +181,10 @@ function bindProfileForm(root) {
       notifyError(error?.message || "Không thể cập nhật hồ sơ. Vui lòng thử lại.");
       saveButton.disabled = false;
     } finally {
-      setButtonLoading(saveButton, false);
       const nextButton = root.querySelector("[data-admin-profile-save]");
       const nextForm = root.querySelector("[data-admin-profile-form]");
       if (nextButton) {
+        nextButton.removeAttribute("aria-busy");
         nextButton.disabled = !hasFormChanged(nextForm);
       }
     }

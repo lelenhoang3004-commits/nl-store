@@ -21,7 +21,6 @@ class AdminRouter {
     this.started = false;
     this.navigationId = 0;
     this.readController = null;
-    this.transitionTimer = null;
     this.boundLinkClick = (event) => this.handleLinkClick(event);
     this.boundHistoryChange = () => this.loadCurrentRoute({ historyEvent: true });
   }
@@ -106,8 +105,6 @@ class AdminRouter {
   }
 
   async renderRoute(route, context, navigationId) {
-    this.outlet.classList.remove("router-content-leaving", "router-content-entering");
-
     this.cleanupCurrentRoute();
 
     const html = await route.render({ ...context, route });
@@ -122,13 +119,6 @@ class AdminRouter {
 
     const cleanup = route.init?.(pageRoot, route, context);
     this.currentCleanup = typeof cleanup === "function" ? cleanup : pageRoot?.__cleanup ?? null;
-    this.outlet.classList.remove("router-content-leaving");
-    this.outlet.classList.add("router-content-entering");
-
-    window.clearTimeout(this.transitionTimer);
-    this.transitionTimer = window.setTimeout(() => {
-      this.outlet.classList.remove("router-content-entering");
-    }, 220);
 
     this.outlet.focus({ preventScroll: true });
   }

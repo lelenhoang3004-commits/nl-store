@@ -1,6 +1,5 @@
-import { setButtonLoading } from "../components/loading/loading.js";
 import { openModal } from "../components/modal/modal.js";
-import { notifyError, notifySuccess } from "../../assets/js/notify.js";
+import { notifyError, notifyInfo, notifySuccess } from "../../assets/js/notify.js";
 import { bindValidation, validateForm } from "../components/validation/validation.js";
 import { getRememberedEmail, loginAdminAccount, logoutAdminAccount } from "./auth-session.js";
 
@@ -39,13 +38,19 @@ export function initLoginPage(root = document) {
   bindAuthForm(root, "login", async (button, form) => {
     const formData = new FormData(form);
 
-    setButtonLoading(button, true, "Đang đăng nhập");
-    const result = await loginAdminAccount({
-      email: formData.get("email"),
-      password: formData.get("password"),
-      remember: formData.get("remember") === "on"
-    });
-    setButtonLoading(button, false);
+    setAuthButtonBusy(button, true);
+    let result;
+    try {
+      result = await loginAdminAccount({
+        email: formData.get("email"),
+        password: formData.get("password"),
+        remember: formData.get("remember") === "on"
+      });
+    } catch (error) {
+      result = { ok: false, message: error?.message || "Đăng nhập thất bại." };
+    } finally {
+      setAuthButtonBusy(button, false);
+    }
 
     if (!result.ok) {
       showLoginError(form, result.message);
@@ -85,17 +90,8 @@ export function createForgotPasswordPage() {
 }
 
 export function initForgotPasswordPage(root = document) {
-  bindAuthForm(root, "forgot", async (button, form) => {
-    setButtonLoading(button, true, "Đang gửi");
-    await wait(520);
-    setButtonLoading(button, false);
-    form.outerHTML = createSuccessScreen({
-      title: "Đã gửi email",
-      description: "Kiểm tra hộp thư của bạn để lấy OTP đặt lại mật khẩu. Đây là màn hình mô phỏng, chưa gửi email thật.",
-      href: "#reset-password",
-      label: "Nhập OTP"
-    });
-    notifySuccess("Đã gửi hướng dẫn đặt lại mật khẩu trên giao diện mẫu.");
+  bindAuthForm(root, "forgot", async () => {
+    notifyInfo("Chức năng quên mật khẩu chưa được kết nối; hệ thống chưa gửi email hoặc OTP.");
   });
 }
 
@@ -120,10 +116,7 @@ export function initResetPasswordPage(root = document) {
     const password = form.querySelector('[name="password"]').value;
     const confirmPassword = form.querySelector('[name="confirmPassword"]').value;
     if (password !== confirmPassword) { notifyError("Xác nhận mật khẩu chưa khớp."); return; }
-    setButtonLoading(button, true, "Đang đặt lại");
-    await wait(520); setButtonLoading(button, false);
-    notifySuccess("Đã đặt lại mật khẩu trên giao diện mẫu.");
-    window.location.hash = "login";
+    notifyInfo("Chức năng đặt lại mật khẩu chưa được kết nối; mật khẩu chưa thay đổi.");
   });
 }
 
@@ -149,9 +142,7 @@ export function createChangePasswordPage() {
 export function initChangePasswordPage(root = document) {
   bindAuthForm(root, "change", async (button, form) => {
     if (form.querySelector('[name="password"]').value !== form.querySelector('[name="confirmPassword"]').value) { notifyError("Xác nhận mật khẩu mới chưa khớp."); return; }
-    setButtonLoading(button, true, "Đang cập nhật");
-    await wait(520); setButtonLoading(button, false);
-    notifySuccess("Đã đổi mật khẩu trên giao diện mẫu.");
+    notifyInfo("Chức năng đổi mật khẩu chưa được kết nối; mật khẩu chưa thay đổi.");
   });
 }
 
@@ -172,11 +163,8 @@ export function createLockScreenPage() {
 }
 
 export function initLockScreenPage(root = document) {
-  bindAuthForm(root, "lock", async (button) => {
-    setButtonLoading(button, true, "Đang mở khóa");
-    await wait(420); setButtonLoading(button, false);
-    notifySuccess("Đã mở khóa màn hình trên giao diện mẫu.");
-    window.location.hash = "dashboard";
+  bindAuthForm(root, "lock", async () => {
+    notifyInfo("Chức năng mở khóa chưa được kết nối; thông tin xác thực chưa được kiểm tra.");
   });
 }
 
@@ -262,17 +250,6 @@ function createErrorPage({ code, title, description, icon, tone = "", primaryHre
   `;
 }
 
-function createSuccessScreen({ title, description, href, label }) {
-  return `
-    <div class="auth-success">
-      <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
-      <h1>${title}</h1>
-      <p>${description}</p>
-      <a class="auth-primary-button" href="${href}" data-page="${href.replace("#", "")}">${label}</a>
-    </div>
-  `;
-}
-
 function createField(label, name, type, placeholder, rules, extra = "") {
   return `
     <label class="validation-field">
@@ -335,9 +312,10 @@ function bindAuthForm(root, formName, onSubmit) {
   });
 }
 
-function wait(milliseconds) {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, milliseconds);
-  });
+function setAuthButtonBusy(button, isBusy) {
+  if (!button) return;
+  button.disabled = isBusy;
+  if (isBusy) button.setAttribute("aria-busy", "true");
+  else button.removeAttribute("aria-busy");
 }
 

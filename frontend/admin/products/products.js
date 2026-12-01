@@ -50,7 +50,16 @@ export function initProductsPage(root, route) {
   renderCategoryFilter(root);
   renderRows(root);
   bindListEvents(root);
-  fetchCategories().then(() => renderCategoryFilter(root)).catch(() => {});
+  fetchCategories().then(() => {
+    renderCategoryFilter(root);
+    const categorySelect = activeModal?.querySelector('[name="category_id"]');
+    if (categorySelect) {
+      const selectedCategoryId = categorySelect.value;
+      categorySelect.innerHTML = `<option value="">Không có danh mục</option>${categoryOptions(selectedCategoryId)}`;
+      categorySelect.value = selectedCategoryId;
+      categorySelect.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }).catch(() => {});
   reload(root);
   return () => closeModal();
 }
@@ -113,9 +122,9 @@ function bindListEvents(root) {
     const variants = event.target.closest("[data-product-variants]");
     if (variants) { const product = state.items.find((item) => String(item.id) === variants.dataset.productVariants); if (product) openVariantModal(root, product); return; }
     const status = event.target.closest("[data-product-status]");
-    if (status) { await changeStatus(root, status.dataset.productId, status.dataset.productStatus); return; }
+    if (status) { await changeStatus(root, status.dataset.productId, status.dataset.productStatus, status); return; }
     const remove = event.target.closest("[data-product-delete]");
-    if (remove) await deleteProduct(root, remove.dataset.productDelete);
+    if (remove) await deleteProduct(root, remove.dataset.productDelete, remove);
   });
 }
 
@@ -410,17 +419,21 @@ function openStockModal(root, product, onSuccess = () => reload(root)) {
   });
 }
 
-async function changeStatus(root, productId, status) {
+async function changeStatus(root, productId, status, trigger) {
   if (!hasProductPermission(PERMISSIONS.PRODUCT_UPDATE)) return notifyError("Bạn không có quyền cập nhật trạng thái.");
   if (!confirm(`Xác nhận chuyển trạng thái sang "${statusLabel(status)}"?`)) return;
+  if (trigger) { trigger.disabled = true; trigger.setAttribute("aria-busy", "true"); }
   try { await productService.updateStatus(productId, status, silent()); notifySuccess("Đã cập nhật trạng thái sản phẩm."); refreshAdminSidebarCounts(); await reload(root); }
   catch (error) { notifyError(message(error)); }
+  finally { if (trigger) { trigger.disabled = false; trigger.removeAttribute("aria-busy"); } }
 }
-async function deleteProduct(root, productId) {
+async function deleteProduct(root, productId, trigger) {
   if (!hasProductPermission(PERMISSIONS.PRODUCT_DELETE)) return notifyError("Bạn không có quyền xóa sản phẩm.");
   if (!confirm("Xóa mềm sản phẩm này? Dữ liệu đơn hàng cũ vẫn được giữ nguyên.")) return;
+  if (trigger) { trigger.disabled = true; trigger.setAttribute("aria-busy", "true"); }
   try { await productService.deleteProduct(productId, silent()); notifySuccess("Đã xóa sản phẩm."); await reload(root); }
   catch (error) { notifyError(message(error)); }
+  finally { if (trigger) { trigger.disabled = false; trigger.removeAttribute("aria-busy"); } }
 }
 
 function renderDetail(product) {
@@ -524,6 +537,7 @@ function openVariantModal(root, product) {
   let editingVariantId = null;
   let variantsCache = [];
   let deleteAllInFlight = false;
+  let variantSaveInFlight = false;
 
   const setActiveTab = (tab) => {
     modal.querySelectorAll("[data-variant-tab]").forEach((button) => button.classList.toggle("is-active", button.dataset.variantTab === tab));
@@ -646,12 +660,12 @@ function openVariantModal(root, product) {
       if (deleteAllInFlight || input.value.trim() !== "XOA TAT CA") return;
       deleteAllInFlight = true;
       submitButton.disabled = true;
+      submitButton.setAttribute("aria-busy", "true");
       cancelButton.disabled = true;
       if (deleteAllButton) {
         deleteAllButton.disabled = true;
-        deleteAllButton.textContent = "Đang xóa...";
+        deleteAllButton.setAttribute("aria-busy", "true");
       }
-      submitButton.textContent = "Đang xóa...";
       errorNode.textContent = "";
       try {
         await productService.deleteAllVariants(product.id, silent());
@@ -666,10 +680,11 @@ function openVariantModal(root, product) {
         notifyError(errorMessage);
       } finally {
         deleteAllInFlight = false;
-        submitButton.textContent = "Xóa tất cả biến thể";
+        submitButton.removeAttribute("aria-busy");
         cancelButton.disabled = false;
         if (deleteAllButton) {
           deleteAllButton.disabled = false;
+          deleteAllButton.removeAttribute("aria-busy");
           deleteAllButton.innerHTML = '<i class="fa-regular fa-trash-can" aria-hidden="true"></i> Xóa tất cả biến thể';
         }
         submitButton.disabled = input.value.trim() !== "XOA TAT CA";
@@ -732,10 +747,9 @@ function openVariantModal(root, product) {
       bulkStatus.classList.remove("is-success", "is-error");
       if (type) bulkStatus.classList.add(`is-${type}`);
     };
-    const originalLabel = trigger?.textContent || "Áp dụng";
     if (trigger) {
       trigger.disabled = true;
-      trigger.textContent = "Đang cập nhật...";
+      trigger.setAttribute("aria-busy", "true");
     }
     try {
       setBulkStatus("");
@@ -743,7 +757,6 @@ function openVariantModal(root, product) {
       if (!updates.length) throw new Error("Không có biến thể nào cần cập nhật.");
       const invalid = updates.find((item) => !Number.isInteger(item.stock) || item.stock < 0);
       if (invalid) throw new Error("Tồn kho phải là số nguyên không âm.");
-      setBulkStatus("Đang cập nhật...");
       const results = await Promise.allSettled(updates.map((item) => productService.updateVariantStock(product.id, item.id, { stock: item.stock }, silent())));
       const failed = results.filter((result) => result.status === "rejected");
       if (failed.length) throw new Error(`${failed.length}/${results.length} biến thể cập nhật thất bại.`);
@@ -759,7 +772,7 @@ function openVariantModal(root, product) {
     } finally {
       if (trigger) {
         trigger.disabled = false;
-        trigger.textContent = originalLabel;
+        trigger.removeAttribute("aria-busy");
       }
     }
   }
@@ -809,6 +822,9 @@ function openVariantModal(root, product) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (variantSaveInFlight) return;
+    variantSaveInFlight = true;
+    setControlsBusy(form, true);
     try {
       const payload = collectVariantPayload();
       if (editingVariantId) await productService.updateVariant(product.id, editingVariantId, payload, silent());
@@ -822,6 +838,9 @@ function openVariantModal(root, product) {
     } catch (error) {
       errorTarget.textContent = message(error);
       notifyError(message(error));
+    } finally {
+      variantSaveInFlight = false;
+      setControlsBusy(form, false);
     }
   });
 
@@ -861,7 +880,7 @@ function openVariantModal(root, product) {
 
     const submitButton = bulkPriceForm.querySelector("[data-bulk-price-apply]");
     submitButton.disabled = true;
-    submitButton.textContent = "Đang cập nhật...";
+    submitButton.setAttribute("aria-busy", "true");
     try {
       const results = await Promise.allSettled(variantsCache.map((variant) => productService.updateVariant(product.id, variant.id, {
         price,
@@ -893,7 +912,7 @@ function openVariantModal(root, product) {
       notifyError(message(error));
     } finally {
       submitButton.disabled = false;
-      submitButton.textContent = "Áp dụng giá cho tất cả size";
+      submitButton.removeAttribute("aria-busy");
     }
   });
 
@@ -928,7 +947,7 @@ function formPayload(form) {
     product_attributes: { material: attribute("material"), chain_length: attribute("chain_length"), pendant_type: attribute("pendant_type"), stone_color: attribute("stone_color"), pendant_size: attribute("pendant_size"), warranty: attribute("warranty") }
   };
 }
-function validateFormPayload(p) { if (!p.name) return { field: "name", message: "Tên sản phẩm là bắt buộc." }; if (!p.sku) return { field: "sku", message: "SKU là bắt buộc." }; if (!Number.isFinite(p.price) || p.price < 0) return { field: "price", message: "Giá phải là số không âm." }; if (p.sale_price !== null && (p.sale_price < 0 || p.sale_price > p.price)) return { field: "sale_price", message: "Giá sale phải nhỏ hơn hoặc bằng giá gốc." }; if (!Number.isInteger(p.stock) || p.stock < 0) return { field: "stock", message: "Tồn kho phải là số nguyên không âm." }; if (!Number.isFinite(p.rating_average) || p.rating_average < 0 || p.rating_average > 5 || Math.round(p.rating_average * 10) !== p.rating_average * 10) return { field: "rating_average", message: "Đánh giá sao phải từ 0 đến 5 và có 1 chữ số thập phân." }; return null; }
+function validateFormPayload(p) { if (!p.name) return { field: "name", message: "Tên sản phẩm là bắt buộc." }; if (!p.sku) return { field: "sku", message: "SKU là bắt buộc." }; if (!Number.isFinite(p.price) || p.price < 0) return { field: "price", message: "Giá phải là số không âm." }; if (p.sale_price !== null && (p.sale_price < 0 || p.sale_price > p.price)) return { field: "sale_price", message: "Giá sale phải nhỏ hơn hoặc bằng giá gốc." }; if (!Number.isInteger(p.stock) || p.stock < 0) return { field: "stock", message: "Tồn kho phải là số nguyên không âm." }; if (p.rating_average !== undefined && (!Number.isFinite(p.rating_average) || p.rating_average < 0 || p.rating_average > 5 || Math.round(p.rating_average * 10) !== p.rating_average * 10)) return { field: "rating_average", message: "Đánh giá sao phải từ 0 đến 5 và có 1 chữ số thập phân." }; return null; }
 
 async function validateAndNormalizeProductImages(payload, form = null) {
   const normalizeForSave = (value) => normalizeProductImageUrl(value);
@@ -1377,10 +1396,9 @@ function bindProductVariantSection(modal, product, root = null) {
         return;
       }
 
-      const originalText = createButton.textContent;
       createButton.disabled = true;
-      createButton.innerHTML = `<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Đang tạo ${variantsPayload.length} biến thể...`;
-      bulkCreateErrorTarget.textContent = `Đang tạo ${variantsPayload.length} biến thể...`;
+      createButton.setAttribute("aria-busy", "true");
+      bulkCreateErrorTarget.textContent = "";
 
       try {
         const response = await productService.createVariantsBulk(product.id, variantsPayload, silent());
@@ -1403,7 +1421,7 @@ function bindProductVariantSection(modal, product, root = null) {
         notifyError(errorMessage);
       } finally {
         createButton.disabled = false;
-        createButton.textContent = originalText;
+        createButton.removeAttribute("aria-busy");
       }
     });
 
@@ -1741,8 +1759,30 @@ function statusBadge(status) { return `<span class="admin-product-status is-${es
 function statusLabel(status) { return formatProductStatus(status); }
 function resolveImageUrl(url) { if (!url) return PLACEHOLDER; const normalized = normalizeProductImageUrl(url); return globalThis.normalizeImageUrl?.(normalized) ?? normalized; }
 function bindImageFallbacks(root) { root.querySelectorAll("[data-product-image]").forEach(img => img.addEventListener("error", () => { img.src = PLACEHOLDER; }, { once: true })); }
-function setBusy(root, busy) { state.busy = busy; root?.querySelectorAll?.("button,input,select").forEach(el => { el.disabled = busy; }); }
-function setFormBusy(form, busy) { form.querySelectorAll("button,input,select,textarea").forEach(el => { el.disabled = busy; }); const submit = form.querySelector("[data-product-submit]"); if (submit) submit.innerHTML = busy ? '<i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...' : submit.dataset.idleLabel; }
+function setBusy(root, busy) {
+  state.busy = busy;
+  const table = root?.querySelector("[data-product-rows]")?.closest(".admin-product-table-wrap");
+  if (table) {
+    if (busy) table.setAttribute("aria-busy", "true");
+    else table.removeAttribute("aria-busy");
+  }
+  const controls = [
+    ...(root?.querySelector("[data-product-filters]")?.querySelectorAll("button,input,select") || []),
+    ...(table?.querySelectorAll("button") || []),
+    ...(root?.querySelector("[data-product-pagination]")?.querySelectorAll("button") || [])
+  ];
+  controls.forEach((control) => {
+    if (busy) {
+      control.dataset.productBusyWasDisabled = String(control.disabled);
+      control.disabled = true;
+    } else if (control.dataset.productBusyWasDisabled !== undefined) {
+      control.disabled = control.dataset.productBusyWasDisabled === "true";
+      delete control.dataset.productBusyWasDisabled;
+    }
+  });
+}
+function setFormBusy(form, busy) { form.querySelectorAll("button,input,select,textarea").forEach(el => { el.disabled = busy; }); if (busy) form.setAttribute("aria-busy", "true"); else form.removeAttribute("aria-busy"); const submit = form.querySelector("[data-product-submit]"); if (submit) { if (busy) submit.setAttribute("aria-busy", "true"); else submit.removeAttribute("aria-busy"); } }
+function setControlsBusy(container, busy) { container.querySelectorAll("button,input,select,textarea").forEach((element) => { element.disabled = busy; }); if (busy) container.setAttribute("aria-busy", "true"); else container.removeAttribute("aria-busy"); const submit = container.querySelector("button[type='submit']"); if (submit) { if (busy) submit.setAttribute("aria-busy", "true"); else submit.removeAttribute("aria-busy"); } }
 function silent() { return { showErrorToast: false }; }
 function hasProductPermission(permission) { return hasPermission(permission) || hasPermission(PERMISSIONS.PRODUCT_MANAGE); }
 function message(error) {

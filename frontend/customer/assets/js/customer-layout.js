@@ -1536,10 +1536,10 @@ function renderLoginPage() {
   const root = layoutState.main; bindOAuthButtons(root);
   root.querySelector("[data-login-form]")?.addEventListener("submit", async event => {
     event.preventDefault(); const form=event.currentTarget; const data=new FormData(form); const button=form.querySelector("button[type=submit]"); clearLoginFieldErrors(form);
-    if(customerAuth.isLoginSubmitting)return; customerAuth.isLoginSubmitting=true; button.disabled=true; button.innerHTML="<span class=\"customer-button-spinner\" aria-hidden=\"true\"></span><span>Đang đăng nhập...</span>";
+    if(customerAuth.isLoginSubmitting)return; customerAuth.isLoginSubmitting=true; button.disabled=true; button.setAttribute("aria-busy", "true");
     try { await customerAuth.login({ email:String(data.get("email")||"").trim(), password:String(data.get("password")||""), remember:Boolean(data.get("remember")) }); await Promise.all([refreshCart(), refreshWishlist()]); renderHeader(); if (await continuePendingCheckoutAfterLogin()) return; notifySuccess("Đăng nhập thành công."); const redirect=layoutState.pendingRoute||"home"; layoutState.pendingRoute=""; navigateToRoute(redirect); }
     catch(error){ showLoginError(form,error); }
-    finally{ customerAuth.isLoginSubmitting=false; button.disabled=false; button.innerHTML="<span>Đăng nhập</span>"; }
+    finally{ customerAuth.isLoginSubmitting=false; button.disabled=false; button.removeAttribute("aria-busy"); }
   });
 }
 
@@ -1615,7 +1615,7 @@ function renderForgotPasswordPage() {
     }
 
     button.disabled = true;
-    button.innerHTML = "<span>Đang đổi mật khẩu...</span>";
+    button.setAttribute("aria-busy", "true");
     try {
       await customerAuth.resetPassword({ email: resetEmail, code, password, confirmPassword });
       notifySuccess("Mật khẩu đã được đặt lại. Vui lòng đăng nhập.");
@@ -1624,7 +1624,7 @@ function renderForgotPasswordPage() {
       showCustomerMessage(form, error?.message || "Không thể đặt lại mật khẩu.");
     } finally {
       button.disabled = false;
-      button.innerHTML = "<span>Đổi mật khẩu</span>";
+      button.removeAttribute("aria-busy");
     }
   });
 
@@ -1644,11 +1644,9 @@ function renderForgotPasswordPage() {
     forgotRequestPending = true;
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 20000);
-    const idleText = options.resend ? "Gửi lại mã xác thực" : "<span>Gửi mã xác thực</span>";
-
     if (button) {
       button.disabled = true;
-      button.innerHTML = options.resend ? "Đang gửi lại..." : "<span>Đang gửi mã...</span>";
+      button.setAttribute("aria-busy", "true");
     }
 
     let requestSucceeded = false;
@@ -1672,8 +1670,8 @@ function renderForgotPasswordPage() {
       forgotRequestPending = false;
       if (button && (!requestSucceeded || resetStep.hidden)) {
         button.disabled = false;
-        button.innerHTML = idleText;
       }
+      button?.removeAttribute("aria-busy");
       if (requestSucceeded && !resetStep.hidden && resendButton) {
         resendButton.disabled = true;
       }
@@ -1864,8 +1862,8 @@ function renderRegisterPage() {
   registerForm?.addEventListener("submit",async event=>{ event.preventDefault(); const form=event.currentTarget,button=form.querySelector("button[type=submit]"); resetRegisterFieldErrors(form);
     const payload=getRegisterPayload(form);
     const validation=validateRegisterForm(form,payload); if(!validation.isValid){if(validation.errors.confirmPassword) form.elements.confirmPassword?.focus({ preventScroll: true }); else focusFirstRegisterError(form); return;}
-    button.disabled=true; button.innerHTML="<span class=\"customer-button-spinner\" aria-hidden=\"true\"></span><span>Đang đăng ký...</span>";
-    try{await customerAuth.register(payload);notifySuccess("Đăng ký thành công. Vui lòng đăng nhập.");navigateToRoute("login");}catch(error){showRegisterApiError(form,error);}finally{button.disabled=false;button.innerHTML="<span>Đăng ký</span>";}
+    button.disabled=true; button.setAttribute("aria-busy", "true");
+    try{await customerAuth.register(payload);notifySuccess("Đăng ký thành công. Vui lòng đăng nhập.");navigateToRoute("login");}catch(error){showRegisterApiError(form,error);}finally{button.disabled=false;button.removeAttribute("aria-busy");}
   });
 }
 
@@ -1880,8 +1878,8 @@ function renderPhoneLoginPage() {
         <button class="customer-button auth-primary" type="submit">Xác thực và đăng nhập</button></div>
     </form></article></div></section>`;
   const form=layoutState.main.querySelector("[data-phone-form]"),send=form.querySelector("[data-send-otp]"),fields=form.querySelector("[data-otp-fields]"); let timer;
-  send.addEventListener("click",async()=>{send.disabled=true;try{const result=await customerAuth.sendPhoneOtp(form.phone.value);fields.hidden=false;fields.querySelector("[name=otp]").required=true;const passwordField=fields.querySelector("[data-new-password]"),confirmField=fields.querySelector("[data-confirm-password]");passwordField.hidden=!result.requiresPassword;confirmField.hidden=!result.requiresPassword;passwordField.querySelector("input").required=Boolean(result.requiresPassword);confirmField.querySelector("input").required=Boolean(result.requiresPassword);let left=result.resendAfter||60;const counter=fields.querySelector("[data-countdown]");counter.textContent=left;clearInterval(timer);timer=setInterval(()=>{left-=1;counter.textContent=Math.max(left,0);if(left<=0){clearInterval(timer);send.disabled=false;send.textContent="Gửi lại mã OTP";}},1000);showCustomerMessage(form,"Mã OTP đã được gửi.","success");}catch(error){showCustomerMessage(form,error?.message||"Không thể gửi OTP.");send.disabled=false;}});
-  form.addEventListener("submit",async event=>{event.preventDefault();const data=new FormData(form),button=form.querySelector("button[type=submit]");button.disabled=true;try{await customerAuth.verifyPhoneOtp({phone:String(data.get("phone")||"").trim(),otp:String(data.get("otp")||"").trim(),password:String(data.get("password")||""),confirmPassword:String(data.get("confirmPassword")||"")});await Promise.all([refreshCart(), refreshWishlist()]);renderHeader();if(await continuePendingCheckoutAfterLogin())return;notifySuccess("Đăng nhập thành công.");const redirect=layoutState.pendingRoute||"home";layoutState.pendingRoute="";navigateToRoute(redirect);}catch(error){showCustomerMessage(form,error?.message||"Xác thực OTP thất bại.");}finally{button.disabled=false;}});
+  send.addEventListener("click",async()=>{send.disabled=true;send.setAttribute("aria-busy", "true");try{const result=await customerAuth.sendPhoneOtp(form.phone.value);fields.hidden=false;fields.querySelector("[name=otp]").required=true;const passwordField=fields.querySelector("[data-new-password]"),confirmField=fields.querySelector("[data-confirm-password]");passwordField.hidden=!result.requiresPassword;confirmField.hidden=!result.requiresPassword;passwordField.querySelector("input").required=Boolean(result.requiresPassword);confirmField.querySelector("input").required=Boolean(result.requiresPassword);let left=result.resendAfter||60;const counter=fields.querySelector("[data-countdown]");counter.textContent=left;clearInterval(timer);timer=setInterval(()=>{left-=1;counter.textContent=Math.max(left,0);if(left<=0){clearInterval(timer);send.disabled=false;send.textContent="Gửi lại mã OTP";}},1000);showCustomerMessage(form,"Mã OTP đã được gửi.","success");}catch(error){showCustomerMessage(form,error?.message||"Không thể gửi OTP.");send.disabled=false;}finally{send.removeAttribute("aria-busy");}});
+  form.addEventListener("submit",async event=>{event.preventDefault();const data=new FormData(form),button=form.querySelector("button[type=submit]");button.disabled=true;button.setAttribute("aria-busy", "true");try{await customerAuth.verifyPhoneOtp({phone:String(data.get("phone")||"").trim(),otp:String(data.get("otp")||"").trim(),password:String(data.get("password")||""),confirmPassword:String(data.get("confirmPassword")||"")});await Promise.all([refreshCart(), refreshWishlist()]);renderHeader();if(await continuePendingCheckoutAfterLogin())return;notifySuccess("Đăng nhập thành công.");const redirect=layoutState.pendingRoute||"home";layoutState.pendingRoute="";navigateToRoute(redirect);}catch(error){showCustomerMessage(form,error?.message||"Xác thực OTP thất bại.");}finally{button.disabled=false;button.removeAttribute("aria-busy");}});
 }
 
 async function renderAuthCallbackPage() {
@@ -3233,7 +3231,7 @@ function bindCheckoutVoucherEvents(container, checkoutSummary) {
     }
 
     applyButton.disabled = true;
-    applyButton.textContent = "Đang kiểm tra...";
+    applyButton.setAttribute("aria-busy", "true");
 
     try {
       const response = await customerApi("/vouchers/validate", {
@@ -3531,7 +3529,7 @@ async function renderCheckoutPage() {
               <span>Tổng thanh toán</span>
               <strong data-checkout-total>${formatCurrency(checkoutSummary.grandTotal)}</strong>
             </div>
-            ${isBuyNow ? `<p class="customer-checkout-verification" data-buy-now-verification role="status" aria-live="polite">Đang xác minh giá và tồn kho sản phẩm…</p>` : ""}
+            ${isBuyNow ? `<p class="customer-checkout-verification" data-buy-now-verification role="status" aria-live="polite" hidden></p>` : ""}
             <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form" ${isBuyNow || Boolean(cartValidation) ? "disabled" : ""}>Đặt hàng và thanh toán</button>
             <p class="customer-checkout-submit-status" data-checkout-submit-status role="status" aria-live="polite" hidden></p>
             <div class="customer-checkout-submit-recovery" data-checkout-submit-recovery hidden>
@@ -3548,6 +3546,7 @@ async function renderCheckoutPage() {
       const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
       const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
       const submitButton = layoutState.main.querySelector("[data-checkout-submit]");
+      setCheckoutVerificationBusy(checkoutForm, submitButton, true);
       const applyValidatedItem = (validatedItem) => {
         if (!checkoutForm?.isConnected) return;
         const oldPrice = Number(buyNowItems[0]?.unit_price ?? buyNowItems[0]?.sale_price ?? buyNowItems[0]?.price ?? 0);
@@ -3559,6 +3558,7 @@ async function renderCheckoutPage() {
         });
         sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: buyNowItems, created_at: Date.now() }));
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
+        setCheckoutVerificationBusy(checkoutForm, submitButton, false);
         verificationStatus?.remove();
         syncCheckoutSubmitButtonState(checkoutForm, checkoutSummary);
         if (oldPrice && oldPrice !== Number(validatedItem.unit_price || 0)) {
@@ -3570,7 +3570,9 @@ async function renderCheckoutPage() {
         const message = error?.message || "Không thể xác minh sản phẩm. Vui lòng thử lại.";
         if (verificationStatus) {
           verificationStatus.textContent = message;
+          verificationStatus.hidden = false;
           verificationStatus.classList.add("is-error");
+          setCheckoutVerificationBusy(checkoutForm, submitButton, false);
           let retryButton = verificationStatus.querySelector("[data-buy-now-retry]");
           if (!retryButton) {
             retryButton = document.createElement("button");
@@ -3581,7 +3583,9 @@ async function renderCheckoutPage() {
             retryButton.addEventListener("click", () => {
               retryButton.disabled = true;
               verificationStatus.classList.remove("is-error");
-              verificationStatus.textContent = "Đang xác minh giá và tồn kho sản phẩm…";
+              verificationStatus.hidden = true;
+              verificationStatus.textContent = "";
+              setCheckoutVerificationBusy(checkoutForm, submitButton, true);
               createValidatedBuyNowItemFromPending(buyNowPending).then(applyValidatedItem).catch(applyValidationFailure);
             });
           }
@@ -3598,7 +3602,8 @@ async function renderCheckoutPage() {
       verificationStatus.dataset.cartVerification = "";
       verificationStatus.setAttribute("role", "status");
       verificationStatus.setAttribute("aria-live", "polite");
-      verificationStatus.textContent = "Đang xác minh giỏ hàng và giá hiện tại…";
+      verificationStatus.hidden = true;
+      setCheckoutVerificationBusy(checkoutForm, submitButton, true);
       submitButton?.before(verificationStatus);
 
       const applyValidatedCart = (cart) => {
@@ -3612,6 +3617,8 @@ async function renderCheckoutPage() {
           const emptySummary = getCheckoutSummary([], layoutState.cartVoucher.code);
           updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, emptySummary);
           verificationStatus.textContent = "Giỏ hàng đã thay đổi. Vui lòng chọn sản phẩm cần thanh toán lại.";
+          verificationStatus.hidden = false;
+          setCheckoutVerificationBusy(checkoutForm, submitButton, false);
           if (submitButton) submitButton.disabled = true;
           return;
         }
@@ -3621,6 +3628,7 @@ async function renderCheckoutPage() {
           cartVerified: true
         });
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
+        setCheckoutVerificationBusy(checkoutForm, submitButton, false);
         verificationStatus.remove();
         syncCheckoutSubmitButtonState(checkoutForm, checkoutSummary);
       };
@@ -3629,7 +3637,9 @@ async function renderCheckoutPage() {
         if (!checkoutForm?.isConnected) return;
         checkoutSummary.cartVerified = false;
         verificationStatus.textContent = error?.message || "Không thể xác minh giỏ hàng. Vui lòng thử lại.";
+        verificationStatus.hidden = false;
         verificationStatus.classList.add("is-error");
+        setCheckoutVerificationBusy(checkoutForm, submitButton, false);
         if (!verificationStatus.querySelector("[data-cart-retry]")) {
           const retryButton = document.createElement("button");
           retryButton.type = "button";
@@ -3639,7 +3649,9 @@ async function renderCheckoutPage() {
           retryButton.addEventListener("click", () => {
             retryButton.disabled = true;
             verificationStatus.classList.remove("is-error");
-            verificationStatus.textContent = "Đang xác minh giỏ hàng và giá hiện tại…";
+            verificationStatus.hidden = true;
+            verificationStatus.textContent = "";
+            setCheckoutVerificationBusy(checkoutForm, submitButton, true);
             customerCart.load({ routeScoped: false }).then(applyValidatedCart).catch(applyCartValidationFailure);
           });
         }
@@ -3805,6 +3817,17 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
       : "";
   }
   if (recovery) recovery.hidden = !unknown;
+}
+
+function setCheckoutVerificationBusy(form, button, isBusy) {
+  if (form) {
+    if (isBusy) form.setAttribute("aria-busy", "true");
+    else form.removeAttribute("aria-busy");
+  }
+  if (button) {
+    if (isBusy) button.setAttribute("aria-busy", "true");
+    else button.removeAttribute("aria-busy");
+  }
 }
 
 function initCheckoutForm(container, checkoutSummary) {
@@ -4586,8 +4609,7 @@ async function handleCustomerOrderReceivedConfirm(event) {
   if (!orderId || button.disabled) return;
 
   button.disabled = true;
-  const previousText = button.innerHTML;
-  button.innerHTML = `<span class="customer-button-spinner"></span>Đang xác nhận...`;
+  button.setAttribute("aria-busy", "true");
 
   try {
     await customerApi(`/orders/my/${encodeURIComponent(orderId)}/received`, { method: "PATCH" });
@@ -4600,7 +4622,7 @@ async function handleCustomerOrderReceivedConfirm(event) {
     }
   } catch (error) {
     button.disabled = false;
-    button.innerHTML = previousText;
+    button.removeAttribute("aria-busy");
     const status = Number(error?.status || error?.statusCode || 0);
     if (status === 401 || status === 403) {
       notifyError("Bạn không có quyền xác nhận đơn hàng này.");
@@ -4667,8 +4689,7 @@ async function handleCustomerOrderCancelConfirm(event) {
   if (!orderId || button.disabled) return;
 
   button.disabled = true;
-  const previousText = button.innerHTML;
-  button.innerHTML = `<span class="customer-button-spinner"></span>Đang hủy...`;
+  button.setAttribute("aria-busy", "true");
 
   try {
     await customerApi(`/orders/my/${encodeURIComponent(orderId)}/cancel`, {
@@ -4681,7 +4702,7 @@ async function handleCustomerOrderCancelConfirm(event) {
     document.querySelector(".customer-order-detail-shell")?.scrollIntoView({ block: "start" });
   } catch (error) {
     button.disabled = false;
-    button.innerHTML = previousText;
+    button.removeAttribute("aria-busy");
     const status = Number(error?.status || error?.statusCode || 0);
     if (status === 401 || status === 403) {
       notifyError("Bạn không có quyền hủy đơn hàng này.");

@@ -68,6 +68,52 @@ after(async () => {
   try { await browser?.close(); } finally { await frontendServer?.close(); }
 });
 
+test("customer login keeps its label stable and exposes busy state without a spinner", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  let releaseLogin;
+  const loginGate = new Promise((resolve) => { releaseLogin = resolve; });
+  await page.route(`${apiBase}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/auth/login")) {
+      await loginGate;
+      return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ success: false, message: "Mock credentials rejected" }) });
+    }
+    const data = url.pathname.endsWith("/products")
+      ? { products: [], pagination: { page: 1, totalPages: 0, total: 0 } }
+      : url.pathname.endsWith("/categories") ? { categories: [] }
+        : url.pathname.endsWith("/cart") ? { cart: { items: [], totalQuantity: 0, subtotal: 0 } }
+          : url.pathname.endsWith("/wishlist") ? { wishlist: [], total: 0 }
+            : url.pathname.endsWith("/notifications") ? { notifications: [], unreadCount: 0 } : {};
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => { window.location.hash = "#login"; });
+    const loginButton = page.locator("[data-login-form] button[type='submit']");
+    await loginButton.waitFor({ state: "visible" });
+    const label = (await loginButton.textContent()).trim();
+    await page.locator("[data-login-form] [name='email']").fill("shopper@example.invalid");
+    await page.locator("[data-login-form] [name='password']").fill("MockPassword123!");
+    const loginRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/auth/login") && request.method() === "POST");
+    await loginButton.click();
+    await loginRequest;
+    assert.equal(await loginButton.isDisabled(), true);
+    assert.equal(await loginButton.getAttribute("aria-busy"), "true");
+    assert.equal((await loginButton.textContent()).trim(), label);
+    assert.equal(await loginButton.locator(".customer-button-spinner").count(), 0);
+
+    releaseLogin();
+    await page.waitForFunction(() => !document.querySelector("[data-login-form] [data-auth-message]")?.hidden);
+    assert.equal(await loginButton.isDisabled(), false);
+    assert.equal(await loginButton.getAttribute("aria-busy"), null);
+  } finally {
+    releaseLogin();
+    await context.close();
+  }
+});
+
 test("add-to-cart responds optimistically, rolls back failures, and sends no cart reload", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
@@ -552,10 +598,13 @@ test("Buy Now opens checkout before product verification completes and submits o
     await productRequest;
     assert.equal(productVerificationFinished, false, "checkout should render before product verification finishes");
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
-    assert.match(await page.locator("[data-buy-now-verification]").textContent(), /Đang xác minh/);
+    assert.equal(await page.locator("[data-buy-now-verification]").isVisible(), false, "verification should not add a visible wait message");
+    assert.equal(await page.locator("[data-checkout-form]").getAttribute("aria-busy"), "true");
+    assert.equal(await page.locator("[data-checkout-submit]").getAttribute("aria-busy"), "true");
     releaseProductVerification();
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     assert.equal(await page.locator("[data-buy-now-verification]").count(), 0, "successful Buy Now verification should not leave a redundant status line");
+    assert.equal(await page.locator("[data-checkout-form]").getAttribute("aria-busy"), null);
     const buyNowCalls = calls.slice(beforeBuyNow);
     assert.equal(buyNowCalls.filter((call) => call.path.endsWith("/products/11") && call.method === "GET").length, 1);
     assert.equal(buyNowCalls.filter((call) => call.path.endsWith("/cart/items") || (call.path.endsWith("/cart") && call.method === "GET")).length, 0);
@@ -603,9 +652,11 @@ test("checkout form accepts input while cart verification runs and preserves it"
     const nameInput = page.locator("[name='customerName']");
     await nameInput.fill("QA name typed during verification");
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
-    assert.match(await page.locator("[data-cart-verification]").textContent(), /Đang xác minh/);
+    assert.equal(await page.locator("[data-cart-verification]").isVisible(), false, "cart validation should not show a wait line under the order button");
+    assert.equal(await page.locator("[data-checkout-form]").getAttribute("aria-busy"), "true");
     await page.locator("[data-cart-retry]").waitFor({ state: "visible" });
     assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
+    assert.equal(await page.locator("[data-cart-verification]").isVisible(), true, "only a failure should show retry guidance");
     assert.equal(await nameInput.inputValue(), "QA name typed during verification");
     await page.locator("[data-cart-retry]").click();
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);

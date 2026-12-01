@@ -259,7 +259,6 @@ function resetNotificationPreferences(root) {
 async function submitPasswordChange(root, form) {
   const message = root.querySelector("[data-settings-password-message]");
   const button = root.querySelector("[data-settings-password-submit]");
-  const buttonLabel = button?.querySelector("span");
   const payload = {
     current_password: String(form.elements.current_password.value || ""),
     newPassword: String(form.elements.newPassword.value || ""),
@@ -297,7 +296,7 @@ async function submitPasswordChange(root, form) {
   }
 
   button.disabled = true;
-  if (buttonLabel) buttonLabel.textContent = "Đang xử lý...";
+  button.setAttribute("aria-busy", "true");
   showPasswordMessage(message, "", false);
 
   try {
@@ -311,7 +310,7 @@ async function submitPasswordChange(root, form) {
     notifyError(text);
   } finally {
     button.disabled = false;
-    if (buttonLabel) buttonLabel.textContent = "Đổi mật khẩu";
+    button.removeAttribute("aria-busy");
   }
 }
 

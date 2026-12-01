@@ -147,3 +147,152 @@ test("admin category form opens while optional parent-category data loads in the
     await page.close();
   }
 });
+
+test("admin login keeps its label stable and exposes busy state without a spinner", async () => {
+  const page = await openTestPage();
+  let releaseLogin;
+  const loginGate = new Promise((resolve) => { releaseLogin = resolve; });
+  await page.route("https://nl-store.onrender.com/api/v1/auth/login", async (route) => {
+    await loginGate;
+    await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ success: false, message: "Mock login rejected" }) });
+  });
+
+  try {
+    await page.evaluate(async () => {
+      window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+      const { createLoginPage, initLoginPage } = await import("/admin/auth/auth.js");
+      document.body.innerHTML = createLoginPage();
+      initLoginPage();
+      document.querySelector('[name="email"]').value = "admin@example.com";
+      document.querySelector('[name="password"]').value = "MockPassword123!";
+      window.__loginButtonLabel = document.querySelector("button[type='submit']").textContent.trim();
+      document.querySelector("form").requestSubmit();
+    });
+
+    const loginButton = page.locator("button[type='submit']");
+    await page.waitForFunction(() => document.querySelector("button[type='submit']")?.getAttribute("aria-busy") === "true");
+    assert.equal(await loginButton.isDisabled(), true);
+    assert.equal(await loginButton.getAttribute("aria-busy"), "true");
+    assert.equal((await loginButton.textContent()).trim(), await page.evaluate(() => window.__loginButtonLabel));
+    assert.equal(await loginButton.locator(".loading-spinner").count(), 0);
+
+    releaseLogin();
+    await page.locator(".toast-error").waitFor({ state: "visible" });
+    assert.equal(await loginButton.isDisabled(), false);
+    assert.equal(await loginButton.getAttribute("aria-busy"), null);
+  } finally {
+    releaseLogin();
+    await page.close();
+  }
+});
+
+test("admin demo auth actions do not fake email, password change, reset, or unlock success", async () => {
+  const actions = [
+    { create: "createForgotPasswordPage", init: "initForgotPasswordPage", values: { email: "admin@example.com" }, message: "chưa gửi email hoặc OTP" },
+    { create: "createResetPasswordPage", init: "initResetPasswordPage", values: { otp: "123456", password: "MockPassword123!", confirmPassword: "MockPassword123!" }, message: "mật khẩu chưa thay đổi" },
+    { create: "createChangePasswordPage", init: "initChangePasswordPage", values: { currentPassword: "CurrentPassword123!", password: "ChangedPassword123!", confirmPassword: "ChangedPassword123!" }, message: "mật khẩu chưa thay đổi" },
+    { create: "createLockScreenPage", init: "initLockScreenPage", values: { password: "MockPassword123!" }, message: "chưa được kiểm tra" }
+  ];
+
+  for (const action of actions) {
+    const page = await openTestPage();
+    try {
+      await page.evaluate(async ({ createName, initName, values }) => {
+        const auth = await import("/admin/auth/auth.js");
+        document.body.innerHTML = auth[createName]();
+        auth[initName]();
+        for (const [name, value] of Object.entries(values)) document.querySelector(`[name="${name}"]`).value = value;
+        window.__demoButton = document.querySelector("button[type='submit']");
+        window.__demoButtonLabel = window.__demoButton.textContent.trim();
+        window.__demoClickStartedAt = performance.now();
+        document.querySelector("form").requestSubmit();
+        window.__demoClickElapsed = performance.now() - window.__demoClickStartedAt;
+      }, { createName: action.create, initName: action.init, values: action.values });
+
+      const infoToast = page.locator(".toast-info");
+      await infoToast.waitFor({ state: "visible" });
+      assert.ok((await infoToast.textContent()).includes(action.message));
+      assert.ok(await page.evaluate(() => window.__demoClickElapsed < 100), `${action.init} should respond without a fake timer`);
+      assert.equal(await page.locator(".toast-success").count(), 0, `${action.init} must not claim an unperformed operation succeeded`);
+      assert.equal(await page.locator("button[type='submit'] .loading-spinner").count(), 0);
+      assert.equal((await page.locator("button[type='submit']").textContent()).trim(), await page.evaluate(() => window.__demoButtonLabel));
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("admin product create opens immediately and saves without changing the button label", async () => {
+  const page = await openTestPage();
+  let releaseCreate;
+  let releaseCategories;
+  let createPayload;
+  const createGate = new Promise((resolve) => { releaseCreate = resolve; });
+  const categoriesGate = new Promise((resolve) => { releaseCategories = resolve; });
+  await page.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/categories")) {
+      await categoriesGate;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [{ id: 5, name: "Mock category", status: "active" }] }, meta: { pagination: { page: 1, totalPages: 1, total: 1 } } }) });
+    }
+    if (url.pathname.endsWith("/admin/products") && request.method() === "POST") {
+      createPayload = request.postDataJSON();
+      await createGate;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { product: { id: 7, ...createPayload } } }) });
+    }
+    if (url.pathname.endsWith("/admin/products")) {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } } }) });
+    }
+    return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ success: false, message: "Unexpected mock API request" }) });
+  });
+
+  try {
+    const categoriesRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/categories"));
+    await page.evaluate(async () => {
+      window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+      localStorage.setItem("fashion_admin_access_token", "local-mock-token");
+      localStorage.setItem("fashion_admin_user", JSON.stringify({ id: 1, name: "Mock Admin", email: "admin@example.com", role: "ADMIN" }));
+      const products = await import("/admin/products/products.js");
+      const root = document.createElement("main");
+      root.innerHTML = await products.createProductsPage({ route: { params: {} } });
+      document.body.append(root);
+      products.initProductsPage(root, { params: {} });
+    });
+    await categoriesRequest;
+    await page.locator("[data-product-rows]").getByText("Không có sản phẩm phù hợp.").waitFor({ state: "visible" });
+    await page.evaluate(() => {
+      const createButton = document.querySelector("[data-product-create]");
+      const startedAt = performance.now();
+      createButton.click();
+      window.__productModalOpenMs = performance.now() - startedAt;
+    });
+
+    await page.locator("[data-product-form]").waitFor({ state: "visible" });
+    assert.ok(await page.evaluate(() => window.__productModalOpenMs < 100), "create modal should open directly from already-rendered admin UI");
+    assert.equal(await page.locator("[name='category_id'] option").count(), 1, "modal opens without waiting for the category request");
+    releaseCategories();
+    await page.waitForFunction(() => document.querySelectorAll("[name='category_id'] option").length === 2);
+    assert.equal(await page.locator("[name='category_id'] option").nth(1).textContent(), "Mock category");
+    await page.locator("[name='name']").fill("QA mock product");
+    await page.locator("[name='sku']").fill("QA-MOCK-7");
+    const submit = page.locator("[data-product-submit]");
+    const label = (await submit.textContent()).trim();
+    const createRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/admin/products") && request.method() === "POST");
+    await submit.click();
+    await createRequest;
+    assert.equal(await submit.isDisabled(), true);
+    assert.equal(await submit.getAttribute("aria-busy"), "true");
+    assert.equal((await submit.textContent()).trim(), label);
+    assert.equal(await submit.locator(".fa-spinner, .loading-spinner").count(), 0);
+    assert.equal(createPayload.rating_average, undefined, "an omitted optional rating should use the backend/database default");
+
+    releaseCreate();
+    await page.locator(".toast-success").waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-product-form]").count(), 0);
+  } finally {
+    releaseCreate();
+    releaseCategories();
+    await page.close();
+  }
+});
