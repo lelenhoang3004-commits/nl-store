@@ -8,6 +8,7 @@ import { productService } from "../services/product.service.js";
 import { refreshAdminSidebarCounts } from "../components/sidebar/sidebar.js";
 import { uploadService } from "../services/upload.service.js";
 import { syncProductVariantState } from "./variant-state.js";
+import { createProductPaginationModel } from "./pagination.js";
 
 const OLD_UPLOAD_LOST_MESSAGE = "Ảnh cũ đã mất, vui lòng tải lại ảnh.";
 const PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='12'%3EKhong co anh%3C/text%3E%3C/svg%3E";
@@ -67,11 +68,19 @@ async function loadProductDetailIntoPage(root, productId) {
   }
 }
 
-async function fetchProducts() {
+async function fetchProducts(canCorrectPage = true) {
   const response = await productService.listProducts(state.query, silent());
   state.items = response.data?.items || [];
   state.pagination = response.data?.pagination || response.meta?.pagination || null;
   state.error = null;
+
+  if (canCorrectPage && state.pagination) {
+    const pagination = createProductPaginationModel(state.pagination, state.items.length, DEFAULT_QUERY.limit);
+    if (pagination.page !== Number(state.query.page || 1)) {
+      state.query.page = pagination.page;
+      await fetchProducts(false);
+    }
+  }
 }
 
 async function fetchCategories() {
@@ -151,8 +160,10 @@ function renderRow(product) {
 function renderPagination(root) {
   const target = root.querySelector("[data-product-pagination]");
   if (!target || !state.pagination || state.error) { if (target) target.innerHTML = ""; return; }
-  const p = state.pagination, page = Number(p.page || 1), pages = Math.max(Number(p.totalPages || 0), 1);
-  target.innerHTML = `<span>Trang ${page}/${pages} · ${Number(p.totalItems || 0)} sản phẩm</span><div><button type="button" data-product-page="${page - 1}" ${(p.hasPreviousPage ?? page > 1) ? "" : "disabled"}>Trước</button><button type="button" data-product-page="${page + 1}" ${(p.hasNextPage ?? page < pages) ? "" : "disabled"}>Sau</button></div>`;
+  const pagination = createProductPaginationModel(state.pagination, state.items.length, DEFAULT_QUERY.limit);
+  if (pagination.totalPages <= 1) { target.innerHTML = ""; return; }
+  const { page, totalPages, totalItems, hasPreviousPage, hasNextPage } = pagination;
+  target.innerHTML = `<span>Trang ${page}/${totalPages} · ${totalItems} sản phẩm</span><div><button type="button" data-product-page="${page - 1}" ${hasPreviousPage ? "" : "disabled"}>Trước</button><button type="button" data-product-page="${page + 1}" ${hasNextPage ? "" : "disabled"}>Sau</button></div>`;
 }
 
 function hydrateFilters(root) {

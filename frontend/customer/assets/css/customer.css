@@ -1036,7 +1036,7 @@
   }
 
   .customer-checkout-summary-card {
-    order: -1;
+    order: 1;
   }
 }
 
@@ -3675,7 +3675,8 @@
 .customer-payment-result-modal {
   width: min(960px, calc(100vw - 32px));
   max-height: 90vh;
-  overflow: visible;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   text-align: left;
   border-radius: 18px;
   box-shadow: 0 22px 62px rgba(15, 23, 42, 0.2);
@@ -3987,9 +3988,10 @@
 }
 
 .customer-payment-modal-close {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+  position: sticky;
+  top: 4px;
+  float: right;
+  z-index: 2;
   width: 34px;
   height: 34px;
   display: inline-grid;
@@ -4003,6 +4005,18 @@
   cursor: pointer;
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
   transition: background 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+@media (max-width: 720px) {
+  .customer-payment-modal-close {
+    margin: -4px -4px -34px 0;
+  }
+
+  .customer-payment-result-modal {
+    max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
 }
 
 .customer-payment-modal-close:hover,

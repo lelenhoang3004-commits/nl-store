@@ -75,6 +75,14 @@
   cursor: not-allowed;
 }
 
+.product-page-ellipsis {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  color: var(--color-muted);
+  user-select: none;
+}
+
 @keyframes productGridFade {
   from {
     opacity: 0;

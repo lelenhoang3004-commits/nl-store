@@ -84,21 +84,30 @@ function renderPagination(page, totalPages, onPageChange) {
     return "";
   }
 
-  const pages = Array.from({ length: totalPages }, (_, index) => index + 1);
+  const pages = getVisiblePages(page, totalPages);
 
   return `
     <nav class="product-pagination" aria-label="Phân trang sản phẩm">
       <button class="product-page-btn" type="button" ${page <= 1 ? "disabled" : ""} data-page-btn="${Math.max(1, page - 1)}" data-page-handler="${onPageChange}">
         <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
       </button>
-      ${pages.map((value) => `
-        <button class="product-page-btn ${value === page ? "is-active" : ""}" type="button" data-page-btn="${value}" data-page-handler="${onPageChange}">
-          ${value}
-        </button>
-      `).join("")}
+      ${pages.map((value) => value === "…"
+        ? '<span class="product-page-ellipsis" aria-hidden="true">…</span>'
+        : `<button class="product-page-btn ${value === page ? "is-active" : ""}" type="button" ${value === page ? 'aria-current="page"' : ""} data-page-btn="${value}" data-page-handler="${onPageChange}">${value}</button>`).join("")}
       <button class="product-page-btn" type="button" ${page >= totalPages ? "disabled" : ""} data-page-btn="${Math.max(1, Math.min(totalPages, page + 1))}" data-page-handler="${onPageChange}">
         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
       </button>
     </nav>
   `;
+}
+
+function getVisiblePages(page, totalPages) {
+  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, index) => index + 1);
+
+  const visible = new Set([1, totalPages, page, page - 1, page + 1]);
+  const sorted = [...visible].filter((value) => value >= 1 && value <= totalPages).sort((a, b) => a - b);
+  return sorted.flatMap((value, index) => {
+    const previous = sorted[index - 1];
+    return previous && value - previous > 1 ? ["…", value] : [value];
+  });
 }

@@ -32,6 +32,7 @@ let chatbotState = {
   suggestionsExpanded: false,
   currentSuggestions: DEFAULT_SUGGESTIONS
 };
+let collisionCheckScheduled = false;
 
 export function initCustomerChatbot() {
   if (document.querySelector("[data-nl-chatbot]")) return;
@@ -49,6 +50,8 @@ export function initCustomerChatbot() {
   bindChatbotEvents();
   renderMessages();
   renderSuggestions(DEFAULT_SUGGESTIONS);
+  syncChatbotViewport();
+  syncFloatingActionCollision();
 }
 
 function createChatbotHtml() {
@@ -115,6 +118,14 @@ function bindChatbotEvents() {
   });
 
   window.addEventListener("resize", clampPositionToViewport);
+  input?.addEventListener("focus", syncChatbotViewport);
+  input?.addEventListener("blur", syncChatbotViewport);
+  window.visualViewport?.addEventListener("resize", syncChatbotViewport);
+  window.visualViewport?.addEventListener("scroll", syncChatbotViewport);
+  window.addEventListener("scroll", syncFloatingActionCollision, { passive: true });
+  window.addEventListener("resize", syncFloatingActionCollision);
+  window.addEventListener("hashchange", syncFloatingActionCollision);
+  new MutationObserver(syncFloatingActionCollision).observe(document.body, { childList: true, subtree: true });
 }
 
 function handleSuggestionClick(event) {
@@ -131,12 +142,51 @@ function handleSuggestionClick(event) {
 
 function toggleChatbot() {
   const root = chatbotState.root;
-  const input = root?.querySelector("[data-chatbot-input]");
+  if (!root) return;
   root.classList.toggle("is-open");
   if (root.classList.contains("is-open")) {
-    input?.focus();
     scrollToBottom();
   }
+  syncChatbotViewport();
+  syncFloatingActionCollision();
+}
+
+function syncFloatingActionCollision() {
+  if (collisionCheckScheduled) return;
+  collisionCheckScheduled = true;
+  window.requestAnimationFrame(() => {
+    collisionCheckScheduled = false;
+    const root = chatbotState.root;
+    const toggle = root?.querySelector("[data-chatbot-toggle]");
+    if (!root || !toggle || root.classList.contains("is-open")) return;
+
+    const button = toggle.getBoundingClientRect();
+    const overlapsAction = [...document.querySelectorAll("[data-page-btn], [data-add-to-cart], [data-buy-now], [data-checkout-submit]")]
+      .some((element) => {
+        const style = window.getComputedStyle(element);
+        if (style.display === "none" || style.visibility === "hidden" || element.disabled) return false;
+        const action = element.getBoundingClientRect();
+        return action.width > 0 && action.height > 0
+          && button.left < action.right && button.right > action.left
+          && button.top < action.bottom && button.bottom > action.top;
+      });
+    root.classList.toggle("is-over-action", overlapsAction);
+  });
+}
+
+function syncChatbotViewport() {
+  const root = chatbotState.root;
+  const viewport = window.visualViewport;
+  if (!root || !viewport) return;
+
+  const bottomGap = Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height);
+  root.style.setProperty("--nl-chatbot-visual-height", `${viewport.height}px`);
+  root.style.setProperty("--nl-chatbot-visual-offset", `${viewport.offsetTop}px`);
+  root.style.setProperty("--nl-chatbot-keyboard-gap", `${bottomGap}px`);
+  root.classList.toggle(
+    "is-keyboard-open",
+    root.querySelector("[data-chatbot-input]") === document.activeElement && viewport.height < window.innerHeight * 0.82
+  );
 }
 
 function handleDragStart(event) {
