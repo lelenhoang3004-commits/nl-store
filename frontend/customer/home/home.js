@@ -663,7 +663,7 @@ function scrollHomeSectionIntoView(sectionNode) {
   const header = document.querySelector(".customer-header, header");
   const offset = (header?.getBoundingClientRect().height || 0) + 16;
   const top = window.scrollY + sectionNode.getBoundingClientRect().top - offset;
-  window.scrollTo({ top: Math.max(0, top), left: 0, behavior: "smooth" });
+  window.scrollTo({ top: Math.max(0, top), left: 0, behavior: "auto" });
 }
 
 function bindHomeSectionResizeHandler() {

@@ -2,7 +2,7 @@ import { createCustomerFooter } from "../../components/footer/footer.js?v=202607
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-add-to-cart-ux";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-scroll-stability";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261201-checkout-instant";
@@ -106,7 +106,7 @@ async function getProductDetailModule() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261201-scroll-stability");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
@@ -198,6 +198,7 @@ let appInitialized = false;
 let customerRouteReadController = null;
 let customerRouteGeneration = 0;
 let customerPopstateHash = null;
+let pendingCustomerSectionScrollFrame = 0;
 
 function scrollCustomerPageToTop(smooth = false) {
   window.scrollTo({
@@ -229,17 +230,31 @@ function scrollToCustomerSection(sectionId, smooth = true) {
   return true;
 }
 
+function cancelPendingCustomerSectionScroll() {
+  if (!pendingCustomerSectionScrollFrame) return;
+  window.cancelAnimationFrame(pendingCustomerSectionScrollFrame);
+  pendingCustomerSectionScrollFrame = 0;
+}
+
 function resolveCustomerSectionId(sectionId = '') {
   return ({ collections: 'collection', categories: 'collection', brands: 'brand', 'flash-sale': 'promotion' })[sectionId] || sectionId;
 }
 
 function scheduleCustomerSectionScroll(sectionId, smooth = false, routeGeneration = customerRouteGeneration) {
-  window.requestAnimationFrame(() => {
-    window.requestAnimationFrame(() => {
+  cancelPendingCustomerSectionScroll();
+  pendingCustomerSectionScrollFrame = window.requestAnimationFrame(() => {
+    pendingCustomerSectionScrollFrame = window.requestAnimationFrame(() => {
+      pendingCustomerSectionScrollFrame = 0;
       if (routeGeneration !== customerRouteGeneration) return;
       scrollToCustomerSection(sectionId, smooth);
     });
   });
+}
+
+function isScrollNavigationKey(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return false;
+  if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) return false;
+  return !event.target?.closest?.("input, textarea, select, [contenteditable='true']");
 }
 
 function normalizeOrderStatus(status = "") {
@@ -635,6 +650,13 @@ function bindGlobalEvents() {
   if (layoutState._eventsBound) return;
   layoutState._eventsBound = true;
 
+  window.addEventListener("wheel", cancelPendingCustomerSectionScroll, { passive: true });
+  window.addEventListener("touchstart", cancelPendingCustomerSectionScroll, { passive: true });
+  window.addEventListener("pointerdown", cancelPendingCustomerSectionScroll, { passive: true });
+  window.addEventListener("keydown", (event) => {
+    if (isScrollNavigationKey(event)) cancelPendingCustomerSectionScroll();
+  }, true);
+
   window.addEventListener("hashchange", () => {
   if (customerPopstateHash === window.location.hash) {
     customerPopstateHash = null;
@@ -798,6 +820,7 @@ function renderRoute() {
   const hasOAuthCallback = readOAuthCallback().hasCallbackData;
   const nextRoute = hasOAuthCallback ? "auth-callback" : (normalizeRoute(window.location.hash) || 'home');
   if (nextRoute === currentRoute && nextRoute !== "products") return;
+  cancelPendingCustomerSectionScroll();
   customerRouteGeneration += 1;
 
   const hashPath = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];

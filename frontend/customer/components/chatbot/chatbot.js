@@ -33,6 +33,7 @@ let chatbotState = {
   currentSuggestions: DEFAULT_SUGGESTIONS
 };
 let collisionCheckScheduled = false;
+let collisionCheckTimer = 0;
 
 export function initCustomerChatbot() {
   if (document.querySelector("[data-nl-chatbot]")) return;
@@ -122,7 +123,7 @@ function bindChatbotEvents() {
   input?.addEventListener("blur", syncChatbotViewport);
   window.visualViewport?.addEventListener("resize", syncChatbotViewport);
   window.visualViewport?.addEventListener("scroll", syncChatbotViewport);
-  window.addEventListener("scroll", syncFloatingActionCollision, { passive: true });
+  window.addEventListener("scroll", deferFloatingActionCollision, { passive: true });
   window.addEventListener("resize", syncFloatingActionCollision);
   window.addEventListener("hashchange", syncFloatingActionCollision);
   new MutationObserver(syncFloatingActionCollision).observe(document.body, { childList: true, subtree: true });
@@ -172,6 +173,14 @@ function syncFloatingActionCollision() {
       });
     root.classList.toggle("is-over-action", overlapsAction);
   });
+}
+
+function deferFloatingActionCollision() {
+  if (collisionCheckTimer) return;
+  collisionCheckTimer = window.setTimeout(() => {
+    collisionCheckTimer = 0;
+    syncFloatingActionCollision();
+  }, 100);
 }
 
 function syncChatbotViewport() {

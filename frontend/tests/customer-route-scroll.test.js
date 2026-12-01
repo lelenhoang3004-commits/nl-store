@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
 const apiBase = "https://nl-store.onrender.com/api/v1";
@@ -18,7 +18,7 @@ const products = Array.from({ length: 12 }, (_, index) => ({
   categoryName: "Thời trang"
 }));
 
-let browser;
+let browsers = {};
 let frontendServer;
 
 before(async () => {
@@ -28,70 +28,170 @@ before(async () => {
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   ].filter(Boolean).find((candidate) => existsSync(candidate));
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  browsers = {
+    Chromium: await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) }),
+    WebKit: await webkit.launch({ headless: true })
+  };
 });
 
 after(async () => {
-  try { await browser?.close(); } finally { await frontendServer?.close(); }
+  try {
+    await Promise.all(Object.values(browsers).map((browser) => browser.close()));
+  } finally {
+    await frontendServer?.close();
+  }
 });
 
-test("customer section and page navigation stay stable without delayed smooth scrolling", async () => {
-  for (const viewport of [
-    { width: 390, height: 844 },
-    { width: 768, height: 1024 },
-    { width: 1366, height: 900 }
-  ]) {
-    const context = await browser.newContext({ viewport });
+test("customer section and page navigation stay stable in Chromium and WebKit", async () => {
+  for (const [engine, browser] of Object.entries(browsers)) {
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1366, height: 900 }
+    ]) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      await page.route(`${apiBase}/**`, async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        const payload = pathname.endsWith("/products")
+          ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
+          : pathname.endsWith("/categories")
+            ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+            : { data: {} };
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+      });
+
+      try {
+        await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+        const menuToggle = page.locator("[data-customer-menu-toggle]");
+        if (await menuToggle.isVisible()) await menuToggle.click();
+        await page.locator("[data-customer-nav] a[href='#new-arrival']").waitFor({ state: "visible" });
+        await page.locator("#new-arrival").waitFor({ state: "visible" });
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+
+        await page.locator("[data-customer-nav] a[href='#new-arrival']").click();
+        await page.waitForFunction(() => location.hash === "#new-arrival");
+        const sectionPosition = await page.locator("#new-arrival").evaluate((section) => ({
+          top: section.getBoundingClientRect().top,
+          y: window.scrollY
+        }));
+        assert.ok(sectionPosition.y > 0, `Hàng mới should be brought into view at ${viewport.width}px`);
+        assert.ok(sectionPosition.top >= 0 && sectionPosition.top < 170, `section should align under the sticky header: ${JSON.stringify(sectionPosition)}`);
+
+        await page.waitForTimeout(500);
+        const stableSectionPosition = await page.evaluate(() => window.scrollY);
+        assert.ok(Math.abs(stableSectionPosition - sectionPosition.y) <= 2, `scroll position drifted after section load at ${viewport.width}px`);
+
+        const userScrollPosition = await page.evaluate(() => {
+          const requestedTop = Math.min(1200, document.documentElement.scrollHeight - window.innerHeight - 80);
+          window.scrollTo({ top: requestedTop, behavior: "instant" });
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          window.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+          window.scrollTo({ top: requestedTop + 20, behavior: "instant" });
+          return window.scrollY;
+        });
+        await page.waitForTimeout(120);
+        assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - userScrollPosition) <= 2, `${engine} ${viewport.width}px: pending history scroll must stop when the user scrolls`);
+
+        await page.evaluate(() => { location.hash = "#products"; });
+        await page.waitForFunction(() => location.hash === "#products");
+        await page.waitForTimeout(100);
+        const routeStartPosition = await page.evaluate(() => window.scrollY);
+        assert.ok(routeStartPosition <= 2, `new route should start at page top at ${viewport.width}px, got ${routeStartPosition}`);
+        await page.waitForTimeout(500);
+        assert.ok((await page.evaluate(() => window.scrollY)) <= 2, `late data must not scroll the new route at ${viewport.width}px`);
+
+        await page.goBack();
+        await page.waitForFunction(() => location.hash === "#new-arrival");
+        await page.waitForFunction(() => {
+          const top = document.querySelector("#new-arrival")?.getBoundingClientRect().top;
+          return Number.isFinite(top) && top >= 0 && top < 170;
+        }, null, { timeout: 3000 });
+        const backPosition = await page.locator("#new-arrival").evaluate((section) => section.getBoundingClientRect().top);
+        assert.ok(backPosition >= 0 && backPosition < 170, `${engine} ${viewport.width}px: Back should restore the selected section, top=${backPosition}`);
+        await page.goForward();
+        await page.waitForFunction(() => location.hash === "#products");
+        await page.waitForFunction(() => window.scrollY <= 2, null, { timeout: 3000 });
+      } finally {
+        await context.close();
+      }
+    }
+  }
+});
+
+test("late catalog refresh preserves the current scroll position and chatbot work is throttled", async () => {
+  const refreshedProducts = products.map((product, index) => ({ ...product, name: `Freshly updated item ${index + 1}` }));
+  const productUrl = `${apiBase}/products?view=card&page=1&limit=20&sortBy=createdAt&sortOrder=desc`;
+  const cachedPayload = { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } };
+
+  for (const [engine, browser] of Object.entries(browsers)) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
+    let releaseProductResponse;
+    let markProductRefreshRequested;
+    const productResponseGate = new Promise((resolve) => { releaseProductResponse = resolve; });
+    const productRefreshRequested = new Promise((resolve) => { markProductRefreshRequested = resolve; });
+
+    await page.addInitScript(({ key, data }) => {
+      localStorage.setItem(key, JSON.stringify({ version: 1, loadedAt: Date.now() - 60_000, data }));
+    }, { key: `nl-public-json-v1:${productUrl}`, data: cachedPayload });
     await page.route(`${apiBase}/**`, async (route) => {
-      const pathname = new URL(route.request().url()).pathname;
-      const payload = pathname.endsWith("/products")
-        ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
-        : pathname.endsWith("/categories")
-          ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
-          : { data: {} };
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/products") && url.searchParams.get("view") === "card") {
+        markProductRefreshRequested();
+        await productResponseGate;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ data: { products: refreshedProducts, pagination: { page: 1, totalPages: 2, totalItems: refreshedProducts.length } } })
+        });
+      }
+      const payload = url.pathname.endsWith("/categories")
+        ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+        : { data: {} };
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
     });
 
     try {
       await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
-      const menuToggle = page.locator("[data-customer-menu-toggle]");
-      if (await menuToggle.isVisible()) await menuToggle.click();
-      await page.locator("[data-customer-nav] a[href='#new-arrival']").waitFor({ state: "visible" });
-      await page.locator("#new-arrival").waitFor({ state: "visible" });
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+      await productRefreshRequested;
+      await page.evaluate(() => window.scrollTo({ top: 1200, behavior: "instant" }));
+      await page.waitForTimeout(80);
+      const beforeRefresh = await page.evaluate(() => window.scrollY);
+      assert.ok(beforeRefresh > 100, `${engine}: test page must be scrolled before refresh`);
 
-      await page.locator("[data-customer-nav] a[href='#new-arrival']").click();
-      await page.waitForFunction(() => location.hash === "#new-arrival");
-      const sectionPosition = await page.locator("#new-arrival").evaluate((section) => ({
-        top: section.getBoundingClientRect().top,
-        y: window.scrollY
-      }));
-      assert.ok(sectionPosition.y > 0, `Hàng mới should be brought into view at ${viewport.width}px`);
-      assert.ok(sectionPosition.top >= 0 && sectionPosition.top < 170, `section should align under the sticky header: ${JSON.stringify(sectionPosition)}`);
+      releaseProductResponse();
+      await page.waitForFunction(() => window.__homepageProducts?.[0]?.name === "Freshly updated item 1");
+      await page.waitForTimeout(250);
+      const afterRefresh = await page.evaluate(() => window.scrollY);
+      assert.ok(Math.abs(afterRefresh - beforeRefresh) <= 2, `${engine}: catalog refresh moved the page from ${beforeRefresh} to ${afterRefresh}`);
 
-      await page.waitForTimeout(500);
-      const stableSectionPosition = await page.evaluate(() => window.scrollY);
-      assert.ok(Math.abs(stableSectionPosition - sectionPosition.y) <= 2, `scroll position drifted after section load at ${viewport.width}px`);
+      const collisionChecks = await page.evaluate(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        const original = Element.prototype.getBoundingClientRect;
+        let reads = 0;
+        Element.prototype.getBoundingClientRect = function (...args) {
+          reads += 1;
+          return original.apply(this, args);
+        };
+        try {
+          for (let index = 0; index < 20; index += 1) window.dispatchEvent(new Event("scroll"));
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          const duringBurst = reads;
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          return { duringBurst, afterDebounce: reads };
+        } finally {
+          Element.prototype.getBoundingClientRect = original;
+        }
+      });
+      assert.equal(collisionChecks.duringBurst, 0, `${engine}: chatbot collision scan should not run once per scroll frame`);
+      assert.ok(collisionChecks.afterDebounce > 0 && collisionChecks.afterDebounce < 500, `${engine}: chatbot should check actions once after scrolling settles`);
 
-      await page.evaluate(() => { location.hash = "#products"; });
-      await page.waitForFunction(() => location.hash === "#products");
-      await page.waitForTimeout(100);
-      const routeStartPosition = await page.evaluate(() => window.scrollY);
-      assert.ok(routeStartPosition <= 2, `new route should start at page top at ${viewport.width}px, got ${routeStartPosition}`);
-      await page.waitForTimeout(500);
-      assert.ok((await page.evaluate(() => window.scrollY)) <= 2, `late data must not scroll the new route at ${viewport.width}px`);
-
-      await page.goBack();
-      await page.waitForFunction(() => location.hash === "#new-arrival");
-      await page.waitForTimeout(100);
-      const backPosition = await page.locator("#new-arrival").evaluate((section) => section.getBoundingClientRect().top);
-      assert.ok(backPosition >= 0 && backPosition < 170, `Back should restore the selected section at ${viewport.width}px`);
-      await page.goForward();
-      await page.waitForFunction(() => location.hash === "#products");
-      await page.waitForTimeout(150);
-      assert.ok((await page.evaluate(() => window.scrollY)) <= 2, `Forward to a page route should remain stable at ${viewport.width}px`);
+      const animation = await page.locator("#customer-main").evaluate((main) => getComputedStyle(main, "::before").animationName);
+      assert.equal(animation, "none", `${engine}: decorative blur layer should not animate continuously during native scrolling`);
     } finally {
+      releaseProductResponse();
       await context.close();
     }
   }

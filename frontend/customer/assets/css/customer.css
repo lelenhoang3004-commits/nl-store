@@ -37,7 +37,6 @@
   filter: blur(44px);
   opacity: 0.72;
   transform: translate3d(0, 0, 0) scale(1.04);
-  animation: customerAuroraDrift 28s ease-in-out infinite alternate;
 }
 
 .customer-main::after {
@@ -53,20 +52,6 @@
 .customer-main > * {
   position: relative;
   z-index: 1;
-}
-
-@keyframes customerAuroraDrift {
-  0% {
-    transform: translate3d(-1.5%, -1%, 0) scale(1.03);
-  }
-
-  50% {
-    transform: translate3d(1.5%, 1.2%, 0) scale(1.08);
-  }
-
-  100% {
-    transform: translate3d(-0.5%, 2%, 0) scale(1.05);
-  }
 }
 
 @media (max-width: 1024px) {
@@ -86,7 +71,6 @@
   .customer-main::before {
     filter: blur(30px);
     opacity: 0.48;
-    animation-duration: 32s;
   }
 
   .customer-main::after {
