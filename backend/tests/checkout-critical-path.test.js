@@ -1,7 +1,57 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CartRepository } from "../repositories/cart.repository.js";
+import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
 import { CartService } from "../services/cart.service.js";
+
+test("product and variant inventory changes use conditional batched statements", async () => {
+  const calls = [];
+  const connection = {
+    async execute(sql, values) {
+      calls.push({ sql, values });
+      return [{ affectedRows: 2 }];
+    }
+  };
+
+  const productsUpdated = await new CartRepository({}).updateProductInventories([
+    { productId: 20, quantity: 2 },
+    { productId: 10, quantity: 1 },
+    { productId: 20, quantity: 3 }
+  ], connection);
+  const variantsUpdated = await new ProductVariantRepository({}).updateInventories([
+    { id: 202, quantity: 2 },
+    { id: 201, quantity: 1 }
+  ], connection);
+
+  assert.equal(productsUpdated, true);
+  assert.equal(variantsUpdated, true);
+  assert.equal(calls.length, 2, "each inventory table should be updated in one round trip");
+  assert.match(calls[0].sql, /UPDATE products/);
+  assert.match(calls[0].sql, /stock >= CASE id/);
+  assert.deepEqual(calls[0].values, [10, 1, 20, 5, 10, 1, 20, 5, 10, 20, 10, 1, 20, 5]);
+  assert.match(calls[1].sql, /UPDATE product_variants/);
+  assert.ok(calls[1].sql.indexOf("SET status =") < calls[1].sql.indexOf("stock = stock -"), "variant status is computed from pre-decrement stock");
+  assert.match(calls[1].sql, /stock >= CASE id/);
+  assert.deepEqual(calls[1].values, [201, 1, 202, 2, 201, 1, 202, 2, 201, 1, 202, 2, 201, 202, 201, 1, 202, 2]);
+});
+
+test("variant checkout locks are acquired by ascending id in one query", async () => {
+  let call;
+  const connection = {
+    async execute(sql, values) {
+      call = { sql, values };
+      return [[
+        { id: 201, product_id: 10, sku: "V-201", stock: 3, status: "active" },
+        { id: 202, product_id: 10, sku: "V-202", stock: 2, status: "active" }
+      ]];
+    }
+  };
+  const variants = await new ProductVariantRepository({}).findByIds([202, 201], { connection, forUpdate: true });
+
+  assert.match(call.sql, /ORDER BY id ASC FOR UPDATE/);
+  assert.deepEqual(call.values, [201, 202]);
+  assert.deepEqual([...variants.keys()], [201, 202]);
+});
 
 test("order detail inserts are batched without dropping or reordering cart lines", async () => {
   const calls = [];
@@ -79,13 +129,27 @@ test("checkout locks shared products once in stable order and decrements aggrega
     async addOrderHistory() { dbCalls.push("order history"); },
     async createPaymentTransaction() { dbCalls.push("payment insert"); return 601; },
     async addPaymentHistory() { dbCalls.push("payment history"); },
-    async updateProductInventory(productId, quantity) { dbCalls.push("product inventory"); productUpdates.push([productId, quantity]); return true; },
+    async updateProductInventories(updates) {
+      dbCalls.push("product inventory batch");
+      productUpdates.push(...updates.map(({ productId, quantity }) => [productId, quantity]));
+      return true;
+    },
     async deleteItems() { dbCalls.push("cart cleanup"); },
     async findOrderById() { throw new Error("checkout response should not re-read the inserted order"); }
   };
   const variantsRepository = {
-    async findById(id) { dbCalls.push("variant lock"); lockCalls.push(`variant:${id}`); return variants.get(Number(id)); },
-    async updateInventory(id, quantity) { dbCalls.push("variant inventory"); variantUpdates.push([Number(id), quantity]); return true; }
+    async findByIds(ids, options) {
+      assert.equal(options.forUpdate, true);
+      dbCalls.push("variant lock batch");
+      const sortedIds = [...ids].map(Number).sort((left, right) => left - right);
+      sortedIds.forEach((id) => lockCalls.push(`variant:${id}`));
+      return new Map(sortedIds.filter((id) => variants.has(id)).map((id) => [id, variants.get(id)]));
+    },
+    async updateInventories(updates) {
+      dbCalls.push("variant inventory batch");
+      variantUpdates.push(...updates.map(({ id, quantity }) => [id, quantity]));
+      return true;
+    }
   };
   const service = new CartService(
     repository,
@@ -113,9 +177,9 @@ test("checkout locks shared products once in stable order and decrements aggrega
   assert.equal(result.order.status, "pending");
   assert.equal(result.order.grandTotal, 700000);
   assert.equal(result.order.createdAt, null, "the immediate checkout result does not wait for a timestamp-only reread");
-  assert.equal(dbCalls.length, 17, "three checkout lines use 17 serialized repository round trips in this mock path");
+  assert.equal(dbCalls.length, 14, "three checkout lines batch variant locking and inventory writes");
   assert.equal(dbCalls.filter((call) => call.startsWith("admin notification batch:")).length, 1);
   assert.deepEqual(lockCalls, ["product:10", "variant:201", "variant:202", "product:20"]);
-  assert.deepEqual(variantUpdates, [[202, 1], [201, 2]]);
+  assert.deepEqual(variantUpdates, [[201, 2], [202, 1]]);
   assert.deepEqual(productUpdates, [[10, 3], [20, 2]]);
 });

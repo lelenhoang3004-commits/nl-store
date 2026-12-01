@@ -352,6 +352,32 @@ export class CartRepository extends BaseRepository {
     return Number(result.affectedRows || 0) === 1;
   }
 
+  async updateProductInventories(inventoryUpdates, connection) {
+    const updates = normalizeInventoryUpdates(inventoryUpdates, "productId");
+    if (!updates.length) return true;
+
+    const batchSize = 100;
+    for (let offset = 0; offset < updates.length; offset += batchSize) {
+      const batch = updates.slice(offset, offset + batchSize);
+      const caseSql = `CASE id ${batch.map(() => "WHEN ? THEN ?").join(" ")} ELSE 0 END`;
+      const caseParams = batch.flatMap(({ id, quantity }) => [id, quantity]);
+      const idParams = batch.map(({ id }) => id);
+      const [result] = await connection.execute(
+        `UPDATE products
+         SET stock = stock - ${caseSql},
+             sold = sold + ${caseSql},
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id IN (${batch.map(() => "?").join(", ")})
+           AND stock >= ${caseSql}
+           AND deleted_at IS NULL`,
+        [...caseParams, ...caseParams, ...idParams, ...caseParams]
+      );
+      if (Number(result.affectedRows || 0) !== batch.length) return false;
+    }
+
+    return true;
+  }
+
   async countActiveVariantsForProduct(productId, connection) {
     const [rows] = await connection.execute(
       `SELECT COUNT(*) AS total FROM product_variants
@@ -507,4 +533,15 @@ function uniquePositiveIds(ids = []) {
   return [...new Set(ids
     .map((id) => Number(id))
     .filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+function normalizeInventoryUpdates(updates = [], idField = "id") {
+  const totals = new Map();
+  for (const update of Array.isArray(updates) ? updates : []) {
+    const id = Number(update?.[idField]);
+    const quantity = Number(update?.quantity);
+    if (!Number.isInteger(id) || id < 1 || !Number.isInteger(quantity) || quantity < 1) continue;
+    totals.set(id, Number(totals.get(id) || 0) + quantity);
+  }
+  return [...totals].map(([id, quantity]) => ({ id, quantity })).sort((left, right) => left.id - right.id);
 }

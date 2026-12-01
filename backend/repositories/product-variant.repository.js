@@ -113,13 +113,17 @@ export class ProductVariantRepository extends BaseRepository {
     return rows[0] ? new ProductVariant(rows[0]) : null;
   }
 
-  async findByIds(ids, { connection = null } = {}) {
+  async findByIds(ids, { connection = null, forUpdate = false } = {}) {
     const variantIds = uniquePositiveIds(ids);
+    if (forUpdate) variantIds.sort((left, right) => left - right);
     if (!variantIds.length) return new Map();
 
     const executor = connection || this.client.getPool();
     const placeholders = variantIds.map(() => "?").join(",");
-    const [rows] = await executor.execute(`${SELECT} WHERE id IN (${placeholders}) AND deleted_at IS NULL`, variantIds);
+    const [rows] = await executor.execute(
+      `${SELECT} WHERE id IN (${placeholders}) AND deleted_at IS NULL ORDER BY id ASC ${forUpdate ? "FOR UPDATE" : ""}`,
+      variantIds
+    );
 
     return rows.reduce((map, row) => {
       const variant = new ProductVariant(row);
@@ -220,6 +224,33 @@ export class ProductVariantRepository extends BaseRepository {
     return result.affectedRows > 0;
   }
 
+  async updateInventories(inventoryUpdates, connection) {
+    const updates = normalizeInventoryUpdates(inventoryUpdates);
+    if (!updates.length) return true;
+
+    const batchSize = 100;
+    for (let offset = 0; offset < updates.length; offset += batchSize) {
+      const batch = updates.slice(offset, offset + batchSize);
+      const caseSql = `CASE id ${batch.map(() => "WHEN ? THEN ?").join(" ")} ELSE 0 END`;
+      const caseParams = batch.flatMap(({ id, quantity }) => [id, quantity]);
+      const idParams = batch.map(({ id }) => id);
+      const [result] = await connection.execute(
+        `UPDATE product_variants
+         SET status = CASE WHEN stock - ${caseSql} <= 0 THEN 'out_of_stock' ELSE status END,
+             stock = stock - ${caseSql},
+             sold = sold + ${caseSql},
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id IN (${batch.map(() => "?").join(", ")})
+           AND stock >= ${caseSql}
+           AND deleted_at IS NULL`,
+        [...caseParams, ...caseParams, ...caseParams, ...idParams, ...caseParams]
+      );
+      if (Number(result.affectedRows || 0) !== batch.length) return false;
+    }
+
+    return true;
+  }
+
   async syncProductInventory(productId, connection = null) {
     const executor = connection || this.client.getPool();
     await executor.execute(`UPDATE products p SET p.stock=COALESCE((SELECT SUM(pv.stock) FROM product_variants pv WHERE pv.product_id=p.id AND pv.deleted_at IS NULL),0), p.sold=COALESCE((SELECT SUM(pv.sold) FROM product_variants pv WHERE pv.product_id=p.id AND pv.deleted_at IS NULL),0), p.updated_at=CURRENT_TIMESTAMP WHERE p.id=? AND p.deleted_at IS NULL`, [productId]);
@@ -241,4 +272,15 @@ function uniquePositiveIds(ids = []) {
   return [...new Set(ids
     .map((id) => Number(id))
     .filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+function normalizeInventoryUpdates(updates = []) {
+  const totals = new Map();
+  for (const update of Array.isArray(updates) ? updates : []) {
+    const id = Number(update?.id);
+    const quantity = Number(update?.quantity);
+    if (!Number.isInteger(id) || id < 1 || !Number.isInteger(quantity) || quantity < 1) continue;
+    totals.set(id, Number(totals.get(id) || 0) + quantity);
+  }
+  return [...totals].map(([id, quantity]) => ({ id, quantity })).sort((left, right) => left.id - right.id);
 }

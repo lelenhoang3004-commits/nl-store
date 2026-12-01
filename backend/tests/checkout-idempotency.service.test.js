@@ -21,7 +21,7 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, ide
     async addOrderHistory() {},
     async createPaymentTransaction() { calls.paymentTransactions += 1; return 601; },
     async addPaymentHistory() {},
-    async updateProductInventory() { calls.stockUpdates += 1; return stockResult; },
+    async updateProductInventories() { calls.stockUpdates += 1; return Boolean(stockResult); },
     async findOrderById() { return order; },
     async findActiveCartByUserId() { calls.cartReads += 1; return { toJSON: () => ({ items: [], totalQuantity: 0, subtotal: 0 }) }; }
   };

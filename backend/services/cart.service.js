@@ -199,17 +199,42 @@ export class CartService extends BaseService {
         Number(left.productId) - Number(right.productId)
         || Number(left.variantId || 0) - Number(right.variantId || 0)
       ));
-      for (const item of lockOrder) {
-        const productId = Number(item.productId);
-        let product = item._product || lockedProducts.get(productId);
+      for (let offset = 0; offset < lockOrder.length;) {
+        const productId = Number(lockOrder[offset].productId);
+        let end = offset + 1;
+        while (end < lockOrder.length && Number(lockOrder[end].productId) === productId) end += 1;
+        const productItems = lockOrder.slice(offset, end);
+        let product = lockedProducts.get(productId) || productItems.find((item) => item._product)?._product;
         if (!product) product = await this.repository.findProductForUpdate(productId, connection);
         lockedProducts.set(productId, product);
-        const variant = item._variant !== undefined
-          ? item._variant
-          : await this.getCurrentVariant(item.variantId, connection, true);
-        if (variant) this.ensureVariantCanBeAdded(variant, item.quantity); else this.ensureProductCanBeAdded(product, item.quantity);
-        item._product = product;
-        item._variant = variant;
+
+        const itemsNeedingVariantLookup = productItems.filter((item) => item._variant === undefined && item.variantId != null);
+        let variantsById = new Map();
+        if (itemsNeedingVariantLookup.length && this.variantRepository.findByIds) {
+          variantsById = await this.variantRepository.findByIds(
+            itemsNeedingVariantLookup.map((item) => item.variantId),
+            { connection, forUpdate: true }
+          );
+        } else if (itemsNeedingVariantLookup.length) {
+          for (const item of itemsNeedingVariantLookup) {
+            const variant = await this.getCurrentVariant(item.variantId, connection, true);
+            if (variant) variantsById.set(Number(item.variantId), variant);
+          }
+        }
+
+        for (const item of productItems) {
+          const variant = item._variant !== undefined
+            ? item._variant
+            : item.variantId != null
+              ? variantsById.has(Number(item.variantId))
+                ? variantsById.get(Number(item.variantId))
+                : null
+              : null;
+          if (variant) this.ensureVariantCanBeAdded(variant, item.quantity); else this.ensureProductCanBeAdded(product, item.quantity);
+          item._product = product;
+          item._variant = variant;
+        }
+        offset = end;
       }
 
       const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
@@ -327,18 +352,33 @@ export class CartService extends BaseService {
       }
 
       const productQuantities = new Map();
+      const variantQuantities = new Map();
       for (const item of selectedItems) {
-        if (item._variant && !await this.variantRepository.updateInventory(item._variant.id, item.quantity, connection)) {
-          throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED");
+        if (item._variant) {
+          const variantId = Number(item._variant.id);
+          variantQuantities.set(variantId, Number(variantQuantities.get(variantId) || 0) + Number(item.quantity || 0));
         }
         const productId = Number(item.productId);
         productQuantities.set(productId, Number(productQuantities.get(productId) || 0) + Number(item.quantity || 0));
       }
-      for (const [productId, quantity] of [...productQuantities].sort(([left], [right]) => left - right)) {
-        const inventory = await this.repository.updateProductInventory(productId, quantity, connection);
-        if (!inventory) {
-          throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED");
+
+      const variantInventoryUpdates = [...variantQuantities]
+        .sort(([left], [right]) => left - right)
+        .map(([id, quantity]) => ({ id, quantity }));
+      if (variantInventoryUpdates.length) {
+        if (!await this.variantRepository.updateInventories(variantInventoryUpdates, connection)) {
+          throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED");
         }
+      }
+
+      const productInventoryUpdates = [...productQuantities]
+        .sort(([left], [right]) => left - right)
+        .map(([productId, quantity]) => ({ productId, quantity }));
+      if (!await this.repository.updateProductInventories(productInventoryUpdates, connection)) {
+        throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED");
+      }
+
+      for (const { productId, quantity } of productInventoryUpdates) {
         const product = lockedProducts.get(productId);
         const remainingStock = Math.max(Number(product?.stock || 0) - quantity, 0);
         if (remainingStock <= 5) {
