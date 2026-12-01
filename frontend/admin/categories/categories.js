@@ -240,7 +240,8 @@ function createSlug(value) {
 
 async function openCategoryModal(root, category = null) {
   const editing = Boolean(category);
-  const parentCategories = await loadParentCategoryOptions();
+  const parentCategoriesPromise = loadParentCategoryOptions();
+  const parentCategories = state.items;
   const configuredImageUrl = category?.configuredImageUrl || "";
   const previewImageUrl = configuredImageUrl || category?.imageUrl || category?.image_url || "";
   const modal = openModal({
@@ -335,6 +336,18 @@ async function openCategoryModal(root, category = null) {
       if (!editing && !slugInput?.value.trim()) {
         slugInput.value = createSlug(nameInput.value);
       }
+    });
+
+    parentCategoriesPromise.then((categories) => {
+      if (!form.isConnected) return;
+      const parentSelect = form.querySelector("select[name='parentId']");
+      if (!parentSelect) return;
+      const selectedValue = parentSelect.value;
+      parentSelect.replaceChildren(new Option("Không có danh mục cha", ""));
+      categories
+        .filter((item) => String(item.id) !== String(category?.id || ""))
+        .forEach((item) => parentSelect.add(new Option(item.name || "", String(item.id))));
+      parentSelect.value = selectedValue;
     });
   }
 }

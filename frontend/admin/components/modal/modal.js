@@ -1,4 +1,3 @@
-import { setButtonLoading } from "../loading/loading.js";
 import { notifyError, notifySuccess } from "../../../assets/js/notify.js";
 import { bindValidation, validateForm } from "../validation/validation.js";
 
@@ -75,10 +74,11 @@ function bindModalEvents(modal, options) {
       }
     }
 
-    setButtonLoading(button, true);
+    const wasDisabled = button.disabled;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
 
     try {
-      await wait(options.loadingDelay ?? 220);
       await options.onSave?.(modal);
       if (options.successMessage) {
         notifySuccess(options.successMessage);
@@ -92,7 +92,8 @@ function bindModalEvents(modal, options) {
       }
     } finally {
       if (document.body.contains(button)) {
-        setButtonLoading(button, false);
+        button.disabled = wasDisabled;
+        button.removeAttribute("aria-busy");
       }
     }
   });
@@ -111,10 +112,6 @@ function handleEscapeKey(event) {
     closeModal();
     document.removeEventListener("keydown", handleEscapeKey);
   }
-}
-
-function wait(milliseconds) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
 function createModalTemplate(options) {

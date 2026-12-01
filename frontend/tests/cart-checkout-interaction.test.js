@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
 let baseUrl = process.env.RESPONSIVE_BASE_URL?.replace(/\/$/, "") || "";
@@ -55,12 +55,14 @@ before(async () => {
     frontendServer = await startFrontendTestServer();
     baseUrl = frontendServer.baseUrl;
   }
+  const useWebKit = process.env.UI_TEST_BROWSER === "webkit";
+  const engine = useWebKit ? webkit : chromium;
   const executablePath = [
     process.env.CHROMIUM_PATH,
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   ].filter(Boolean).find((candidate) => existsSync(candidate));
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  browser = await engine.launch({ headless: true, ...(!useWebKit && executablePath ? { executablePath } : {}) });
 });
 after(async () => {
   try { await browser?.close(); } finally { await frontendServer?.close(); }
@@ -153,6 +155,109 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     assert.equal(callsAfter.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, initialCartReads);
     assert.ok((await page.evaluate(() => window.__headerMutationTargets)).every(Boolean), "only the cart badge should mutate inside the header");
   } finally {
+    await context.close();
+  }
+});
+
+test("wishlist toggles immediately and rolls back only after a rejected write", async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  let wishlistWrites = 0;
+  let releaseWishlistFailure;
+  const wishlistWriteGate = new Promise((resolve) => { releaseWishlistFailure = resolve; });
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/wishlist/11") && request.method() === "POST") {
+      wishlistWrites += 1;
+      await wishlistWriteGate;
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Mock wishlist failure" }) });
+    }
+    let payload = {};
+    if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } } };
+    else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
+    else if (url.pathname.endsWith("/cart")) payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    else if (url.pathname.endsWith("/wishlist")) payload = { data: { wishlist: [], total: 0 } };
+    else if (url.pathname.endsWith("/notifications")) payload = { data: { notifications: [], unreadCount: 0 } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    const wishlistButtons = page.locator("[data-wishlist-toggle='11']");
+    const wishlistButton = wishlistButtons.first();
+    await wishlistButton.waitFor({ state: "visible" });
+    await page.waitForTimeout(300);
+    await wishlistButton.click();
+
+    assert.equal(await wishlistButton.evaluate((button) => button.classList.contains("is-active")), true, "the heart responds optimistically");
+    assert.equal(await page.locator(".header-badge--wishlist").textContent(), "1", "the wishlist count updates with the click");
+    assert.equal(wishlistWrites, 1);
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator(".toast-success").count(), 0, "the write is not reported successful before the backend responds");
+    assert.equal(await wishlistButtons.first().isDisabled(), true, "same-product toggles are locked while the write is pending");
+    assert.equal(await wishlistButtons.nth(1).isDisabled(), true, "duplicate cards for the product share the pending state");
+
+    releaseWishlistFailure();
+    await page.locator(".toast-error").waitFor({ state: "visible" });
+    assert.equal(await wishlistButton.evaluate((button) => button.classList.contains("is-active")), false, "a rejected write rolls the visible state back");
+    assert.equal(await page.locator(".header-badge--wishlist").count(), 0, "the optimistic count is rolled back");
+    assert.equal(await page.locator(".toast-success").count(), 0);
+  } finally {
+    releaseWishlistFailure();
+    await context.close();
+  }
+});
+
+test("a late wishlist read cannot overwrite a confirmed optimistic toggle", async () => {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  let releaseWishlistRead;
+  let wishlistReadStarted = false;
+  const wishlistReadGate = new Promise((resolve) => { releaseWishlistRead = resolve; });
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/wishlist") && request.method() === "GET") {
+      wishlistReadStarted = true;
+      await wishlistReadGate;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { wishlist: [], total: 0 } }) });
+    }
+    if (url.pathname.endsWith("/wishlist/11") && request.method() === "POST") {
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: {} }) });
+    }
+    let payload = {};
+    if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } } };
+    else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
+    else if (url.pathname.endsWith("/cart")) payload = { data: { cart: { items: [], totalQuantity: 0, subtotal: 0 } } };
+    else if (url.pathname.endsWith("/notifications")) payload = { data: { notifications: [], unreadCount: 0 } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    const wishlistButtons = page.locator("[data-wishlist-toggle='11']");
+    await wishlistButtons.first().waitFor({ state: "visible" });
+    await page.waitForFunction(() => window.location.hash === "" || window.location.hash === "#home");
+    assert.equal(wishlistReadStarted, true, "a background wishlist read is still pending");
+    await wishlistButtons.first().click();
+    await page.locator(".toast-success").waitFor({ state: "visible" });
+    assert.equal(await wishlistButtons.first().evaluate((button) => button.classList.contains("is-active")), true);
+
+    releaseWishlistRead();
+    await page.waitForTimeout(150);
+    assert.equal(await wishlistButtons.first().evaluate((button) => button.classList.contains("is-active")), true, "the stale empty response is ignored");
+    assert.equal(await page.locator(".header-badge--wishlist").textContent(), "1");
+  } finally {
+    releaseWishlistRead();
     await context.close();
   }
 });
@@ -450,6 +555,7 @@ test("Buy Now opens checkout before product verification completes and submits o
     assert.match(await page.locator("[data-buy-now-verification]").textContent(), /Đang xác minh/);
     releaseProductVerification();
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+    assert.equal(await page.locator("[data-buy-now-verification]").count(), 0, "successful Buy Now verification should not leave a redundant status line");
     const buyNowCalls = calls.slice(beforeBuyNow);
     assert.equal(buyNowCalls.filter((call) => call.path.endsWith("/products/11") && call.method === "GET").length, 1);
     assert.equal(buyNowCalls.filter((call) => call.path.endsWith("/cart/items") || (call.path.endsWith("/cart") && call.method === "GET")).length, 0);
@@ -504,7 +610,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     await page.locator("[data-cart-retry]").click();
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     assert.equal(await nameInput.inputValue(), "QA name typed during verification");
-    assert.match(await page.locator("[data-cart-verification]").textContent(), /đã được xác minh/);
+    assert.equal(await page.locator("[data-cart-verification]").count(), 0, "successful verification should not leave a redundant status line");
     assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, 4);
   } finally {
     await context.close();
@@ -518,6 +624,22 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
   });
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    window.__checkoutUiTiming = {};
+    window.fetch = async (...args) => {
+      const response = await nativeFetch(...args);
+      if (String(args[0] || "").includes("/cart/checkout")) {
+        window.__checkoutUiTiming.responseAt = performance.now();
+      }
+      return response;
+    };
+    new MutationObserver(() => {
+      if (document.querySelector("[data-order-success-modal]") && window.__checkoutUiTiming.modalAt == null) {
+        window.__checkoutUiTiming.modalAt = performance.now();
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
   const checkoutKeys = [];
   let checkoutAttempts = 0;
   await page.route(`${apiBase}/**`, async (route) => {
@@ -575,12 +697,16 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     await page.locator("[data-checkout-confirm-no-order]").click();
     assert.equal(await submit.isDisabled(), false, "manual reconciliation unlocks checkout only after explicit confirmation");
     await submit.click();
-    await page.waitForTimeout(100);
-    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "fast requests should not show a wait message");
-    await page.locator("[data-checkout-submit-status][data-state='in-flight']").waitFor({ state: "visible" });
+    await page.waitForTimeout(900);
+    assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "slow requests should not show a checkout wait message");
+    assert.equal(await submit.isDisabled(), true, "the active request remains protected from duplicate submission");
+    assert.equal(await submit.getAttribute("aria-busy"), "true", "busy state remains available to assistive technology");
     assert.equal((await submit.textContent()).trim(), originalLabel);
     assert.equal(await submit.locator(".customer-button-spinner").count(), 0);
     await page.locator("[data-order-success-modal]").waitFor({ state: "visible" });
+    const checkoutUiTiming = await page.evaluate(() => window.__checkoutUiTiming);
+    const responseToModalMs = checkoutUiTiming.modalAt - checkoutUiTiming.responseAt;
+    assert.ok(responseToModalMs >= 0 && responseToModalMs < 100, `success modal should follow the confirmed response immediately (${responseToModalMs}ms)`);
     assert.equal(checkoutAttempts, 2);
     assert.equal(checkoutKeys[1], checkoutKeys[0]);
     assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), null);

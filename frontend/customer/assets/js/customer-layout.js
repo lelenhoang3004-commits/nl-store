@@ -163,6 +163,8 @@ let cartAddRequestsOverlapped = false;
 let cartAddBestResponse = null;
 const activeCartAddKeys = new Set();
 const activeCheckoutSubmissionAccounts = new Set();
+const activeWishlistMutations = new Set();
+let wishlistMutationRevision = 0;
 let pendingVariantSelectionProductId = "";
 
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
@@ -3557,7 +3559,7 @@ async function renderCheckoutPage() {
         });
         sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: buyNowItems, created_at: Date.now() }));
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
-        if (verificationStatus) verificationStatus.textContent = "Sản phẩm, giá và tồn kho đã được xác minh.";
+        verificationStatus?.remove();
         syncCheckoutSubmitButtonState(checkoutForm, checkoutSummary);
         if (oldPrice && oldPrice !== Number(validatedItem.unit_price || 0)) {
           notifySuccess("Giá sản phẩm đã được cập nhật theo dữ liệu mới nhất.");
@@ -3619,7 +3621,7 @@ async function renderCheckoutPage() {
           cartVerified: true
         });
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
-        verificationStatus.textContent = "Giỏ hàng, giá và tồn kho đã được xác minh.";
+        verificationStatus.remove();
         syncCheckoutSubmitButtonState(checkoutForm, checkoutSummary);
       };
 
@@ -3796,14 +3798,11 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   }
 
   if (status) {
-    const showActiveStatus = active && form.dataset.checkoutSlowRequest === "true";
-    status.hidden = showActiveStatus || unknown ? false : true;
-    status.dataset.state = active ? "in-flight" : unknown ? "unknown" : "";
-    status.textContent = showActiveStatus
-      ? "Đơn hàng đang được xác nhận. Vui lòng chờ, không gửi lại."
-      : unknown
-        ? "Chưa xác định được lần gửi trước đã tạo đơn hay chưa. Hãy kiểm tra đơn hàng trước khi thử lại."
-        : "";
+    status.hidden = !unknown;
+    status.dataset.state = unknown ? "unknown" : "";
+    status.textContent = unknown
+      ? "Chưa xác định được lần gửi trước đã tạo đơn hay chưa. Hãy kiểm tra đơn hàng trước khi thử lại."
+      : "";
   }
   if (recovery) recovery.hidden = !unknown;
 }
@@ -4057,18 +4056,9 @@ function initCheckoutForm(container, checkoutSummary) {
     form.dataset.isSubmitting = "true";
     if (submitButton) {
       submitButton.disabled = true;
-      submitButton.classList.add("is-submitting");
       submitButton.setAttribute("aria-busy", "true");
     }
     syncCheckoutSubmitButtonState(form, checkoutSummary);
-    const submitStatus = form.closest(".customer-checkout-shell")?.querySelector("[data-checkout-submit-status]");
-    const slowRequestTimer = window.setTimeout(() => {
-      if (!form.isConnected || form.dataset.isSubmitting !== "true" || !submitStatus) return;
-      form.dataset.checkoutSlowRequest = "true";
-      submitStatus.hidden = false;
-      submitStatus.dataset.state = "in-flight";
-      submitStatus.textContent = "Đang chờ hệ thống xác nhận đơn hàng. Vui lòng không gửi lại.";
-    }, 850);
 
     let response = null;
     let requestError = null;
@@ -4097,11 +4087,8 @@ function initCheckoutForm(container, checkoutSummary) {
     } catch (error) {
       requestError = error;
     } finally {
-      window.clearTimeout(slowRequestTimer);
-      delete form.dataset.checkoutSlowRequest;
       activeCheckoutSubmissionAccounts.delete(checkoutAccountId);
       form.dataset.isSubmitting = "false";
-      submitButton?.classList.remove("is-submitting");
       submitButton?.removeAttribute("aria-busy");
     }
 
@@ -5276,24 +5263,26 @@ function closeProfileModal(modal) {
   modal.remove();
 }
 
-async function renderWishlistPage() {
+async function renderWishlistPage({ skipRefresh = false } = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Yêu thích", `<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để xem danh sách yêu thích của bạn.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
     return;
   }
 
-  try {
-    await refreshWishlist({ throwOnError: true });
-  } catch (error) {
-    const message = error?.message || "Không thể tải danh sách yêu thích.";
-    layoutState.main.innerHTML = renderPageShell(
-      "Yêu thích",
-      '<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div><h2>Không thể tải danh sách yêu thích</h2><p>'
-        + escapeHtml(message)
-        + '</p><button class="customer-button" type="button" onclick="window.location.reload()">Thử lại</button></div>'
-    );
-    notifyError(message);
-    return;
+  if (!skipRefresh) {
+    try {
+      await refreshWishlist({ throwOnError: true });
+    } catch (error) {
+      const message = error?.message || "Không thể tải danh sách yêu thích.";
+      layoutState.main.innerHTML = renderPageShell(
+        "Yêu thích",
+        '<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div><h2>Không thể tải danh sách yêu thích</h2><p>'
+          + escapeHtml(message)
+          + '</p><button class="customer-button" type="button" onclick="window.location.reload()">Thử lại</button></div>'
+      );
+      notifyError(message);
+      return;
+    }
   }
   renderHeader();
 
@@ -5358,28 +5347,91 @@ async function handleWishlistToggle(productId, button) {
     return;
   }
 
-  const isActive = layoutState.wishlistProductIds.has(String(productId));
+  const normalizedProductId = String(productId);
+  const accountId = getCheckoutAccountId();
+  const mutationKey = `${accountId}:${normalizedProductId}`;
+  if (activeWishlistMutations.has(mutationKey)) return;
+
+  const isActive = layoutState.wishlistProductIds.has(normalizedProductId);
+  const productButtons = Array.from(document.querySelectorAll("[data-wishlist-toggle]"))
+    .filter((item) => String(item.dataset.wishlistToggle || "") === normalizedProductId);
+  if (button && !productButtons.includes(button)) productButtons.push(button);
+  const previousButtonDisabled = new Map(productButtons.map((item) => [item, item.disabled]));
+  const removedItemIndex = isActive
+    ? layoutState.wishlistItems.findIndex((item) => String(item.id || item.productId || item.product_id || "") === normalizedProductId)
+    : -1;
+  const removedItem = removedItemIndex >= 0 ? layoutState.wishlistItems[removedItemIndex] : null;
+  activeWishlistMutations.add(mutationKey);
+  wishlistMutationRevision += 1;
+  productButtons.forEach((item) => {
+    item.disabled = true;
+    item.setAttribute("aria-busy", "true");
+  });
+
+  if (isActive) {
+    layoutState.wishlistProductIds.delete(normalizedProductId);
+    layoutState.wishlistTotal = Math.max(0, layoutState.wishlistTotal - 1);
+    layoutState.wishlistItems = layoutState.wishlistItems.filter((item) => String(item.id || item.productId || item.product_id || "") !== normalizedProductId);
+  } else {
+    layoutState.wishlistProductIds.add(normalizedProductId);
+    layoutState.wishlistTotal += 1;
+  }
+  renderHeader();
+  syncWishlistToggleButtons();
+  if (currentRoute === "wishlist") await renderWishlistPage({ skipRefresh: true });
+
+  let confirmed = false;
+  let reconcileRequired = false;
   try {
     const url = `/wishlist/${encodeURIComponent(productId)}`;
     if (isActive) {
       await customerApi(url, { method: "DELETE" });
-      notifySuccess("Đã bỏ khỏi yêu thích");
     } else {
       await customerApi(url, { method: "POST" });
-      notifySuccess("Đã thêm vào yêu thích");
     }
-    await refreshWishlist();
-    renderHeader();
-    syncWishlistToggleButtons();
-    if (currentRoute === 'wishlist') {
-      await renderWishlistPage();
+    confirmed = true;
+    if (accountId === getCheckoutAccountId()) {
+      notifySuccess(isActive ? "Đã bỏ khỏi yêu thích" : "Đã thêm vào yêu thích");
     }
   } catch (error) {
-    notifyError(error?.message || "Đã xảy ra lỗi khi cập nhật yêu thích.");
+    const errorStatus = Number(error?.status);
+    reconcileRequired = error?.isTimeout === true || !Number.isInteger(errorStatus) || errorStatus >= 500;
+    if (accountId === getCheckoutAccountId()) {
+      if (isActive) {
+        layoutState.wishlistProductIds.add(normalizedProductId);
+        layoutState.wishlistTotal += 1;
+        if (removedItem && !layoutState.wishlistItems.some((item) => String(item.id || item.productId || item.product_id || "") === normalizedProductId)) {
+          layoutState.wishlistItems.splice(Math.min(removedItemIndex, layoutState.wishlistItems.length), 0, removedItem);
+        }
+      } else {
+        layoutState.wishlistProductIds.delete(normalizedProductId);
+        layoutState.wishlistTotal = Math.max(0, layoutState.wishlistTotal - 1);
+      }
+      renderHeader();
+      syncWishlistToggleButtons();
+      if (currentRoute === "wishlist") await renderWishlistPage({ skipRefresh: true });
+      notifyError(error?.message || "Đã xảy ra lỗi khi cập nhật yêu thích.");
+    }
+  } finally {
+    activeWishlistMutations.delete(mutationKey);
+    productButtons.forEach((item) => {
+      if (!item.isConnected) return;
+      item.disabled = previousButtonDisabled.get(item) ?? false;
+      item.removeAttribute("aria-busy");
+    });
+  }
+
+  if (accountId === getCheckoutAccountId() && (reconcileRequired || (confirmed && currentRoute === "wishlist"))) {
+    refreshWishlist({ routeScoped: false, preserveOnError: true }).then(() => {
+      if (currentRoute === "wishlist" && accountId === getCheckoutAccountId()) {
+        return renderWishlistPage({ skipRefresh: true });
+      }
+      return undefined;
+    });
   }
 }
 
-async function refreshWishlist({ throwOnError = false, routeScoped = true } = {}) {
+async function refreshWishlist({ throwOnError = false, routeScoped = true, preserveOnError = false } = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.wishlistItems = [];
     layoutState.wishlistProductIds = new Set();
@@ -5388,8 +5440,16 @@ async function refreshWishlist({ throwOnError = false, routeScoped = true } = {}
     return { items: [], total: 0 };
   }
 
+  const requestedRevision = wishlistMutationRevision;
+  const requestedAccountId = getCheckoutAccountId();
+  const hasActiveMutation = () => Array.from(activeWishlistMutations)
+    .some((mutationKey) => mutationKey.startsWith(`${requestedAccountId}:`));
+
   try {
     const response = await customerApi("/wishlist", { routeScoped });
+    if (requestedRevision !== wishlistMutationRevision || requestedAccountId !== getCheckoutAccountId() || hasActiveMutation()) {
+      return { items: layoutState.wishlistItems, total: layoutState.wishlistTotal };
+    }
     const items = Array.isArray(response?.data?.wishlist) ? response.data.wishlist : [];
     const total = Number(response?.data?.total || items.length || 0);
     layoutState.wishlistItems = items;
@@ -5399,6 +5459,10 @@ async function refreshWishlist({ throwOnError = false, routeScoped = true } = {}
     renderHeader();
     return { items: layoutState.wishlistItems, total: layoutState.wishlistTotal };
   } catch (error) {
+    if (requestedRevision !== wishlistMutationRevision || requestedAccountId !== getCheckoutAccountId() || hasActiveMutation()) {
+      return { items: layoutState.wishlistItems, total: layoutState.wishlistTotal };
+    }
+    if (preserveOnError) return { items: layoutState.wishlistItems, total: layoutState.wishlistTotal };
     layoutState.wishlistItems = [];
     layoutState.wishlistProductIds = new Set();
     layoutState.wishlistTotal = 0;
