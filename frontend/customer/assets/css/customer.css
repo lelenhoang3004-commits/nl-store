@@ -1051,6 +1051,16 @@
   font-weight: 800;
 }
 
+.customer-checkout-modal-icon.is-pending {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+.customer-checkout-modal-icon.is-error {
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
 .customer-checkout-modal-actions {
   display: flex;
   justify-content: center;

@@ -2580,12 +2580,75 @@ function canChangePaymentMethod(payment = {}, guide = {}) {
   return !paid && !payment?.customerReportedPaymentAt && !guide?.customerReportedPaymentAt && status !== "processing";
 }
 
+function openCheckoutPendingModal(paymentMethod = "cod") {
+  closeOrderSuccessModal({ clearTimer: true });
+
+  const method = normalizePaymentMethodValue(paymentMethod);
+  const isOnlinePayment = method !== "cod";
+  const paymentContent = isOnlinePayment
+    ? '<section class="customer-payment-guide customer-payment-pending-guide" aria-label="Thông tin thanh toán đang chuẩn bị">'
+      + '<div class="customer-payment-qr-placeholder"><i class="fa-solid fa-qrcode" aria-hidden="true"></i>'
+      + '<span>Mã QR chính xác sẽ hiện sau khi máy chủ xác nhận đơn.</span></div>'
+      + '<p class="customer-payment-guide-note">' + escapeHtml(getPaymentMethodLabel(method))
+      + ' · Chưa có giao dịch hoặc mã QR nào được xác nhận.</p></section>'
+    : '<p class="customer-payment-guide-note is-cod-note">Thông báo đặt hàng sẽ hiện ngay sau khi máy chủ lưu đơn.</p>';
+
+  const overlay = document.createElement("div");
+  overlay.className = "customer-checkout-modal-backdrop";
+  overlay.dataset.orderSuccessModal = "true";
+  overlay.dataset.modalState = "processing";
+  overlay.dataset.orderId = "";
+  overlay.innerHTML = '<div class="customer-checkout-modal customer-payment-result-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-processing-title" aria-busy="true">'
+    + '<button class="customer-payment-modal-close" type="button" aria-label="Đóng cửa sổ" data-payment-modal-close>&times;</button>'
+    + '<div class="customer-checkout-modal-icon is-pending"><i class="fa-regular fa-clock" aria-hidden="true"></i></div>'
+    + '<h3 id="checkout-processing-title">Đang xác nhận đơn hàng</h3>'
+    + '<p class="customer-order-success-next-step" role="status" aria-live="polite">Đơn hàng đang được ghi nhận.</p>'
+    + paymentContent
+    + '</div>';
+
+  document.body.appendChild(overlay);
+  document.body.classList.add("modal-open", "customer-modal-open", "customer-checkout-modal-open");
+  document.body.style.overflow = "hidden";
+  layoutState.orderSuccessModal.root = overlay;
+  layoutState.orderSuccessModal.orderId = "";
+  layoutState.orderSuccessModal.hasRedirected = false;
+  bindOrderSuccessModalEvents(overlay);
+  window.requestAnimationFrame(() => overlay.querySelector("[data-payment-modal-close]")?.focus({ preventScroll: true }));
+  return overlay;
+}
+
+function updateCheckoutModalFailure(overlay, message, uncertain = false) {
+  if (!overlay?.isConnected) return false;
+
+  overlay.dataset.modalState = uncertain ? "unknown" : "error";
+  overlay.dataset.orderId = "";
+  const title = uncertain ? "Chưa xác nhận được đơn hàng" : "Chưa thể tạo đơn hàng";
+  const description = uncertain
+    ? "Máy chủ chưa xác nhận kết quả cuối cùng. Hãy kiểm tra Đơn hàng trước khi xác nhận để thử lại."
+    : String(message || "Đặt hàng thất bại.");
+  const recoveryAction = uncertain
+    ? '<button class="customer-button secondary" type="button" data-order-success-view="">Kiểm tra đơn hàng</button>'
+    : "";
+
+  overlay.innerHTML = '<div class="customer-checkout-modal customer-payment-result-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-error-title">'
+    + '<button class="customer-payment-modal-close" type="button" aria-label="Đóng cửa sổ" data-payment-modal-close>&times;</button>'
+    + '<div class="customer-checkout-modal-icon is-error"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div>'
+    + '<h3 id="checkout-error-title">' + title + '</h3>'
+    + '<p class="customer-order-success-next-step" role="alert">' + escapeHtml(description) + '</p>'
+    + '<div class="customer-checkout-modal-actions">' + recoveryAction
+    + '<button class="customer-button" type="button" data-payment-modal-close>Đóng</button></div></div>';
+  return true;
+}
+
 function showCheckoutSuccessModal(orderCode, paymentMethod = "cod", paymentGuide = null, payment = null) {
   return openOrderSuccessModal({ orderCode, paymentMethod, paymentGuide, payment });
 }
 
-function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "cod", paymentGuide = null, payment = null } = {}) {
-  closeOrderSuccessModal({ clearTimer: true });
+function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "cod", paymentGuide = null, payment = null } = {}, existingOverlay = null) {
+  if (!existingOverlay?.isConnected) {
+    closeOrderSuccessModal({ clearTimer: true });
+    existingOverlay = null;
+  }
 
   const guide = paymentGuide || {};
   const isCreditCardDemo = isCreditCardPaymentMethod(paymentMethod);
@@ -2612,9 +2675,10 @@ function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "
     ? `<button class="customer-button" type="button" data-report-payment="${escapeHtml(paymentTransactionId)}">${isPersonalBank ? "T&#244;i &#273;&#227; chuy&#7875;n kho&#7843;n" : "T&#244;i &#273;&#227; thanh to&#225;n"}</button>`
     : `<button class="customer-button secondary" type="button" data-payment-status-check="${escapeHtml(paymentTransactionId)}">Ki&#7875;m tra tr&#7841;ng th&#225;i</button>${guide?.deeplink ? `<a class="customer-button secondary" href="${escapeHtml(guide.deeplink)}">M&#7903; MoMo</a>` : ""}${(guide?.payUrl || guide?.pay_url) ? `<a class="customer-button" href="${escapeHtml((guide.payUrl || guide.pay_url))}">Thanh to&#225;n tr&#234;n MoMo</a>` : ""}`;
 
-  const overlay = document.createElement("div");
+  const overlay = existingOverlay || document.createElement("div");
   overlay.className = "customer-checkout-modal-backdrop";
   overlay.dataset.orderSuccessModal = "true";
+  overlay.dataset.modalState = "success";
   overlay.dataset.orderId = String(orderId || "");
   overlay.innerHTML = `
     <div class="customer-checkout-modal customer-payment-result-modal" role="dialog" aria-modal="true">
@@ -2640,9 +2704,11 @@ function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "
     </div>
   `;
 
-  document.body.appendChild(overlay);
-  document.body.classList.add("modal-open", "customer-modal-open", "customer-checkout-modal-open");
-  document.body.style.overflow = "hidden";
+  if (!existingOverlay) {
+    document.body.appendChild(overlay);
+    document.body.classList.add("modal-open", "customer-modal-open", "customer-checkout-modal-open");
+    document.body.style.overflow = "hidden";
+  }
 
   layoutState.orderSuccessModal.root = overlay;
   layoutState.orderSuccessModal.orderId = orderId || "";
@@ -2679,17 +2745,31 @@ function clearOrderSuccessAutoClose() {
 }
 
 function bindOrderSuccessModalEvents(root) {
-  const closeModal = () => closeOrderSuccessModal();
+  if (root.dataset.modalEventsBound === "true") return;
+  root.dataset.modalEventsBound = "true";
 
-  root.querySelector("[data-payment-modal-close]")?.addEventListener("click", closeModal);
-  root.querySelector("[data-order-success-view]")?.addEventListener("click", () => {
-    const orderId = root.dataset.orderId || root.querySelector("[data-order-success-view]")?.dataset.orderSuccessView || "";
-    closeOrderSuccessModal();
-    navigateToOrderDetailAfterSuccess(orderId);
-  });
-  root.querySelector("[data-order-success-continue]")?.addEventListener("click", () => {
-    closeOrderSuccessModal();
-    navigateToRoute("home");
+  root.addEventListener("click", (event) => {
+    const closeButton = event.target.closest?.("[data-payment-modal-close]");
+    if (closeButton) {
+      closeOrderSuccessModal();
+      return;
+    }
+
+    const viewButton = event.target.closest?.("[data-order-success-view]");
+    if (viewButton) {
+      const orderId = root.dataset.orderId || viewButton.dataset.orderSuccessView || "";
+      closeOrderSuccessModal();
+      navigateToOrderDetailAfterSuccess(orderId);
+      return;
+    }
+
+    if (event.target.closest?.("[data-order-success-continue]")) {
+      closeOrderSuccessModal();
+      navigateToRoute("home");
+      return;
+    }
+
+    if (event.target === root) closeOrderSuccessModal();
   });
 
   const onKeydown = (event) => {
@@ -2699,9 +2779,6 @@ function bindOrderSuccessModalEvents(root) {
   layoutState.orderSuccessModal.keydownHandler = onKeydown;
   document.addEventListener("keydown", onKeydown);
 
-  root.addEventListener("click", (event) => {
-    if (event.target === root) closeModal();
-  });
 }
 
 function redirectToOrders() {
@@ -3908,6 +3985,7 @@ function initCheckoutForm(container, checkoutSummary) {
   const syncPaymentDetails = () => {
     const selectedValue = form?.querySelector("input[name='paymentMethod']:checked")?.value || "";
     const selected = selectedValue ? normalizePaymentMethodValue(selectedValue) : "";
+    preloadCheckoutPaymentQr(selected);
     container.querySelectorAll("[data-payment-detail]").forEach((panel) => {
       const isActive = Boolean(selected) && panel.dataset.paymentDetail === selected;
       panel.hidden = !isActive;
@@ -4083,6 +4161,7 @@ function initCheckoutForm(container, checkoutSummary) {
     }
     syncCheckoutSubmitButtonState(form, checkoutSummary);
 
+    const checkoutModal = openCheckoutPendingModal(paymentMethod);
     let response = null;
     let requestError = null;
     try {
@@ -4120,7 +4199,10 @@ function initCheckoutForm(container, checkoutSummary) {
       if (uncertain) setCheckoutAttemptStatus(checkoutAccountId, "unknown");
       else clearCheckoutAttemptStatus(checkoutAccountId);
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      notifyError(uncertain
+      updateCheckoutModalFailure(checkoutModal, uncertain
+        ? "Chưa xác nhận được đơn. Hãy kiểm tra Đơn hàng trước khi thử lại."
+        : requestError?.message || "Đặt hàng thất bại.", uncertain);
+      if (!checkoutModal?.isConnected) notifyError(uncertain
         ? "Chưa nhận được xác nhận cuối cùng từ máy chủ. Hãy kiểm tra Đơn hàng trước khi thử lại."
         : requestError?.message || "Đặt hàng thất bại.");
       return;
@@ -4131,7 +4213,8 @@ function initCheckoutForm(container, checkoutSummary) {
     if (!confirmedOrderCode) {
       setCheckoutAttemptStatus(checkoutAccountId, "unknown");
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      notifyError("Máy chủ chưa trả mã đơn hàng. Hãy kiểm tra Đơn hàng trước khi thử lại.");
+      updateCheckoutModalFailure(checkoutModal, "Máy chủ chưa trả mã đơn hàng. Hãy kiểm tra Đơn hàng trước khi thử lại.", true);
+      if (!checkoutModal?.isConnected) notifyError("Máy chủ chưa trả mã đơn hàng. Hãy kiểm tra Đơn hàng trước khi thử lại.");
       return;
     }
 
@@ -4145,7 +4228,7 @@ function initCheckoutForm(container, checkoutSummary) {
       paymentMethod,
       paymentGuide: response?.payment_guide || response?.paymentGuide || null,
       payment: response?.payment || null
-    });
+    }, checkoutModal);
 
     if (checkoutSummary.checkoutMode === "buy_now") {
       clearBuyNowCheckout();
@@ -5927,6 +6010,26 @@ function getCheckoutPaymentDescription(method = "") {
     momo: "Thanh toán bằng ví điện tử MoMo.",
     credit_card: "Thanh toán bằng thẻ tín dụng khi cổng thanh toán khả dụng."
   })[normalizePaymentMethodValue(method)] || "Phương thức thanh toán được hỗ trợ.";
+}
+
+function preloadCheckoutPaymentQr(method = "") {
+  const normalized = normalizePaymentMethodValue(method);
+  const imagePath = normalized === "bank_transfer"
+    ? "./assets/images/payments/bank-personal-qr.png"
+    : normalized === "momo"
+      ? "./assets/images/payments/momo-personal-qr-crop.png"
+      : "";
+  if (!imagePath) return;
+
+  const url = new URL(imagePath, document.baseURI).href;
+  const preloads = globalThis.__checkoutPaymentQrPreloads ||= new Map();
+  if (preloads.has(url)) return;
+
+  const image = new Image();
+  image.decoding = "async";
+  image.fetchPriority = "low";
+  image.src = url;
+  preloads.set(url, image);
 }
 
 function observeCheckoutPaymentCards() {

@@ -193,10 +193,21 @@ export class CartService extends BaseService {
       }
 
 
-      for (const item of selectedItems) {
-        const product = await this.repository.findProductForUpdate(item.productId, connection);
-        const variant = await this.getCurrentVariant(item.variantId, connection, true);
+      const lockedProducts = new Map();
+      const lockOrder = [...selectedItems].sort((left, right) => (
+        Number(left.productId) - Number(right.productId)
+        || Number(left.variantId || 0) - Number(right.variantId || 0)
+      ));
+      for (const item of lockOrder) {
+        const productId = Number(item.productId);
+        let product = item._product || lockedProducts.get(productId);
+        if (!product) product = await this.repository.findProductForUpdate(productId, connection);
+        lockedProducts.set(productId, product);
+        const variant = item._variant !== undefined
+          ? item._variant
+          : await this.getCurrentVariant(item.variantId, connection, true);
         if (variant) this.ensureVariantCanBeAdded(variant, item.quantity); else this.ensureProductCanBeAdded(product, item.quantity);
+        item._product = product;
         item._variant = variant;
       }
 
@@ -311,22 +322,29 @@ export class CartService extends BaseService {
         await this.voucherService.markVoucherUsed(voucherResult.code, connection);
       }
 
+      const productQuantities = new Map();
       for (const item of selectedItems) {
         if (item._variant && !await this.variantRepository.updateInventory(item._variant.id, item.quantity, connection)) {
           throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED");
         }
-        const inventory = await this.repository.updateProductInventory(item.productId, item.quantity, connection);
+        const productId = Number(item.productId);
+        productQuantities.set(productId, Number(productQuantities.get(productId) || 0) + Number(item.quantity || 0));
+      }
+      for (const [productId, quantity] of [...productQuantities].sort(([left], [right]) => left - right)) {
+        const inventory = await this.repository.updateProductInventory(productId, quantity, connection);
         if (!inventory) {
           throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED");
         }
-        if (inventory && Number(inventory.stock) <= 5) {
+        const product = lockedProducts.get(productId);
+        const remainingStock = Math.max(Number(product?.stock || 0) - quantity, 0);
+        if (remainingStock <= 5) {
           await this.notificationService.notifyAdmin({
-            type: Number(inventory.stock) <= 0 ? "PRODUCT_OUT_OF_STOCK" : "LOW_STOCK",
-            title: Number(inventory.stock) <= 0 ? "Sản phẩm hết hàng" : "Sản phẩm sắp hết hàng",
-            message: `${inventory.name || `Sản phẩm ${item.productId}`} còn ${Math.max(Number(inventory.stock || 0), 0)} sản phẩm.`,
+            type: remainingStock <= 0 ? "PRODUCT_OUT_OF_STOCK" : "LOW_STOCK",
+            title: remainingStock <= 0 ? "Sản phẩm hết hàng" : "Sản phẩm sắp hết hàng",
+            message: `${product?.name || `Sản phẩm ${productId}`} còn ${remainingStock} sản phẩm.`,
             link: "#products",
-            relatedId: item.productId,
-            eventKey: `stock:${item.productId}:${Number(inventory.stock) <= 0 ? "out" : "low"}`
+            relatedId: productId,
+            eventKey: `stock:${productId}:${remainingStock <= 0 ? "out" : "low"}`
           }, connection);
         }
       }
@@ -472,6 +490,7 @@ export class CartService extends BaseService {
       quantity: payload.quantity,
       totalPrice: unitPrice * payload.quantity,
       isSelected: true,
+      _product: product,
       _variant: variant
     }];
   }

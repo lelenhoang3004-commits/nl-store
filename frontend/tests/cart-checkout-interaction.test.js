@@ -678,6 +678,9 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
   await page.addInitScript(() => {
     const nativeFetch = window.fetch.bind(window);
     window.__checkoutUiTiming = {};
+    document.addEventListener("click", (event) => {
+      if (event.target.closest?.("[data-checkout-submit]")) window.__checkoutUiTiming.clickAt = performance.now();
+    }, true);
     window.fetch = async (...args) => {
       const response = await nativeFetch(...args);
       if (String(args[0] || "").includes("/cart/checkout")) {
@@ -686,13 +689,20 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
       return response;
     };
     new MutationObserver(() => {
-      if (document.querySelector("[data-order-success-modal]") && window.__checkoutUiTiming.modalAt == null) {
+      const modal = document.querySelector("[data-order-success-modal]");
+      if (modal?.dataset.modalState === "processing" && window.__checkoutUiTiming.processingAt == null) {
+        window.__checkoutUiTiming.processingAt = performance.now();
+        window.__checkoutPendingModal = modal;
+      }
+      if (modal?.dataset.modalState === "success" && window.__checkoutUiTiming.modalAt == null) {
         window.__checkoutUiTiming.modalAt = performance.now();
       }
     }).observe(document, { childList: true, subtree: true });
   });
   const checkoutKeys = [];
   let checkoutAttempts = 0;
+  let releaseSecondCheckout;
+  const secondCheckoutGate = new Promise((resolve) => { releaseSecondCheckout = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -702,7 +712,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
       if (checkoutAttempts === 1) {
         return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Temporary QA network failure" }) });
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await secondCheckoutGate;
       return route.fulfill({
         status: 201,
         contentType: "application/json",
@@ -735,7 +745,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     const submit = page.locator("[data-checkout-submit]");
     const originalLabel = (await submit.textContent()).trim();
     await submit.click();
-    await page.locator(".toast-error").waitFor({ state: "visible" });
+    await page.locator('[data-order-success-modal][data-modal-state="unknown"]').waitFor({ state: "visible" });
     assert.equal(checkoutAttempts, 1);
     assert.match(checkoutKeys[0] || "", /^[A-Za-z0-9._~-]{16,128}$/);
     assert.equal((await submit.textContent()).trim(), originalLabel, "the CTA label must not change while submitting");
@@ -743,21 +753,40 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     assert.equal(await submit.isDisabled(), true, "an ambiguous response must block duplicate order attempts");
     assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /kiểm tra Đơn hàng/i);
 
+    await page.locator(".customer-payment-modal-close").click();
     await submit.click({ force: true });
     assert.equal(checkoutAttempts, 1, "clicking a disabled CTA cannot issue another checkout request");
     await page.locator("[data-checkout-confirm-no-order]").click();
     assert.equal(await submit.isDisabled(), false, "manual reconciliation unlocks checkout only after explicit confirmation");
+    await page.evaluate(() => {
+      window.__checkoutUiTiming.clickAt = null;
+      window.__checkoutUiTiming.processingAt = null;
+      window.__checkoutUiTiming.modalAt = null;
+      window.__checkoutUiTiming.responseAt = null;
+      window.__checkoutPendingModal = null;
+    });
     await submit.click();
-    await page.waitForTimeout(900);
+    await page.locator('[data-order-success-modal][data-modal-state="processing"]').waitFor({ state: "visible" });
+    const pendingOverlayId = await page.evaluate(() => ({
+      modal: document.querySelector("[data-order-success-modal]"),
+      metrics: window.__checkoutUiTiming
+    }));
+    assert.ok(pendingOverlayId.metrics.processingAt - pendingOverlayId.metrics.clickAt < 100, "neutral checkout modal should open immediately after the validated submit");
+    assert.equal(await page.locator('[data-order-success-modal][data-modal-state="processing"] h3').textContent(), "Đang xác nhận đơn hàng");
+    assert.doesNotMatch(await page.locator("[data-order-success-modal]").textContent(), /Đặt hàng thành công!/);
+    assert.equal(await page.locator('[data-order-success-modal][data-modal-state="processing"]').count(), 1, "the neutral modal stays open while the server works");
     assert.equal(await page.locator("[data-checkout-submit-status]").isVisible(), false, "slow requests should not show a checkout wait message");
     assert.equal(await submit.isDisabled(), true, "the active request remains protected from duplicate submission");
     assert.equal(await submit.getAttribute("aria-busy"), "true", "busy state remains available to assistive technology");
     assert.equal((await submit.textContent()).trim(), originalLabel);
     assert.equal(await submit.locator(".customer-button-spinner").count(), 0);
-    await page.locator("[data-order-success-modal]").waitFor({ state: "visible" });
+    releaseSecondCheckout();
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
     const checkoutUiTiming = await page.evaluate(() => window.__checkoutUiTiming);
     const responseToModalMs = checkoutUiTiming.modalAt - checkoutUiTiming.responseAt;
+    assert.ok(checkoutUiTiming.processingAt - checkoutUiTiming.clickAt < 100, "checkout feedback should appear within 100ms of the validated click");
     assert.ok(responseToModalMs >= 0 && responseToModalMs < 100, `success modal should follow the confirmed response immediately (${responseToModalMs}ms)`);
+    assert.equal(await page.evaluate(() => window.__checkoutPendingModal === document.querySelector("[data-order-success-modal]")), true, "the same modal should transition from processing to the confirmed result");
     assert.equal(checkoutAttempts, 2);
     assert.equal(checkoutKeys[1], checkoutKeys[0]);
     assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), null);
@@ -812,6 +841,7 @@ test("QR checkout stays pending and preserves unselected cart items during backg
     if (url.pathname.endsWith("/cart/checkout") && request.method() === "POST") {
       checkoutAttempts += 1;
       checkoutSucceeded = true;
+      await new Promise((resolve) => setTimeout(resolve, 250));
       return route.fulfill({
         status: 201,
         contentType: "application/json",
@@ -849,8 +879,14 @@ test("QR checkout stays pending and preserves unselected cart items during backg
     await page.locator("[data-checkout-submit]").waitFor({ state: "visible" });
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     await fillCheckoutDetails(page, "bank_transfer");
+    await page.waitForFunction(() => [...(window.__checkoutPaymentQrPreloads?.keys() || [])].some((url) => url.includes("bank-personal-qr.png")));
+    assert.equal(await page.evaluate(() => window.__checkoutPaymentQrPreloads.size), 1, "the selected public QR image should preload once while the customer completes checkout");
     await page.locator("[data-checkout-submit]").click();
-    await page.locator("[data-order-success-modal]").waitFor({ state: "visible" });
+    await page.locator('[data-order-success-modal][data-modal-state="processing"]').waitFor({ state: "visible" });
+    assert.doesNotMatch(await page.locator("[data-order-success-modal]").textContent(), /Đặt hàng thành công!/);
+    assert.equal(await page.locator("[data-order-success-modal] [data-payment-qr-image]").count(), 0, "never display a made-up QR while the server is pending");
+    assert.equal(await page.locator("[data-order-success-modal] [data-save-payment-qr]").count(), 0, "do not expose payment actions before a real payment guide arrives");
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
 
     assert.equal(checkoutAttempts, 1);
     assert.equal(postCheckoutCartRead, true, "cart reconciliation should start without delaying the success modal");

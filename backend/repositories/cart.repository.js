@@ -358,15 +358,7 @@ export class CartRepository extends BaseRepository {
       WHERE id = ? AND stock >= ? AND deleted_at IS NULL`,
       [quantity, quantity, productId, quantity]
     );
-    if (Number(result.affectedRows || 0) !== 1) return null;
-    const [rows] = await connection.execute(
-      `SELECT id, name, stock
-      FROM products
-      WHERE id = ? AND deleted_at IS NULL
-      LIMIT 1`,
-      [productId]
-    );
-    return rows[0] || null;
+    return Number(result.affectedRows || 0) === 1;
   }
 
   async countActiveVariantsForProduct(productId, connection) {
@@ -407,25 +399,31 @@ export class CartRepository extends BaseRepository {
   }
 
   async createOrderDetails(orderId, items, connection) {
-    for (const item of items) {
+    if (!items.length) return;
+
+    const batchSize = 100;
+    const columns = "order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color, quantity, unit_price, discount_amount, total_price";
+    for (let offset = 0; offset < items.length; offset += batchSize) {
+      const batch = items.slice(offset, offset + batchSize);
+      const placeholders = batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+      const values = batch.flatMap((item) => [
+        orderId,
+        item.productId,
+        item.productName,
+        item.productSku,
+        item.productImageUrl,
+        item.variantId,
+        item.size,
+        item.color,
+        item.quantity,
+        item.unitPrice,
+        0,
+        item.totalPrice
+      ]);
+
       await connection.execute(
-        `INSERT INTO order_details
-          (order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color, quantity, unit_price, discount_amount, total_price)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          orderId,
-          item.productId,
-          item.productName,
-          item.productSku,
-          item.productImageUrl,
-          item.variantId,
-          item.size,
-          item.color,
-          item.quantity,
-          item.unitPrice,
-          0,
-          item.totalPrice
-        ]
+        `INSERT INTO order_details (${columns}) VALUES ${placeholders}`,
+        values
       );
     }
   }
