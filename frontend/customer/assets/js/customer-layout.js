@@ -154,8 +154,11 @@ const layoutState = {
     autoCloseTimer: null,
     keydownHandler: null,
     orderId: "",
+    orderPreview: null,
+    accountId: "",
     hasRedirected: false
-  }
+  },
+  orderDetailPreview: null
 };
 let optimisticCartAddQuantity = 0;
 let activeCartAddCount = 0;
@@ -2627,7 +2630,7 @@ function showCheckoutSuccessModal(orderCode, paymentMethod = "cod", paymentGuide
   return openOrderSuccessModal({ orderCode, paymentMethod, paymentGuide, payment });
 }
 
-function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "cod", paymentGuide = null, payment = null } = {}, existingOverlay = null) {
+function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "cod", paymentGuide = null, payment = null, orderPreview = null, accountId = "" } = {}, existingOverlay = null) {
   if (!existingOverlay?.isConnected) {
     closeOrderSuccessModal({ clearTimer: true });
     existingOverlay = null;
@@ -2695,6 +2698,8 @@ function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "
 
   layoutState.orderSuccessModal.root = overlay;
   layoutState.orderSuccessModal.orderId = orderId || "";
+  layoutState.orderSuccessModal.orderPreview = orderPreview;
+  layoutState.orderSuccessModal.accountId = String(accountId || "");
   layoutState.orderSuccessModal.hasRedirected = false;
 
   bindPaymentGuideActions(overlay);
@@ -2705,6 +2710,39 @@ function openOrderSuccessModal({ order = null, orderCode = "", paymentMethod = "
 
 function getOrderSuccessOrderId(order = null, guide = {}, payment = null) {
   return String(order?.id || order?.orderId || order?.order_id || getPaymentGuideOrderId(guide, payment) || "").trim();
+}
+
+function createCheckoutOrderPreview(order, checkoutSummary, payment, paymentMethod, orderId) {
+  const previewItems = (Array.isArray(checkoutSummary?.items) ? checkoutSummary.items : []).map((item) => ({
+    productId: item.productId ?? item.product_id ?? null,
+    productName: item.productName || item.name || "Sản phẩm",
+    productSku: item.productSku || item.sku || "",
+    productImageUrl: item.productImageUrl || item.thumbnailUrl || item.imageUrl || null,
+    variantId: item.variantId ?? item.variant_id ?? null,
+    size: item.size || null,
+    color: item.color || null,
+    quantity: Number(item.quantity || 0),
+    unitPrice: Number(item.unitPrice ?? item.unit_price ?? 0),
+    totalPrice: Number(item.totalPrice ?? item.total_price ?? 0)
+  }));
+  const status = order?.status || "pending";
+  const method = order?.paymentMethod || order?.payment_method || payment?.method || paymentMethod;
+
+  return {
+    ...order,
+    id: String(orderId || order?.id || order?.orderId || order?.order_id || ""),
+    paymentMethod: method,
+    paymentStatus: order?.paymentStatus || order?.payment_status || "unpaid",
+    paidAmount: Number(order?.paidAmount ?? order?.paid_amount ?? 0),
+    subtotal: Number(order?.subtotal ?? checkoutSummary?.selectedSubtotal ?? 0),
+    discountTotal: Number(order?.discountTotal ?? order?.discount_total ?? checkoutSummary?.discountAmount ?? 0),
+    shippingFee: Number(order?.shippingFee ?? order?.shipping_fee ?? checkoutSummary?.shippingFee ?? 0),
+    taxTotal: Number(order?.taxTotal ?? order?.tax_total ?? checkoutSummary?.vatAmount ?? 0),
+    grandTotal: Number(order?.grandTotal ?? order?.grand_total ?? checkoutSummary?.grandTotal ?? 0),
+    items: previewItems,
+    history: [{ status }],
+    transactions: payment ? [{ ...payment, method: payment.method || method, status: payment.status || "pending" }] : []
+  };
 }
 
 function closeOrderSuccessModal({ clearTimer = true } = {}) {
@@ -2718,7 +2756,7 @@ function closeOrderSuccessModal({ clearTimer = true } = {}) {
   document.querySelectorAll(".customer-checkout-modal-backdrop[data-order-success-modal]").forEach((node) => node.remove());
   document.body.classList.remove("modal-open", "customer-modal-open", "customer-checkout-modal-open");
   document.body.style.overflow = "";
-  layoutState.orderSuccessModal = { root: null, autoCloseTimer: null, keydownHandler: null, orderId: "", hasRedirected: state.hasRedirected || false };
+  layoutState.orderSuccessModal = { root: null, autoCloseTimer: null, keydownHandler: null, orderId: "", orderPreview: null, accountId: "", hasRedirected: state.hasRedirected || false };
 }
 
 function clearOrderSuccessAutoClose() {
@@ -2734,15 +2772,18 @@ function bindOrderSuccessModalEvents(root) {
   root.addEventListener("click", (event) => {
     const closeButton = event.target.closest?.("[data-payment-modal-close]");
     if (closeButton) {
-      closeOrderSuccessModal();
+      dismissOrderSuccessModal(root);
       return;
     }
 
     const viewButton = event.target.closest?.("[data-order-success-view]");
     if (viewButton) {
-      const orderId = root.dataset.orderId || viewButton.dataset.orderSuccessView || "";
-      closeOrderSuccessModal();
-      navigateToOrderDetailAfterSuccess(orderId);
+      if (root.dataset.modalState === "success") {
+        dismissOrderSuccessModal(root);
+      } else {
+        closeOrderSuccessModal();
+        navigateToRoute("orders");
+      }
       return;
     }
 
@@ -2752,11 +2793,11 @@ function bindOrderSuccessModalEvents(root) {
       return;
     }
 
-    if (event.target === root) closeOrderSuccessModal();
+    if (event.target === root) dismissOrderSuccessModal(root);
   });
 
   const onKeydown = (event) => {
-    if (event.key === "Escape" && document.body.contains(root)) closeModal();
+    if (event.key === "Escape" && document.body.contains(root)) dismissOrderSuccessModal(root);
     if (!document.body.contains(root)) document.removeEventListener("keydown", onKeydown);
   };
   layoutState.orderSuccessModal.keydownHandler = onKeydown;
@@ -2764,7 +2805,30 @@ function bindOrderSuccessModalEvents(root) {
 
 }
 
+function dismissOrderSuccessModal(root) {
+  const state = layoutState.orderSuccessModal || {};
+  if (state.hasRedirected || !root || !document.body.contains(root)) return false;
+
+  const isConfirmedSuccess = root.dataset.modalState === "success";
+  const orderId = isConfirmedSuccess ? String(root.dataset.orderId || "").trim() : "";
+  const preview = state.orderPreview;
+  const accountId = String(state.accountId || "");
+  if (orderId && preview && String(preview.id || "") === orderId && accountId === getCheckoutAccountId()) {
+    layoutState.orderDetailPreview = { orderId, accountId, order: preview };
+  }
+
+  state.hasRedirected = true;
+  closeOrderSuccessModal();
+  if (orderId) navigateToOrderDetailAfterSuccess(orderId);
+  return Boolean(orderId);
+}
+
 function redirectToOrders() {
+  const successRoot = layoutState.orderSuccessModal?.root;
+  if (successRoot?.dataset.modalState === "success") {
+    dismissOrderSuccessModal(successRoot);
+    return;
+  }
   if (layoutState.orderSuccessModal?.hasRedirected) return;
   layoutState.orderSuccessModal.hasRedirected = true;
 
@@ -2781,17 +2845,14 @@ function redirectToOrders() {
 
 function navigateToOrderDetailAfterSuccess(orderId = "") {
   const cleanOrderId = String(orderId || "").trim();
-  if (!cleanOrderId) {
-    navigateToRoute("orders");
-    return;
-  }
+  if (!cleanOrderId) return false;
   const targetRoute = `orders/${encodeURIComponent(cleanOrderId)}`;
   const currentHashPath = (window.location.hash || "").replace(/^#\/?/, "").split("?")[0];
   if (currentHashPath === targetRoute || currentRoute === targetRoute) {
-    document.querySelector(".customer-order-detail-shell")?.scrollIntoView({ block: "start" });
-    return;
+    return true;
   }
   navigateToRoute(targetRoute);
+  return true;
 }
 
 function renderPaymentGuideModal(paymentMethod, guide = null, context = {}) {
@@ -4188,11 +4249,14 @@ function initCheckoutForm(container, checkoutSummary) {
     }
 
     const confirmedOrder = response?.order;
-    const confirmedOrderCode = confirmedOrder?.orderCode || confirmedOrder?.order_code || confirmedOrder?.id;
-    if (!confirmedOrderCode) {
+    const paymentGuide = response?.payment_guide || response?.paymentGuide || null;
+    const payment = response?.payment || null;
+    const confirmedOrderId = getOrderSuccessOrderId(confirmedOrder, paymentGuide, payment);
+    const confirmedOrderCode = confirmedOrder?.orderCode || confirmedOrder?.order_code || confirmedOrderId;
+    if (!confirmedOrderId || !confirmedOrderCode) {
       setCheckoutAttemptStatus(checkoutAccountId, "unknown");
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      openCheckoutFailureModal("M\u00e1y ch\u1ee7 ch\u01b0a tr\u1ea3 m\u00e3 \u0111\u01a1n h\u00e0ng. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i.", true);
+      openCheckoutFailureModal("M\u00e1y ch\u1ee7 ch\u01b0a x\u00e1c nh\u1eadn m\u00e3 \u0111\u01a1n h\u00e0ng. H\u00e3y ki\u1ec3m tra \u0110\u01a1n h\u00e0ng tr\u01b0\u1edbc khi th\u1eed l\u1ea1i.", true);
       return;
     }
 
@@ -4204,8 +4268,10 @@ function initCheckoutForm(container, checkoutSummary) {
       order: confirmedOrder,
       orderCode: confirmedOrderCode,
       paymentMethod,
-      paymentGuide: response?.payment_guide || response?.paymentGuide || null,
-      payment: response?.payment || null
+      paymentGuide,
+      payment,
+      orderPreview: createCheckoutOrderPreview(confirmedOrder, checkoutSummary, payment, paymentMethod, confirmedOrderId),
+      accountId: checkoutAccountId
     });
 
     if (checkoutSummary.checkoutMode === "buy_now") {
@@ -4439,7 +4505,7 @@ async function renderOrdersPage() {
   }
 }
 
-async function renderOrderDetailPage(orderId) {
+async function renderOrderDetailPage(orderId, options = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Chi tiết đơn hàng", `<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để xem chi tiết đơn hàng.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
     return;
@@ -4450,6 +4516,32 @@ async function renderOrderDetailPage(orderId) {
     return;
   }
 
+  const cleanOrderId = String(orderId || "").trim();
+  const expectedRoute = 'orders/' + cleanOrderId;
+  const routeGeneration = options.routeGeneration ?? customerRouteGeneration;
+  const isCurrentRoute = () => routeGeneration === customerRouteGeneration
+    && currentRoute === expectedRoute
+    && normalizeRoute(window.location.hash) === expectedRoute;
+  const cachedPreview = layoutState.orderDetailPreview;
+  const hasMatchingPreview = cachedPreview
+    && cachedPreview.orderId === cleanOrderId
+    && cachedPreview.accountId === getCheckoutAccountId();
+
+  if (!options.previewOnly && !options.skipPreview && hasMatchingPreview) {
+    void renderOrderDetailPage(cleanOrderId, {
+      preloadedOrder: cachedPreview.order,
+      previewOnly: true,
+      routeGeneration
+    });
+    void renderOrderDetailPage(cleanOrderId, {
+      skipPreview: true,
+      preserveContent: true,
+      routeGeneration
+    });
+    return;
+  }
+
+  if (!options.previewOnly && !options.preserveContent) {
   layoutState.main.innerHTML = renderPageShell("Chi tiết đơn hàng", `
     <div class="customer-order-detail-loading" aria-live="polite">
       <div class="customer-order-detail-skeleton"></div>
@@ -4458,13 +4550,22 @@ async function renderOrderDetailPage(orderId) {
     </div>
   `);
 
+  }
+
   try {
-    const response = await customerApi(`/orders/my/${orderId}`);
-    const order = response?.data?.order || null;
+    let order = options.preloadedOrder || null;
+    if (!options.previewOnly && !order) {
+      const response = await customerApi('/orders/my/' + encodeURIComponent(cleanOrderId));
+      order = response?.data?.order || null;
+    }
 
     if (!order) {
       throw new Error("Không tìm thấy đơn hàng.");
     }
+
+    if (!isCurrentRoute()) return;
+    const returnedOrderId = String(order.id || order.orderId || order.order_id || cleanOrderId);
+    if (returnedOrderId !== cleanOrderId) throw new Error('Order identifier mismatch.');
 
     const status = normalizeOrderStatus(order.status);
     const paymentStatus = normalizePaymentStatus(order.paymentStatus);
@@ -4481,7 +4582,7 @@ async function renderOrderDetailPage(orderId) {
     const canConfirmReceived = canCustomerConfirmReceived(order);
 
     layoutState.main.innerHTML = renderPageShell("Chi tiết đơn hàng", `
-      <div class="customer-order-detail-shell">
+      <div class="customer-order-detail-shell" data-order-detail-preview="${options.previewOnly ? "true" : "false"}">
         <section class="customer-order-detail-hero">
           <div>
             <p class="customer-order-history-label">Mã đơn hàng</p>
@@ -4581,7 +4682,12 @@ async function renderOrderDetailPage(orderId) {
     bindOrderPaymentButtons(layoutState.main);
     bindCustomerOrderReceived(layoutState.main, order.id || orderId);
     bindCustomerOrderCancel(layoutState.main, order.id || orderId);
+    if (!options.previewOnly && cachedPreview?.orderId === cleanOrderId && cachedPreview.accountId === getCheckoutAccountId()) {
+      layoutState.orderDetailPreview = null;
+    }
   } catch (error) {
+    if (!isCurrentRoute()) return;
+    if (options.preserveContent) return;
     layoutState.main.innerHTML = renderPageShell("Chi tiết đơn hàng", `
       <div class="customer-empty-state">
         <div class="customer-empty-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>

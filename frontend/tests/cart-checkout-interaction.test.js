@@ -50,6 +50,84 @@ async function fillCheckoutDetails(page, paymentMethod = "cod") {
   await page.locator(`input[name='paymentMethod'][value='${paymentMethod}']`).check();
 }
 
+function createCheckoutFixture(orderId, paymentMethod) {
+  const orderCode = `ORD-QA-${orderId}`;
+  const paymentGuide = paymentMethod === "bank_transfer"
+    ? { provider: "BANK_PERSONAL_QR", status: "pending", orderId, orderCode, amount: 130000, transferContent: `NL ${orderCode}`, qrCodeUrl: "assets/images/payments/bank-personal-qr.png", bank: { bankName: "MB Bank", accountName: "QA ACCOUNT", accountNumber: "123456789" } }
+    : paymentMethod === "momo"
+      ? { provider: "MOMO_PERSONAL_QR", status: "pending", orderId, orderCode, amount: 130000, transferContent: orderCode, qrCodeUrl: "assets/images/payments/momo-personal-qr-crop.png", wallet: { providerName: "MoMo", accountName: "QA ACCOUNT", accountNumber: "0900000000" } }
+      : null;
+  const payment = { id: orderId + 100, orderId, orderCode, paymentTransactionId: orderId + 100, method: paymentMethod, paymentMethod, status: "pending", amount: 130000, currency: "VND", canRetry: false, paymentGuide };
+  const order = {
+    id: orderId,
+    orderCode,
+    customerId: 999,
+    customerName: "QA shopper",
+    customerEmail: "qa@example.invalid",
+    customerPhone: "0900000000",
+    shippingAddress: { detailAddress: "QA address", provinceName: "QA province", wardName: "QA ward", fullAddress: "QA address, QA ward, QA province" },
+    status: "pending",
+    paymentStatus: "unpaid",
+    paymentMethod,
+    subtotal: 100000,
+    discountTotal: 0,
+    shippingFee: 30000,
+    taxTotal: 9091,
+    grandTotal: 130000,
+    paidAmount: 0,
+    items: [{ productId: product.id, productName: product.name, productSku: product.sku, productImageUrl: product.thumbnailUrl, quantity: 1, unitPrice: 100000, totalPrice: 100000 }],
+    history: [{ status: "pending" }],
+    transactions: [payment]
+  };
+  return { order, payment, paymentGuide };
+}
+
+async function installCheckoutApiMocks(page, { orderId, paymentMethod = "cod", onOrderDetail = null, onOrderPayment = null, checkoutResponse = null }) {
+  const fixture = createCheckoutFixture(orderId, paymentMethod);
+  const calls = { checkoutPosts: 0, detailGets: 0, paymentGets: 0, orderWrites: 0 };
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const isCheckout = url.pathname.endsWith("/cart/checkout") && request.method() === "POST";
+    if (isCheckout) {
+      calls.checkoutPosts += 1;
+      calls.orderWrites += 1;
+      const body = checkoutResponse || { data: { order: fixture.order, payment: fixture.payment, paymentGuide: fixture.paymentGuide, payment_guide: fixture.paymentGuide } };
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(body) });
+    }
+
+    if (request.method() !== "GET" && request.method() !== "HEAD") calls.orderWrites += 1;
+    if (url.pathname.endsWith(`/orders/my/${orderId}/payment`) && request.method() === "GET") {
+      calls.paymentGets += 1;
+      if (onOrderPayment) return onOrderPayment(route, fixture, calls);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { payment: fixture.payment } }) });
+    }
+    if (url.pathname.endsWith(`/orders/my/${orderId}`) && request.method() === "GET") {
+      calls.detailGets += 1;
+      if (onOrderDetail) return onOrderDetail(route, fixture, calls);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { order: fixture.order } }) });
+    }
+
+    let payload = {};
+    if (url.pathname.endsWith("/cart")) payload = { data: { cart: selectedCart } };
+    else if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } } };
+    else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
+    else if (url.pathname.endsWith("/wishlist")) payload = { data: { wishlist: [], total: 0 } };
+    else if (url.pathname.endsWith("/notifications")) payload = { data: { notifications: [], unreadCount: 0 } };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+  });
+  return { fixture, calls };
+}
+
+async function submitMockCheckout(page, paymentMethod) {
+  await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+  await page.locator("[data-checkout-submit]").waitFor({ state: "visible" });
+  await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+  await fillCheckoutDetails(page, paymentMethod);
+  await page.locator("[data-checkout-submit]").click();
+  await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+}
+
 before(async () => {
   if (!baseUrl) {
     frontendServer = await startFrontendTestServer();
@@ -752,6 +830,7 @@ test("checkout keeps the button stable, blocks ambiguous retries, then confirms 
     await page.locator(".customer-payment-modal-close").click();
     await submit.click({ force: true });
     assert.equal(checkoutAttempts, 1, "clicking a disabled CTA cannot issue another checkout request");
+    assert.equal(page.url().split("#")[1], "checkout", "closing an ambiguous checkout response does not navigate to a supposed order");
     await page.locator("[data-checkout-confirm-no-order]").click();
     assert.equal(await submit.isDisabled(), false, "manual reconciliation unlocks checkout only after explicit confirmation");
     await page.evaluate(() => {
@@ -823,6 +902,12 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
   let checkoutSucceeded = false;
   let checkoutAttempts = 0;
   let postCheckoutCartRead = false;
+  let detailGets = 0;
+  let paymentGets = 0;
+  let releaseOrderDetail;
+  const orderDetailGate = new Promise((resolve) => { releaseOrderDetail = resolve; });
+  let orderDetailStartedResolve;
+  const orderDetailStarted = new Promise((resolve) => { orderDetailStartedResolve = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -849,6 +934,55 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
       });
     }
     let payload = {};
+    if (url.pathname.endsWith("/orders/my/502/payment") && request.method() === "GET") {
+      paymentGets += 1;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { payment: {
+        id: 602,
+        orderId: 502,
+        orderCode: "ORD-QA-502",
+        paymentTransactionId: 602,
+        paymentMethod: "bank_transfer",
+        method: "bank_transfer",
+        status: "pending",
+        amount: 330000,
+        canRetry: false,
+        paymentGuide: {
+          provider: "BANK_PERSONAL_QR",
+          status: "pending",
+          orderId: 502,
+          orderCode: "ORD-QA-502",
+          amount: 330000,
+          transferContent: "NL ORDQA502",
+          qrCodeUrl: "assets/images/payments/bank-personal-qr.png",
+          bank: { bankName: "MB Bank", accountName: "QA ACCOUNT", accountNumber: "123456789" }
+        }
+      } } }) });
+    }
+    if (url.pathname.endsWith("/orders/my/502") && request.method() === "GET") {
+      detailGets += 1;
+      orderDetailStartedResolve();
+      await orderDetailGate;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { order: {
+        id: 502,
+        orderCode: "ORD-QA-502",
+        customerName: "Confirmed QA shopper",
+        customerEmail: "qa@example.invalid",
+        customerPhone: "0900000000",
+        shippingAddress: { fullAddress: "Confirmed QA address" },
+        status: "pending",
+        paymentStatus: "unpaid",
+        paymentMethod: "bank_transfer",
+        subtotal: 300000,
+        discountTotal: 0,
+        shippingFee: 30000,
+        taxTotal: 30000,
+        grandTotal: 330000,
+        paidAmount: 0,
+        items: [{ productId: product.id, productName: "Official QA shirt", productSku: product.sku, productImageUrl: product.thumbnailUrl, quantity: 3, unitPrice: 100000, totalPrice: 300000 }],
+        history: [{ status: "pending" }],
+        transactions: [{ id: 602, method: "bank_transfer", status: "pending", amount: 330000 }]
+      } } }) });
+    }
     if (url.pathname.endsWith("/cart") && request.method() === "GET") {
       if (checkoutSucceeded) {
         postCheckoutCartRead = true;
@@ -899,15 +1033,190 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     });
     assert.deepEqual(cachedItemsDuringSync, [22]);
 
-    await page.locator("[data-payment-modal-close]").click();
+    await page.locator("[data-order-success-modal] [data-payment-modal-close]").click();
     assert.equal(await page.locator("[data-order-success-modal]").count(), 0);
-    assert.match(page.url(), /#checkout$/, "closing the QR modal should not unexpectedly redirect the customer");
+    await page.waitForFunction(() => window.location.hash === "#orders/502");
+    await orderDetailStarted;
+    const previewDetail = page.locator('.customer-order-detail-shell[data-order-detail-preview="true"]');
+    await previewDetail.waitFor({ state: "visible" });
+    assert.match(await previewDetail.textContent(), /ORD-QA-502/);
+    assert.match(await previewDetail.textContent(), /QA shirt/);
+    assert.match(await previewDetail.textContent(), /Chờ thanh toán/);
+    assert.equal(await previewDetail.locator("[data-order-payment-open='502']").count(), 1, "unpaid bank orders expose a way to reopen payment from the preview");
+    assert.equal(detailGets, 1);
+
+    await previewDetail.locator("[data-order-payment-open='502']").click();
+    await page.locator(".customer-payment-result-modal").waitFor({ state: "visible" });
+    assert.match(await page.locator(".customer-payment-result-modal").textContent(), /ORD-QA-502/);
+    assert.equal(paymentGets, 1, "reopening the QR reads the existing order payment");
+    await page.locator(".customer-payment-result-modal [data-payment-modal-close]").click();
+    assert.equal(page.url().split("#")[1], "orders/502");
+    assert.equal(checkoutAttempts, 1, "closing and reopening payment must not create another order");
+
+    releaseOrderDetail();
+    await page.locator('.customer-order-detail-shell[data-order-detail-preview="false"]').waitFor({ state: "visible" });
+    assert.match(await page.locator(".customer-order-detail-shell").textContent(), /Official QA shirt/, "backend data replaces the immediate preview when it arrives");
+    assert.match(await page.locator(".customer-order-detail-shell").textContent(), /Confirmed QA shopper/);
     await page.waitForTimeout(1000);
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "server cart sync should keep unselected products");
     assert.deepEqual(await page.evaluate(async () => {
       const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261201-checkout-instant", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     }), [22]);
+  } finally {
+    releaseOrderDetail();
+    await context.close();
+  }
+});
+
+test("closing a confirmed COD popup opens that order immediately and syncs its detail in the background", async () => {
+  const orderId = 711;
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  let releaseDetail;
+  const detailGate = new Promise((resolve) => { releaseDetail = resolve; });
+  let detailStartedResolve;
+  const detailStarted = new Promise((resolve) => { detailStartedResolve = resolve; });
+  const { calls } = await installCheckoutApiMocks(page, {
+    orderId,
+    paymentMethod: "cod",
+    onOrderDetail: async (route, { order }) => {
+      detailStartedResolve();
+      await detailGate;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { order: { ...order, customerName: "Backend confirmed shopper", items: [{ ...order.items[0], productName: "Backend confirmed shirt" }] } } }) });
+    }
+  });
+
+  try {
+    await submitMockCheckout(page, "cod");
+    const navigationCount = await page.evaluate(() => performance.getEntriesByType("navigation").length);
+    await page.locator("[data-order-success-modal] [data-payment-modal-close]").click();
+    await page.waitForFunction(() => window.location.hash === "#orders/711");
+    await detailStarted;
+    const preview = page.locator('.customer-order-detail-shell[data-order-detail-preview="true"]');
+    await preview.waitFor({ state: "visible" });
+    assert.match(await preview.textContent(), /ORD-QA-711/);
+    assert.match(await preview.textContent(), /QA shirt/);
+    assert.equal(await preview.locator("[data-order-payment-open]").count(), 0, "COD does not show an online payment action");
+    assert.equal(await page.locator(".customer-order-detail-loading").count(), 0, "confirmed checkout data renders without waiting on the detail API");
+    assert.equal(await page.evaluate(() => performance.getEntriesByType("navigation").length), navigationCount, "hash routing does not reload the website");
+    assert.equal(calls.checkoutPosts, 1);
+    assert.equal(calls.detailGets, 1);
+
+    releaseDetail();
+    await page.locator('.customer-order-detail-shell[data-order-detail-preview="false"]').waitFor({ state: "visible" });
+    assert.match(await page.locator(".customer-order-detail-shell").textContent(), /Backend confirmed shirt/);
+    assert.match(await page.locator(".customer-order-detail-shell").textContent(), /Backend confirmed shopper/);
+  } finally {
+    releaseDetail();
+    await context.close();
+  }
+});
+
+test("MoMo success popup closes with Escape to its exact pending order even when detail refresh fails", async () => {
+  const orderId = 712;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const { fixture, calls } = await installCheckoutApiMocks(page, {
+    orderId,
+    paymentMethod: "momo",
+    onOrderDetail: (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ message: "Mock detail refresh unavailable" }) })
+  });
+
+  try {
+    await submitMockCheckout(page, "momo");
+    assert.equal(await page.locator("[data-order-success-modal] [data-payment-qr-image]").count(), 1);
+    assert.match(await page.locator("[data-order-success-modal]").textContent(), /Chờ thanh toán/);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.location.hash === "#orders/712");
+    const detail = page.locator('.customer-order-detail-shell[data-order-detail-preview="true"]');
+    await detail.waitFor({ state: "visible" });
+    assert.match(await detail.textContent(), new RegExp(fixture.order.orderCode));
+    assert.match(await detail.textContent(), /Chờ thanh toán/);
+    assert.equal(await detail.locator("[data-order-payment-open='712']").count(), 1);
+    assert.equal(calls.detailGets, 1);
+
+    await detail.locator("[data-order-payment-open='712']").click();
+    const reopenedPayment = page.locator(".customer-payment-result-modal");
+    await reopenedPayment.waitFor({ state: "visible" });
+    assert.match(await reopenedPayment.textContent(), new RegExp(fixture.order.orderCode));
+    assert.match(await reopenedPayment.textContent(), /Chờ thanh toán/);
+    assert.equal(calls.paymentGets, 1, "reopening MoMo QR retrieves the existing payment transaction");
+    await reopenedPayment.locator("[data-payment-modal-close]").click();
+    assert.equal(page.url().split("#")[1], "orders/712");
+    assert.equal(calls.checkoutPosts, 1);
+    assert.equal(calls.orderWrites, 1, "only the original checkout POST was made; closing and reopening QR created no transaction");
+  } finally {
+    await context.close();
+  }
+});
+
+test("Xem đơn hàng and backdrop dismissal use only the confirmed order id", async () => {
+  const scenarios = [
+    { orderId: 713, paymentMethod: "cod", action: "view", viewport: { width: 390, height: 844 } },
+    { orderId: 714, paymentMethod: "bank_transfer", action: "backdrop", viewport: { width: 1440, height: 900 } }
+  ];
+
+  for (const scenario of scenarios) {
+    const context = await browser.newContext({ viewport: scenario.viewport });
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion-customer-access-token", "qa-token");
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+    });
+    const page = await context.newPage();
+    const { fixture, calls } = await installCheckoutApiMocks(page, scenario);
+    try {
+      await submitMockCheckout(page, scenario.paymentMethod);
+      if (scenario.action === "view") {
+        await page.locator("[data-order-success-view]").click();
+      } else {
+        await page.locator("[data-order-success-modal]").evaluate((overlay) => overlay.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      }
+      await page.waitForFunction((id) => window.location.hash === `#orders/${id}`, scenario.orderId);
+      assert.equal(page.url().split("#")[1], `orders/${scenario.orderId}`);
+      assert.notEqual(page.url().split("#")[1], "orders");
+      await page.locator(".customer-order-detail-shell").waitFor({ state: "visible" });
+      assert.match(await page.locator(".customer-order-detail-shell").textContent(), new RegExp(fixture.order.orderCode));
+      assert.equal(calls.checkoutPosts, 1);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("a checkout response without an order id never routes to a prior or generic order", async () => {
+  const orderId = 715;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const { calls } = await installCheckoutApiMocks(page, {
+    orderId,
+    paymentMethod: "cod",
+    checkoutResponse: { data: { order: { orderCode: "ORD-QA-MISSING-ID", status: "pending", paymentMethod: "cod", paymentStatus: "unpaid" }, payment: { method: "cod", status: "pending" }, paymentGuide: null } }
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-submit]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+    await fillCheckoutDetails(page, "cod");
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator('[data-order-success-modal][data-modal-state="unknown"]').waitFor({ state: "visible" });
+    await page.locator("[data-order-success-modal] .customer-payment-modal-close").click();
+    assert.equal(page.url().split("#")[1], "checkout");
+    assert.equal(calls.checkoutPosts, 1);
+    assert.equal(calls.detailGets, 0);
   } finally {
     await context.close();
   }
