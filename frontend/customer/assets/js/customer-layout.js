@@ -4201,6 +4201,7 @@ function initCheckoutForm(container, checkoutSummary) {
     form.dataset.isSubmitting = "true";
     if (submitButton) {
       submitButton.disabled = true;
+      submitButton.classList.add("is-loading");
       submitButton.setAttribute("aria-busy", "true");
     }
     syncCheckoutSubmitButtonState(form, checkoutSummary);
@@ -4234,6 +4235,7 @@ function initCheckoutForm(container, checkoutSummary) {
     } finally {
       activeCheckoutSubmissionAccounts.delete(checkoutAccountId);
       form.dataset.isSubmitting = "false";
+      submitButton?.classList.remove("is-loading");
       submitButton?.removeAttribute("aria-busy");
     }
 
