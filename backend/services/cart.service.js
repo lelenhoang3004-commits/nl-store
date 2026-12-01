@@ -11,18 +11,19 @@ import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
-import { createIdempotencyRequestHash, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
     this.notificationService = notificationService;
     this.idempotencyRepository = idempotencyRepository;
     this.transactionRunner = transactionRunner;
+    this.idempotencyEnabled = idempotencyEnabled;
   }
 
   async getCart(userId) {
@@ -166,9 +167,9 @@ export class CartService extends BaseService {
   async checkout(userId, payload, idempotencyKeyValue) {
     const normalizedPayload = this.normalizeCheckoutPayload(payload);
     const isBuyNow = normalizedPayload.checkoutMode === "buy_now";
-    const idempotencyKey = requireIdempotencyKey(idempotencyKeyValue);
+    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(idempotencyKeyValue) : null;
     const actorScope = `customer:${userId}`;
-    const requestHash = createIdempotencyRequestHash(actorScope, normalizedPayload);
+    const requestHash = this.idempotencyEnabled ? createIdempotencyRequestHash(actorScope, normalizedPayload) : null;
     let createdOrderId = null;
     let createdPaymentTransactionId = null;
     let createdPaymentGuide = null;
@@ -176,7 +177,9 @@ export class CartService extends BaseService {
 
     try {
       await this.transactionRunner(async (connection) => {
-      await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
+      if (this.idempotencyEnabled) {
+        await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
+      }
       let selectedItems;
       if (isBuyNow) {
         selectedItems = await this.buildBuyNowItems(normalizedPayload.items, connection);
@@ -352,17 +355,19 @@ export class CartService extends BaseService {
         paymentGuide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId),
         payment_guide: sanitizePaymentGuideForClient(createdPaymentGuide, createdPaymentTransactionId)
       };
-      await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, {
-        payment: resultPayload.payment,
-        paymentGuide: resultPayload.paymentGuide,
-        payment_guide: resultPayload.payment_guide
-      }, connection, {
-        orderId: createdOrderId,
-        paymentTransactionId: createdPaymentTransactionId
-      });
+      if (this.idempotencyEnabled) {
+        await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, {
+          payment: resultPayload.payment,
+          paymentGuide: resultPayload.paymentGuide,
+          payment_guide: resultPayload.payment_guide
+        }, connection, {
+          orderId: createdOrderId,
+          paymentTransactionId: createdPaymentTransactionId
+        });
+      }
       });
     } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
+      if (!this.idempotencyEnabled || !isDuplicateKeyError(error)) throw error;
       const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
       if (!previous) throw error;
       if (previous.request_hash !== requestHash) {

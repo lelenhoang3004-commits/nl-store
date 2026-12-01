@@ -5,12 +5,13 @@
 import { BaseController } from "./base.controller.js";
 import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
-import { requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { isCheckoutIdempotencyEnabled, requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 export class CartController extends BaseController {
-  constructor(service = new CartService()) {
+  constructor(service = new CartService(), idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
     super();
     this.service = service;
+    this.idempotencyEnabled = idempotencyEnabled;
   }
 
   show = asyncHandler(async (request, response) => {
@@ -69,7 +70,8 @@ export class CartController extends BaseController {
   });
 
   checkout = asyncHandler(async (request, response) => {
-    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const keyHeader = request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"];
+    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(keyHeader) : null;
     const result = await this.service.checkout(request.user.id, request.body, idempotencyKey);
     const { idempotentReplay, ...payload } = result;
 

@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { AppError } from "./app-error.util.js";
 
+export function isCheckoutIdempotencyEnabled() {
+  return process.env.CHECKOUT_IDEMPOTENCY_ENABLED === "true";
+}
+
 export function requireIdempotencyKey(value) {
   const key = String(value || "").trim();
   if (!/^[A-Za-z0-9._~-]{16,128}$/.test(key)) {

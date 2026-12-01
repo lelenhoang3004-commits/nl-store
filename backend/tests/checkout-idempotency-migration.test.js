@@ -11,13 +11,9 @@ test("checkout idempotency migration is additive, actor-scoped, and unique per k
   assert.doesNotMatch(sql, /\bdrop\s+|\btruncate\s+|\bdelete\s+from\s+|\bupdate\s+\w+\s+set\s+/);
 });
 
-test("QA migration runner validates the confirmed host, database, TLS, and grants before connecting", async () => {
-  const script = await readFile(new URL("../scripts/apply-checkout-idempotency-qa.js", import.meta.url), "utf8");
-  const environmentCheck = script.indexOf("assertQaDatabaseEnvironment");
-  const connectCall = script.indexOf("mysql.createConnection");
-  const connectionCheck = script.indexOf("await assertQaConnectionScope(connection");
-  assert.ok(environmentCheck >= 0);
-  assert.ok(environmentCheck < connectCall);
-  assert.ok(connectionCheck > connectCall);
-  assert.match(script, /uq_checkout_idempotency_actor_key/);
+test("schema repair can create the optional idempotency table without changing existing rows", async () => {
+  const schema = (await readFile(new URL("../../database/repair_tidb_schema.sql", import.meta.url), "utf8")).toLowerCase();
+  assert.match(schema, /create table if not exists `checkout_idempotency`/);
+  assert.doesNotMatch(schema, /\bdrop\s+table\s+`?checkout_idempotency`?/);
+  assert.doesNotMatch(schema, /\bdelete\s+from\s+`?checkout_idempotency`?/);
 });

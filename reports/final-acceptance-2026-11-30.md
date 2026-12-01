@@ -163,14 +163,12 @@ Không có request nào chạy trên QA trong lượt này, vì thế không có
 6. Vì hash mật khẩu đã xuất hiện công khai, nếu đây là tài khoản thật: ưu tiên reset mật khẩu cho các tài khoản có bản ghi trong dump, thu hồi refresh session/token còn hiệu lực, xử lý riêng tài khoản admin và hướng dẫn người dùng không tái sử dụng mật khẩu. Không thực hiện trên production trong lượt này. Credential TiDB vẫn được tạm hoãn theo chỉ đạo trước.
 
 Không force-push, đổi quyền public/private, chạy backup/restore, tạo QA cluster, deploy hay ghi production. Các bước đó đang chờ thông tin quyền truy cập/duyệt của bạn.
-## Bổ sung công cụ QA an toàn — 01-12-2026
+## Cập nhật phạm vi và khả năng tương thích — 01-12-2026
 
-- Thêm hướng dẫn từng bước tại `docs/QA_SETUP.md`; thêm `npm --prefix backend run db:repair-schema:qa` để dựng baseline schema trên QA từ repair schema additive đã review. Runner thay đúng câu `USE n_l_shop` thành database QA đã xác nhận; không đọc file restore dữ liệu và không xóa/reset bảng.
-- Cứng hóa `db:migrate-checkout-idempotency:qa`: trước kết nối cần xác nhận trùng khớp host/port/database/user, tên QA, TLS có kiểm chứng chứng chỉ, cluster QA cô lập và quyền schema-only. Sau kết nối runner xác minh `DATABASE()`, `CURRENT_USER()` và `SHOW GRANTS` rồi mới chạy DDL.
-- Schema runner chỉ chạy khi có confirmation cho database QA rỗng hoặc backup QA đã xác minh. DDL TiDB có thể áp dụng một phần nếu lỗi; runner báo vị trí statement và không tuyên bố rollback.
-- Khắc phục rủi ro Pages Preview dùng nhầm API production: thêm `frontend/scripts/configure-pages-api.mjs`; build `main` bắt buộc API production, còn preview branch bị từ chối nếu cấu hình API production. Hướng dẫn Pages/Render và thứ tự migration → backend → frontend được bổ sung trong `docs/QA_SETUP.md`.
-- Kiểm tra mục tiêu: **8/8 PASS** cho QA database/migration guard và **4/4 PASS** cho Pages API build config; cú pháp runner/helper/build script và `git diff --check`: **PASS**. Không chạy full suite; thay đổi giới hạn ở QA tooling/build-time config, không đổi API runtime.
-- **CHƯA KIỂM THỬ:** không có endpoint/user QA đã xác minh, nên không chạy schema/migration thật, concurrency, đơn hàng, tồn kho/voucher, rollback hay tích hợp payment/OTP/OAuth/R2. Không tạo cluster/tài khoản từ quyền hiện có.
-- GitHub vẫn public theo lựa chọn của bạn. Remote main vẫn chứa file restore do không push; không rewrite history/force-push. Production và credential không đổi.
-
-Để tiếp tục, bạn cần tạo/xác nhận cluster QA, database `n_l_shop_qa`, user có grant chỉ trên schema đó, bật TLS và nhập các biến cục bộ theo `docs/QA_SETUP.md`. Không gửi secret vào chat. Sau khi xác nhận schema QA được phép ghi, runner có thể được chạy trên đúng endpoint.
+- Chủ dự án quyết định không tạo QA riêng, giữ kiến trúc/chi phí hiện tại. Các runner và tài liệu dành cho tạo TiDB/Render/Pages QA đã được gỡ khỏi cây làm việc; không có dịch vụ nào được tạo.
+- Chạy cuối: `npm test` **167/167 PASS** (backend 135/135, frontend 32/32); `npm run test:frontend:parallel` **32/32 PASS**; backend lint **PASS**. Playwright dùng static server cục bộ và mock API, không tạo đơn production.
+- Migration `checkout_idempotency` chỉ tạo thêm bảng, không sửa dữ liệu hiện có, nhưng chưa được chạy trên TiDB. Vì backend mới trước đó yêu cầu bảng này, việc triển khai có thể làm health/checkout lỗi. Tính năng hiện được chuyển thành opt-in: mặc định tắt, không bắt buộc bảng trong health, và controller chấp nhận frontend cũ khi tắt. Không bật hoặc chạy migration trong đợt này.
+- Lộ trình tương thích nằm trong `docs/DEPLOY_RENDER_TIDB.md`: backend mới trước (flag tắt), xác minh health, frontend cùng commit sau; giữ tự deploy tạm dừng để tránh lệch phiên bản. Không có deploy production trong lượt này.
+- Backup cục bộ `n_l_shop.sql` (80,929 byte) và `fashion_shop_backup.sql` (162,952 byte) tồn tại, bị ignore, mỗi file có 17 `CREATE TABLE`, 16 `INSERT` và 17 `DROP TABLE`. `database/restore_tidb_data.sql` cũng còn ở máy và bị ignore. Không chạy restore vì các dump có thao tác `DROP`; chúng chỉ mô tả 17 bảng, trong khi repair schema liệt kê 23 bảng. Chưa xác minh backup TiDB hiện tại hoặc khả năng phục hồi; không xem các dump này là backup production đầy đủ.
+- GitHub vẫn Public. Local tree đã bỏ `database/restore_tidb_data.sql` và giữ bản cục bộ ignored; remote main vẫn còn file cho tới khi commit cleanup được push. Không rewrite history/force-push; giá trị nhạy cảm vẫn có thể nằm trong lịch sử public.
+- Không thay credential, dữ liệu, schema hay dịch vụ production; không có giao dịch thật.

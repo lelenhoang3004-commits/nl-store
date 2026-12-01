@@ -2,6 +2,8 @@
 
 The Express backend runs as a Render Web Service. It reads Render's `PORT` automatically and connects to TiDB Cloud over the MySQL protocol using `mysql2` with TLS enabled.
 
+> **Existing N&L Store database:** `n_l_shop` already contains project data. The first-time import and restore instructions below are for a genuinely new, empty database only. Do not run `schema.sql`, `seed.sql`, `restore_tidb_data.sql`, or the initial import flow against the current `n_l_shop` database. Keep its existing rows unchanged.
+
 ## Render Web Service
 
 Use the repository root as the service root, `npm install` as the build command, and `npm start` as the start command. Render supplies `PORT`; do not set it to a fixed value. Set `NODE_ENV=production` and generate strong random values for `COOKIE_SECRET`, `JWT_ACCESS_SECRET`, and `JWT_REFRESH_SECRET`.
@@ -23,7 +25,7 @@ Alternatively, set `TIDB_DATABASE_URL` to the MySQL connection URL shown/constru
 
 Allow the Render service's outbound addresses in the TiDB Cloud IP Access List. Render outbound IPs depend on the service plan and region; use the current outbound IP list shown for the Render service rather than opening the database to all addresses when avoidable.
 
-Import the current project schema/data into the TiDB database before starting the service. The checked-in MariaDB dump is a local backup and is ignored by Git; apply the project's schema and required migrations in TiDB Cloud. Review any MariaDB-only syntax or engine options if an import reports errors. TiDB Cloud is MySQL compatible, but it does not automatically receive migrations from the application.
+For a genuinely new, empty TiDB database only, import a reviewed project schema before starting the service. Local SQL snapshots are ignored by Git and may contain personal data; they are not a safe seed source for the existing store. Review any MariaDB-only syntax or engine options if an import reports errors. TiDB Cloud is MySQL compatible, but it does not automatically receive migrations from the application.
 
 ### Additive schema repair
 
@@ -36,6 +38,22 @@ The data restore is deliberately separate: `database/restore_tidb_data.sql` impo
 In TiDB Cloud SQL Editor, select the `n_l_shop` cluster/database, open and run all statements in `repair_tidb_schema.sql` first (Windows/Linux: **Shift+Ctrl+Enter**). Inspect every error and the final four verification result sets; they should be empty. Then open and run all statements in `restore_tidb_data.sql` and review its account and row-count audit results. TiDB Cloud documents sequential execution of all statements with this shortcut ([SQL Editor instructions](https://docs.pingcap.com/tidbcloud/tidb-cloud-quickstart/?plan=essential)). Alternatively, after configuring the local `.env` and allowing the local IP, run `npm --prefix backend run db:repair` followed by `npm --prefix backend run db:restore-data` from the repository root. For verified empty initialization, set `TIDB_EMPTY_DATABASE_CONFIRMED=YES`; use `TIDB_BACKUP_CONFIRMED=YES` only when an actual backup/export has completed.
 
 The `/health` endpoint checks required business tables as well as connectivity, so it reports `503` and lists missing tables until the schema is complete.
+
+## Compatible frontend/backend release and optional checkout idempotency
+
+The current application has an optional checkout idempotency migration. It is deliberately disabled unless `CHECKOUT_IDEMPOTENCY_ENABLED=true` is set in the backend environment. With the flag unset, the backend does not require the new table in `/health`, accepts checkout requests from the existing frontend without an `Idempotency-Key`, and ignores the new frontend's optional header. This keeps the current `n_l_shop` schema compatible while the migration is deferred.
+
+For the current release, keep `CHECKOUT_IDEMPOTENCY_ENABLED` unset. The migration file uses only `CREATE TABLE IF NOT EXISTS` and does not modify existing rows, but no live TiDB execution or restore test has verified it. Do not run it as part of this release unless the existing provider backup is confirmed and the target schema/index can be checked. Do not run `schema.sql`, `seed.sql`, or a restore dump for this change.
+
+To release the reviewed local commit set without a frontend/backend mismatch:
+
+1. Confirm the current Render and Cloudflare Pages production deployments are healthy and record their commit IDs.
+2. Temporarily pause automatic production deploys in both dashboards. Push the reviewed commit to `main` as a normal fast-forward; do not rewrite history. This removes the restore dump from the current Git tree but does not remove it from past commits.
+3. Deploy the backend from that exact commit first. The idempotency flag remains off, so the backend accepts both the old frontend (no header) and the new frontend (header allowed but ignored). Check `/health` and a read-only catalog request.
+4. Deploy the Cloudflare Pages frontend from the same commit after the backend is healthy. Check catalog, login page, cart rendering and Buy Now flow without submitting a real order.
+5. Re-enable automatic deployments after confirming both services use the same reviewed commit. Keep idempotency disabled; do not apply its migration as part of this release.
+
+The idempotency feature can be enabled only as a later, separate change: verify a current TiDB Cloud backup, apply the additive migration, confirm the table and unique actor/key index exist, then set `CHECKOUT_IDEMPOTENCY_ENABLED=true` and deploy the backend. If any check is uncertain, keep the flag off. No QA service is required for the currently approved student-project scope.
 
 ## Frontend and authentication
 

@@ -7,14 +7,15 @@ import { OrderService } from "../services/order.service.js";
 import { PaymentService } from "../services/payment.service.js";
 import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
-import { requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { isCheckoutIdempotencyEnabled, requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 export class OrderController extends BaseController {
-  constructor(service = new OrderService(), cartService = new CartService()) {
+  constructor(service = new OrderService(), cartService = new CartService(), idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
     super();
     this.service = service;
     this.paymentService = new PaymentService();
     this.cartService = cartService;
+    this.idempotencyEnabled = idempotencyEnabled;
   }
 
   index = asyncHandler(async (request, response) => {
@@ -50,7 +51,8 @@ export class OrderController extends BaseController {
   });
 
   store = asyncHandler(async (request, response) => {
-    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const keyHeader = request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"];
+    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(keyHeader) : null;
     const result = await this.service.createOrder(request.body, request.user.id, {
       usePayloadCustomerId: true,
       idempotencyKey,
@@ -76,7 +78,8 @@ export class OrderController extends BaseController {
     }, "Xác nhận nhận hàng thành công.");
   });
   storeMyOrder = asyncHandler(async (request, response) => {
-    const idempotencyKey = requireIdempotencyKey(request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"]);
+    const keyHeader = request.get?.("Idempotency-Key") || request.headers?.["idempotency-key"];
+    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(keyHeader) : null;
     const result = await this.cartService.checkout(request.user.id, request.body, idempotencyKey);
     const { idempotentReplay, ...payload } = result;
 

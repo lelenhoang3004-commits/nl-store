@@ -8,9 +8,9 @@ import { databaseConfig } from "../config/database.config.js";
 import { AppError } from "./app-error.util.js";
 import { logger } from "./logger.util.js";
 
-const REQUIRED_SCHEMA_TABLES = Object.freeze([
+const BASE_REQUIRED_SCHEMA_TABLES = Object.freeze([
   "users", "categories", "products", "carts", "cart_items", "orders", "order_details",
-  "order_histories", "order_transactions", "checkout_idempotency", "payment_methods", "payment_transactions",
+  "order_histories", "order_transactions", "payment_methods", "payment_transactions",
   "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
   "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods",
   "password_reset_tokens"
@@ -60,16 +60,17 @@ export class DatabaseClient {
 
   async healthCheck() {
     try {
+      const requiredTables = getRequiredSchemaTables();
       const [rows] = await withTimeout(
         this.getPool().execute(
           `SELECT LOWER(table_name) AS table_name FROM information_schema.tables
-           WHERE table_schema = ? AND table_name IN (${REQUIRED_SCHEMA_TABLES.map(() => "?").join(", ")})`,
-          [this.config.database, ...REQUIRED_SCHEMA_TABLES]
+           WHERE table_schema = ? AND table_name IN (${requiredTables.map(() => "?").join(", ")})`,
+          [this.config.database, ...requiredTables]
         ),
         this.config.healthCheckTimeout,
         "Database schema health check timed out."
       );
-      const missingTables = findMissingRequiredTables(rows);
+      const missingTables = findMissingRequiredTables(rows, requiredTables);
 
       if (missingTables.length) {
         return {
@@ -136,9 +137,17 @@ export async function closeDatabasePool() {
   return databaseClient.closePool();
 }
 
-export function findMissingRequiredTables(rows) {
+export function getRequiredSchemaTables(checkoutIdempotencyEnabled = process.env.CHECKOUT_IDEMPOTENCY_ENABLED === "true") {
+  if (!checkoutIdempotencyEnabled) return [...BASE_REQUIRED_SCHEMA_TABLES];
+  const index = BASE_REQUIRED_SCHEMA_TABLES.indexOf("payment_methods");
+  const requiredTables = [...BASE_REQUIRED_SCHEMA_TABLES];
+  requiredTables.splice(index, 0, "checkout_idempotency");
+  return requiredTables;
+}
+
+export function findMissingRequiredTables(rows, requiredTables = getRequiredSchemaTables()) {
   const presentTables = new Set(rows.map((row) => String(row.table_name).toLowerCase()));
-  return REQUIRED_SCHEMA_TABLES.filter((table) => !presentTables.has(table));
+  return requiredTables.filter((table) => !presentTables.has(table));
 }
 
 function withTimeout(promise, timeout, timeoutMessage) {

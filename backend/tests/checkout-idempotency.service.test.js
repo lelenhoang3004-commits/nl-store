@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CartService } from "../services/cart.service.js";
+import { OrderService } from "../services/order.service.js";
 
 const idempotencyKey = "12345678-1234-4234-8234-123456789012";
 
-function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" } } = {}) {
+function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, idempotencyEnabled = true } = {}) {
   const records = new Map();
-  const calls = { orders: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyCompleted: 0 };
+  const calls = { orders: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0 };
   const order = {
     toJSON: () => ({ id: 501, orderCode: "ORD-QA-501", customerId: 9, paymentMethod: "cod", grandTotal: 280000 })
   };
@@ -26,6 +27,7 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" } } = 
   };
   const idempotencyRepository = {
     async claim(actorScope, key, requestHash) {
+      calls.idempotencyClaims += 1;
       const recordKey = `${actorScope}:${key}`;
       if (records.has(recordKey)) throw Object.assign(new Error("Duplicate idempotency key"), { code: "ER_DUP_ENTRY", errno: 1062 });
       records.set(recordKey, { actor_scope: actorScope, idempotency_key: key, request_hash: requestHash, response_json: null, order_id: null });
@@ -49,7 +51,8 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" } } = 
     {},
     { async notifyAdmin() { calls.notifications += 1; } },
     idempotencyRepository,
-    async (callback) => callback({})
+    async (callback) => callback({}),
+    idempotencyEnabled
   );
   return { service, calls };
 }
@@ -65,7 +68,7 @@ const checkoutPayload = {
 };
 
 test("same checkout idempotency key replays the original order without repeating side effects", async () => {
-  const { service, calls } = buildCheckoutService();
+  const { service, calls } = buildCheckoutService({ idempotencyEnabled: true });
   const first = await service.checkout(9, checkoutPayload, idempotencyKey);
   const replay = await service.checkout(9, checkoutPayload, idempotencyKey);
 
@@ -79,7 +82,7 @@ test("same checkout idempotency key replays the original order without repeating
 });
 
 test("reusing an idempotency key with changed checkout details returns conflict", async () => {
-  const { service, calls } = buildCheckoutService();
+  const { service, calls } = buildCheckoutService({ idempotencyEnabled: true });
   await service.checkout(9, checkoutPayload, idempotencyKey);
 
   await assert.rejects(
@@ -91,11 +94,50 @@ test("reusing an idempotency key with changed checkout details returns conflict"
 });
 
 test("failed conditional product stock decrement aborts checkout before committing idempotency result", async () => {
-  const { service, calls } = buildCheckoutService({ stockResult: null });
+  const { service, calls } = buildCheckoutService({ stockResult: null, idempotencyEnabled: true });
   await assert.rejects(
     service.checkout(9, checkoutPayload, idempotencyKey),
     { code: "CART_STOCK_EXCEEDED", statusCode: 409 }
   );
   assert.equal(calls.stockUpdates, 1);
   assert.equal(calls.idempotencyCompleted, 0);
+});
+
+test("checkout keeps working without the idempotency migration while the feature is disabled", async () => {
+  const { service, calls } = buildCheckoutService({ idempotencyEnabled: false });
+  const result = await service.checkout(9, checkoutPayload);
+
+  assert.equal(result.order.id, 501);
+  assert.equal(result.idempotentReplay, false);
+  assert.equal(calls.orders, 1);
+  assert.equal(calls.idempotencyClaims, 0);
+  assert.equal(calls.idempotencyCompleted, 0);
+});
+
+test("direct order creation does not require the optional idempotency table while disabled", async () => {
+  const calls = { create: 0, claim: 0, complete: 0 };
+  const order = { toJSON: () => ({ id: 601, orderCode: "ORD-LEGACY-601" }) };
+  const repository = {
+    async create() { calls.create += 1; return 601; },
+    async createDetails() {},
+    async addHistory() {},
+    async findById() { return order; }
+  };
+  const idempotencyRepository = {
+    async claim() { calls.claim += 1; },
+    async complete() { calls.complete += 1; }
+  };
+  const service = new OrderService(repository, async (callback) => callback({}), idempotencyRepository, false);
+  const result = await service.createOrder({
+    customerName: "Legacy customer",
+    customerEmail: "legacy@example.invalid",
+    customerPhone: "0900000000",
+    shippingAddress: { detail_address: "Legacy address" },
+    items: [{ productName: "Item", productSku: "SKU-1", quantity: 1, unitPrice: 1000 }]
+  }, 4);
+
+  assert.deepEqual(result, { order: order.toJSON(), idempotentReplay: false });
+  assert.equal(calls.create, 1);
+  assert.equal(calls.claim, 0);
+  assert.equal(calls.complete, 0);
 });

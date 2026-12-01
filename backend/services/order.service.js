@@ -11,7 +11,7 @@ import { logger } from "../utils/logger.util.js";
 import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
-import { createIdempotencyRequestHash, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 
 const ORDER_STATUS = Object.freeze({
   PENDING: "pending",
@@ -54,10 +54,11 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository()) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
     super(repository);
     this.transactionRunner = transactionRunner;
     this.idempotencyRepository = idempotencyRepository;
+    this.idempotencyEnabled = idempotencyEnabled;
   }
 
   async getOrders(query) {
@@ -129,17 +130,19 @@ export class OrderService extends BaseService {
   }
 
   async createOrder(payload, currentUserId, options = {}) {
-    const idempotencyKey = requireIdempotencyKey(options.idempotencyKey);
+    const idempotencyKey = this.idempotencyEnabled ? requireIdempotencyKey(options.idempotencyKey) : null;
     const normalizedPayload = this.normalizeOrderPayload(payload, {
       customerId: options.usePayloadCustomerId ? payload.customerId : currentUserId
     });
     const actorScope = options.actorScope || `user:${currentUserId}`;
-    const requestHash = createIdempotencyRequestHash(actorScope, payload);
+    const requestHash = this.idempotencyEnabled ? createIdempotencyRequestHash(actorScope, payload) : null;
     let orderId;
 
     try {
       await this.transactionRunner(async (connection) => {
-        await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
+        if (this.idempotencyEnabled) {
+          await this.idempotencyRepository.claim(actorScope, idempotencyKey, requestHash, connection);
+        }
         orderId = await this.repository.create(normalizedPayload, connection);
 
         await this.repository.createDetails(orderId, normalizedPayload.items, connection);
@@ -149,10 +152,12 @@ export class OrderService extends BaseService {
           changedBy: currentUserId
         }, connection);
 
-        await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, { orderId }, connection, { orderId });
+        if (this.idempotencyEnabled) {
+          await this.idempotencyRepository.complete(actorScope, idempotencyKey, requestHash, { orderId }, connection, { orderId });
+        }
       });
     } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
+      if (!this.idempotencyEnabled || !isDuplicateKeyError(error)) throw error;
       const previous = await this.idempotencyRepository.find(actorScope, idempotencyKey);
       if (!previous) throw error;
       if (previous.request_hash !== requestHash) {

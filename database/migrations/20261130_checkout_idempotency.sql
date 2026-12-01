@@ -1,5 +1,6 @@
--- Additive migration. Review and apply only to the dedicated QA database first.
--- This file is not run automatically by application startup or deployment.
+-- Optional additive migration for checkout idempotency.
+-- Apply only after a verified backup and review of the target database; application startup does not run it.
+-- Keep CHECKOUT_IDEMPOTENCY_ENABLED unset until this table and its unique index are verified.
 CREATE TABLE IF NOT EXISTS `checkout_idempotency` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `actor_scope` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
