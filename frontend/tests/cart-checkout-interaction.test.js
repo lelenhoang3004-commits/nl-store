@@ -266,11 +266,12 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     assert.equal(await firstAddButton.isEnabled(), true, "the card stays interactive while the request is pending");
     assert.equal(await firstAddButton.getAttribute("aria-busy"), null);
     assert.equal(await firstAddButton.locator(".fa-spinner").count(), 0);
+    await page.locator(".toast-success").waitFor({ state: "visible" });
     releaseFirstAdd();
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "0");
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "0", "failed writes must rollback the optimistic badge");
     assert.equal(await page.locator(".toast-error").count(), 1, "backend failure should be shown as an error");
-    assert.equal(await page.locator(".toast-success").count(), 0, "a failed write must not show a success toast");
+    await page.locator(".toast-success").waitFor({ state: "detached" });
 
     await page.evaluate(() => {
       window.__headerMutationTargets = [];
@@ -291,8 +292,9 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     assert.ok(optimisticUiMs < 200, `optimistic UI took ${optimisticUiMs}ms`);
     assert.equal((await page.locator("[data-add-to-cart]").first().textContent()).trim(), "Thêm giỏ");
     assert.equal(await page.locator("[data-add-to-cart]").first().isEnabled(), true);
+    await page.locator(".toast-success").waitFor({ state: "visible" });
     await page.waitForTimeout(100);
-    assert.equal(await page.locator(".toast-success").count(), 0, "do not announce success before the server responds");
+    assert.equal(await page.locator(".toast-success").count(), 1, "the add confirmation is immediate");
     assert.equal(await page.locator("[data-add-to-cart]").nth(1).isEnabled(), true, "other products remain usable while one add is pending");
     await page.locator(".toast-success").waitFor({ state: "visible" });
     assert.equal((await page.locator(".toast-success strong").textContent()).trim(), "Thành công");

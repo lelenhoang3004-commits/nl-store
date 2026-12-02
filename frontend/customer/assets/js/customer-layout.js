@@ -6542,10 +6542,12 @@ async function handleAddToCartPayload(payload, productSnapshot = null) {
   }
   layoutState.cart = customerCart.getCachedCart() || layoutState.cart;
   syncCustomerCartBadge();
+  const optimisticSuccessToast = notifySuccess("Đã thêm sản phẩm vào giỏ hàng.");
 
   try {
     const confirmedCart = await customerCart.addItem(payload, { optimisticOperation });
     if (customerCart.getCurrentAccountId() !== optimisticOperation.accountId) {
+      optimisticSuccessToast.close();
       syncCustomerCartBadge();
       return;
     }
@@ -6556,6 +6558,7 @@ async function handleAddToCartPayload(payload, productSnapshot = null) {
   } catch (error) {
     customerCart.rollbackOptimisticAdd(optimisticOperation);
     if (customerCart.getCurrentAccountId() === optimisticOperation.accountId) {
+      optimisticSuccessToast.close();
       layoutState.cart = customerCart.getCachedCart() || layoutState.cart;
       syncCustomerCartBadge();
       if (error?.code !== "CART_ACCOUNT_CHANGED") notifyError(getCartErrorMessage(error));
@@ -6564,6 +6567,7 @@ async function handleAddToCartPayload(payload, productSnapshot = null) {
         else renderCartPage();
       }
     } else {
+      optimisticSuccessToast.close();
       syncCustomerCartBadge();
     }
   }

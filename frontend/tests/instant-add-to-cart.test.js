@@ -119,7 +119,8 @@ test("non-variant adds are immediate, preserve repeated clicks, and do not wait 
             label: button.textContent.trim(),
             disabled: button.disabled,
             busy: button.getAttribute("aria-busy"),
-            spinnerCount: button.querySelectorAll(".fa-spinner, [role='progressbar']").length
+            spinnerCount: button.querySelectorAll(".fa-spinner, [role='progressbar']").length,
+            successToastCount: document.querySelectorAll(".toast-success").length
           };
         });
         assert.equal(timing.badge, "1", `${engine} ${viewport.width}px badge should update synchronously`);
@@ -128,6 +129,7 @@ test("non-variant adds are immediate, preserve repeated clicks, and do not wait 
         assert.equal(timing.disabled, false);
         assert.equal(timing.busy, null);
         assert.equal(timing.spinnerCount, 0);
+        assert.equal(timing.successToastCount, 1, `${engine} success confirmation should render in the click task`);
 
         const postBody = await Promise.race([
           addStarted[0].promise,
@@ -136,7 +138,7 @@ test("non-variant adds are immediate, preserve repeated clicks, and do not wait 
         assert.equal(String(postBody.productId ?? postBody.product_id), "11");
         assert.equal(postBody.quantity, 1);
         assert.equal(requests.filter((item) => item.path.endsWith("/products/11")).length, 0, "catalog variant metadata should avoid a product detail preflight");
-        assert.equal(await page.locator(".toast-success").count(), 0, "success waits for the POST confirmation");
+        await page.locator(".toast-success").waitFor({ state: "visible" });
 
         await addButton.evaluate((button) => button.click());
         await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
