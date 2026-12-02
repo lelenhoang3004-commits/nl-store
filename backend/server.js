@@ -7,13 +7,20 @@ import { appConfig } from "./config/app.config.js";
 import { closeDatabasePool } from "./utils/database.util.js";
 import { logger } from "./utils/logger.util.js";
 import { initializeDatabaseSchemas } from "./utils/schema-initializer.js";
+import { startHttpServer } from "./utils/http-server-startup.util.js";
 import { verifyBrevoSmtpConnection } from "./utils/smtp-mailer.util.js";
 
-await initializeDatabaseSchemas();
-
-const server = app.listen(appConfig.port, () => {
-  logger.info(`Backend server is running on port ${appConfig.port} in ${appConfig.env} mode.`);
-  verifyBrevoSmtpConnection();
+const server = startHttpServer({
+  app,
+  port: appConfig.port,
+  initializeSchemas: initializeDatabaseSchemas,
+  onListening: () => {
+    logger.info(`Backend server is running on port ${appConfig.port} in ${appConfig.env} mode.`);
+    verifyBrevoSmtpConnection();
+  },
+  onSchemaError: (error) => {
+    logger.error("Database schema initialization failed after the HTTP server started.", error?.message || error);
+  }
 });
 
 async function shutdown(signal) {
