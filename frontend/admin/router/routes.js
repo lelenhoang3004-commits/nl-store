@@ -4,17 +4,28 @@ function lazyRoute(loadModule, renderName, initName = "", mapRenderArgs = null) 
   let modulePromise = null;
   let moduleValue = null;
 
-  async function getModule() {
+  function getModule() {
     if (moduleValue) return moduleValue;
-    modulePromise ||= loadModule();
-    moduleValue = await modulePromise;
-    return moduleValue;
+    if (!modulePromise) {
+      modulePromise = loadModule()
+        .then((module) => {
+          moduleValue = module;
+          return module;
+        })
+        .catch((error) => {
+          modulePromise = null;
+          throw error;
+        });
+    }
+    return modulePromise;
   }
 
+  const render = async (args) => (await getModule())[renderName](mapRenderArgs ? mapRenderArgs(args) : args);
+  render.preload = () => Promise.resolve(getModule()).catch(() => null);
+
   return {
-    async render(args) {
-      return (await getModule())[renderName](mapRenderArgs ? mapRenderArgs(args) : args);
-    },
+    preload: render.preload,
+    render,
     init: initName ? (...args) => moduleValue?.[initName]?.(...args) : undefined
   };
 }

@@ -8,7 +8,12 @@ export async function getCachedPublicJson(url, options = {}) {
   const ttlMs = Math.max(0, Number(options.ttlMs ?? DEFAULT_TTL_MS));
   const maxStaleMs = Math.max(ttlMs, Number(options.maxStaleMs ?? DEFAULT_MAX_STALE_MS));
   const now = Date.now();
-  const cached = publicJsonCache.get(key) || readPersistentEntry(key);
+  let cached = publicJsonCache.get(key) || readPersistentEntry(key);
+  if (cached?.promise && cached.signal?.aborted) {
+    cached = cached.data ? { data: cached.data, loadedAt: cached.loadedAt, promise: null } : null;
+    if (cached) publicJsonCache.set(key, cached);
+    else publicJsonCache.delete(key);
+  }
   const age = cached ? Math.max(0, now - cached.loadedAt) : Infinity;
   const cacheable = isPublicCatalogUrl(key) && isPublicRequest(options.fetchOptions);
   if (!cacheable) {
@@ -19,17 +24,33 @@ export async function getCachedPublicJson(url, options = {}) {
 
   if (cached && age <= ttlMs && !options.revalidate) {
     publicJsonCache.set(key, cached);
+    options.onCache?.(cached.data);
     return cached.data;
   }
 
   if (cached && age <= maxStaleMs && options.staleWhileRevalidate) {
     publicJsonCache.set(key, cached);
-    startRefresh(key, cached, options, cacheable);
+    options.onCache?.(cached.data);
+    const refresh = startRefresh(key, cached, options, cacheable);
+    if (options.awaitRevalidation) return refresh;
     return cached.data;
   }
 
-  if (cached?.promise) return cached.promise;
+  if (cached?.promise) {
+    options.onCache?.(cached.data);
+    return cached.promise;
+  }
   return fetchAndStore(key, cached, options, cacheable);
+}
+
+export function getCachedPublicJsonSnapshot(url, options = {}) {
+  const key = String(url || "");
+  if (!isPublicCatalogUrl(key)) return null;
+  const cached = publicJsonCache.get(key) || readPersistentEntry(key);
+  if (!cached) return null;
+  const maxStaleMs = Math.max(0, Number(options.maxStaleMs ?? DEFAULT_MAX_STALE_MS));
+  if (Date.now() - cached.loadedAt > maxStaleMs) return null;
+  return { data: cached.data, loadedAt: cached.loadedAt };
 }
 
 export function invalidateCachedPublicJson(match) {
@@ -55,21 +76,12 @@ export function invalidateCachedPublicJson(match) {
 }
 
 function startRefresh(key, cached, options, cacheable) {
-  if (cached.promise) return cached.promise;
-  const entry = { ...cached, promise: null };
-  const promise = fetchAndStore(key, entry, options, cacheable)
-    .then((data) => {
-      options.onRevalidate?.(data);
-      return data;
-    })
-    .catch(() => cached.data);
-  entry.promise = promise;
-  publicJsonCache.set(key, entry);
-  return promise;
+  if (cached.promise && !cached.signal?.aborted) return cached.promise;
+  return fetchAndStore(key, cached, options, cacheable, true);
 }
 
-function fetchAndStore(key, cached, options, cacheable) {
-  if (cached?.promise) return cached.promise;
+function fetchAndStore(key, cached, options, cacheable, isRevalidation = false) {
+  if (cached?.promise && !cached.signal?.aborted) return cached.promise;
 
   const promise = fetch(key, options.fetchOptions || {})
     .then(async (response) => {
@@ -77,22 +89,31 @@ function fetchAndStore(key, cached, options, cacheable) {
       return response.json();
     })
     .then((data) => {
+      if (publicJsonCache.get(key)?.promise !== promise) return data;
       const entry = { data, loadedAt: Date.now(), promise: null };
       publicJsonCache.set(key, entry);
       if (cacheable) writePersistentEntry(key, entry);
+      if (isRevalidation) {
+        try { options.onRevalidate?.(data); } catch {}
+      }
       return data;
     })
     .catch((error) => {
+      if (publicJsonCache.get(key)?.promise !== promise) throw error;
       if (cached?.data) {
         const retained = { data: cached.data, loadedAt: cached.loadedAt, promise: null };
         publicJsonCache.set(key, retained);
       } else {
         publicJsonCache.delete(key);
       }
+      if (isRevalidation) {
+        try { options.onRevalidateError?.(error); } catch {}
+        if (!options.requireFresh && cached?.data) return cached.data;
+      }
       throw error;
     });
 
-  publicJsonCache.set(key, { data: cached?.data || null, loadedAt: cached?.loadedAt || 0, promise });
+  publicJsonCache.set(key, { data: cached?.data || null, loadedAt: cached?.loadedAt || 0, promise, signal: options.fetchOptions?.signal || null });
   return promise;
 }
 
@@ -104,12 +125,23 @@ function isPublicCatalogUrl(value) {
     const allowedOrigin = apiOrigin ? new URL(apiOrigin, globalThis.location?.href || "https://localhost/").origin : "";
     return (!allowedOrigin || url.origin === allowedOrigin)
       && !/\/admin\//i.test(url.pathname)
-      && /\/(products|categories)\/?$/i.test(url.pathname)
+      && (/\/products(?:\/[^/]+)?\/?$/i.test(url.pathname) || /\/categories\/?$/i.test(url.pathname))
       && !url.searchParams.has("userId")
       && !url.searchParams.has("customerId");
   } catch {
     return false;
   }
+}
+
+if (typeof globalThis.addEventListener === "function") {
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === null) {
+      publicJsonCache.clear();
+      return;
+    }
+    if (!event.key.startsWith(STORAGE_PREFIX)) return;
+    publicJsonCache.delete(event.key.slice(STORAGE_PREFIX.length));
+  });
 }
 
 function isPublicRequest(fetchOptions = {}) {

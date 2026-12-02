@@ -1,3 +1,23 @@
 .router-page {
   min-width: 0;
 }
+
+.admin-route-pending {
+  min-height: 220px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 16px;
+  background: var(--surface-color, #fff);
+}
+
+.admin-route-pending h1,
+.admin-route-pending p {
+  margin: 0;
+}
+
+.admin-route-pending p {
+  color: var(--text-muted, #64748b);
+}

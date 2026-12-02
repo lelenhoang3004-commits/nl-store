@@ -96,6 +96,37 @@ test("admin modal calls the save handler immediately without a spinner or false 
   }
 });
 
+test("admin router shows the next route frame while its lazy module is loading", async () => {
+  const page = await openTestPage();
+  try {
+    await page.evaluate(async () => {
+      const { createAdminRouter } = await import("/admin/router/router.js");
+      const outlet = document.createElement("main");
+      outlet.id = "router-outlet-test";
+      document.body.append(outlet);
+      window.__testRouter = createAdminRouter({
+        routes: [
+          { path: "previous", title: "Trang trước", requiresAuth: false, permissions: [], render: () => "Nội dung trước" },
+          { path: "target", title: "Trang đích", requiresAuth: false, permissions: [], render: () => new Promise((resolve) => { window.__finishTargetRoute = resolve; }) }
+        ],
+        defaultPath: "previous",
+        outlet
+      });
+      await window.__testRouter.start();
+    });
+
+    const navigation = page.evaluate(() => window.__testRouter.navigate("target"));
+    await page.locator(".admin-route-pending h1").waitFor({ state: "visible" });
+    assert.equal((await page.locator(".admin-route-pending h1").textContent()).trim(), "Trang đích");
+    assert.equal(await page.locator("[data-router-page]").getByText("Nội dung trước", { exact: true }).count(), 0);
+    await page.evaluate(() => window.__finishTargetRoute("Trang đích đã sẵn sàng"));
+    await navigation;
+    assert.equal(await page.locator("[data-router-page]").getByText("Trang đích đã sẵn sàng", { exact: true }).count(), 1);
+  } finally {
+    await page.close();
+  }
+});
+
 test("admin category form opens while optional parent-category data loads in the background", async () => {
   const page = await openTestPage();
   let releaseParentCategories;

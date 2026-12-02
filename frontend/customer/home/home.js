@@ -17,7 +17,8 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const PUBLIC_CATEGORY_CACHE_TTL = 5 * 60 * 1000;
 const PUBLIC_PRODUCT_CACHE_TTL = 30 * 1000;
-const PUBLIC_CATALOG_MAX_STALE = 24 * 60 * 60 * 1000;
+const PUBLIC_PRODUCT_MAX_STALE = 5 * 60 * 1000;
+const PUBLIC_CATEGORY_MAX_STALE = 24 * 60 * 60 * 1000;
 
 const contentShape = {
   hero: {
@@ -139,7 +140,7 @@ async function loadProductsFromApi({ onRevalidate } = {}) {
     const mapProducts = (payload) => getListFromApiPayload(payload, "products").map(mapApiProduct);
     const payload = await getCachedPublicJson(url, {
       ttlMs: PUBLIC_PRODUCT_CACHE_TTL,
-      maxStaleMs: PUBLIC_CATALOG_MAX_STALE,
+      maxStaleMs: PUBLIC_PRODUCT_MAX_STALE,
       staleWhileRevalidate: true,
       fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20000) },
       onRevalidate: (freshPayload) => onRevalidate?.(mapProducts(freshPayload))
@@ -183,7 +184,7 @@ async function fetchCategoryPage(page = 1, { onRevalidate } = {}) {
   const query = new URLSearchParams({ page: String(page), limit: "100", sortBy: "sortOrder", sortOrder: "asc" });
   return getCachedPublicJson(`${API_BASE_URL}/categories?${query.toString()}`, {
     ttlMs: PUBLIC_CATEGORY_CACHE_TTL,
-    maxStaleMs: PUBLIC_CATALOG_MAX_STALE,
+    maxStaleMs: PUBLIC_CATEGORY_MAX_STALE,
     staleWhileRevalidate: true,
     fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(20000) },
     onRevalidate
@@ -250,6 +251,9 @@ function getCategoryIconByName(name = "") {
 }
 
 export function createHomePage() {
+  if (homePageDataCache?.products?.length) {
+    return `<div class="customer-container customer-page-shell" data-home-content data-loaded="true">${createPremiumHomepageMarkup(homePageDataCache.products, homePageDataCache.categories || [])}</div>`;
+  }
   return `
     <div class="customer-container customer-page-shell" data-home-content>
       ${createSkeletonShell()}
@@ -335,7 +339,13 @@ function renderHomeContent(target, products, categories) {
   window.__homepageProducts = products;
   target.innerHTML = createPremiumHomepageMarkup(products, categories);
   target.dataset.loaded = "true";
+  delete target.dataset.interactionsInitialized;
+  initializeHomeContent(target);
+}
 
+function initializeHomeContent(target) {
+  if (target.dataset.interactionsInitialized === "true") return;
+  target.dataset.interactionsInitialized = "true";
   setupRevealAnimation(target);
   initHeroComponent(target);
   initProductGrid(target);
@@ -398,6 +408,11 @@ export function initHomePage(root = document) {
 
   if (!target) {
     return;
+  }
+
+  if (target.dataset.loaded === "true") {
+    initializeHomeContent(target);
+    return Promise.resolve();
   }
 
   return loadHomePage(target);

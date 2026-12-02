@@ -119,6 +119,214 @@ test("customer section and page navigation stay stable in Chromium and WebKit", 
   }
 });
 
+test("cached product details appear immediately and do not wait for related products", async () => {
+  const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E";
+  const summary = { id: 8, name: "Cached hoodie eight", category: "Áo khoác", image, price: 880000, comparePrice: 990000 };
+  const detail = { id: 8, name: "Verified hoodie eight", sku: "FAST-8", status: "active", price: 910000, salePrice: null, stock: 4, sold: 2, categoryId: 5, categoryName: "Áo khoác", thumbnailUrl: image, galleryUrls: [], variants: [] };
+
+  for (const [engine, browser] of Object.entries(browsers)) {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1366, height: 900 }]) {
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      let releaseDetail;
+      let releaseRelated;
+      let markDetailRequested;
+      let markRelatedRequested;
+      const detailGate = new Promise((resolve) => { releaseDetail = resolve; });
+      const relatedGate = new Promise((resolve) => { releaseRelated = resolve; });
+      const detailRequested = new Promise((resolve) => { markDetailRequested = resolve; });
+      const relatedRequested = new Promise((resolve) => { markRelatedRequested = resolve; });
+      await page.route(`${apiBase}/**`, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname.endsWith("/products/8")) {
+          markDetailRequested();
+          await detailGate;
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { product: detail } }) });
+        }
+        if (url.pathname.endsWith("/products") && url.searchParams.has("categoryId")) {
+          if (url.searchParams.get("categoryId") === "5") {
+            markRelatedRequested();
+            await relatedGate;
+          }
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }) });
+        }
+        const payload = url.pathname.endsWith("/products")
+          ? { data: { products: [detail], pagination: { page: 1, totalPages: 1, totalItems: 1 } } }
+          : url.pathname.endsWith("/categories")
+            ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+            : { data: {} };
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+      });
+
+      try {
+        await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+        await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+        const routeChangeAt = await page.evaluate((product) => {
+          window.__homepageProducts = [product];
+          window.__productRouteChangedAt = performance.now();
+          window.location.hash = "#product-detail/8";
+          return window.__productRouteChangedAt;
+        }, summary);
+        await page.locator("[data-product-preview] h1").waitFor({ state: "visible" });
+        await detailRequested;
+        const preview = await page.evaluate((startedAt) => ({
+          elapsed: performance.now() - startedAt,
+          title: document.querySelector("[data-product-detail] h1")?.textContent,
+          price: document.querySelector("[data-product-detail] .product-detail-price")?.textContent,
+          image: document.querySelector("[data-product-detail] img")?.getAttribute("src"),
+          addDisabled: document.querySelector("[data-product-detail-add-to-cart]")?.disabled
+        }), routeChangeAt);
+        assert.equal(preview.title, summary.name, `${engine} ${viewport.width}px should show the list title before the detail API responds`);
+        assert.ok(preview.elapsed < 200, `${engine} ${viewport.width}px cached preview should appear within 200ms (${preview.elapsed}ms)`);
+        assert.ok(preview.price.includes("880.000"), `${engine} should show the cached price as provisional`);
+        assert.ok(preview.image.includes("data:image"), `${engine} should show the cached image immediately`);
+        assert.equal(preview.addDisabled, true, `${engine} must keep purchases disabled until detail data is verified`);
+
+        releaseDetail();
+        await page.locator("[data-product-detail] h1").filter({ hasText: detail.name }).waitFor({ state: "visible" });
+        await relatedRequested;
+        assert.equal(await page.locator("[data-product-detail-add-to-cart]").isEnabled(), true, `${engine} verified stock enables add-to-cart before related results finish`);
+        assert.equal(await page.locator("[data-related-content]").textContent(), "Danh sách sản phẩm liên quan sẽ tải sau.");
+      } finally {
+        releaseDetail();
+        releaseRelated();
+        await context.close();
+      }
+    }
+  }
+});
+
+test("switching product routes discards the previous product response", async () => {
+  for (const [engine, browser] of Object.entries(browsers)) {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const page = await context.newPage();
+    let releaseFirst;
+    let releaseSecond;
+    const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+    const secondGate = new Promise((resolve) => { releaseSecond = resolve; });
+    let markFirstRequested;
+    let markSecondRequested;
+    const firstRequested = new Promise((resolve) => { markFirstRequested = resolve; });
+    const secondRequested = new Promise((resolve) => { markSecondRequested = resolve; });
+    const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E";
+    const product = (id) => ({ id, name: `Verified product ${id}`, sku: `SWITCH-${id}`, status: "active", price: 500000, stock: 2, sold: 0, categoryId: id, categoryName: "Áo", thumbnailUrl: image, variants: [] });
+
+    await page.route(`${apiBase}/**`, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/products/8")) {
+        markFirstRequested();
+        await firstGate;
+        try { return await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { product: product(8) } }) }); } catch { return; }
+      }
+      if (url.pathname.endsWith("/products/9")) {
+        markSecondRequested();
+        await secondGate;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { product: product(9) } }) });
+      }
+      if (url.pathname.endsWith("/products")) {
+        const products = url.searchParams.has("categoryId") ? [] : [product(8)];
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products, pagination: { page: 1, totalPages: 1, totalItems: products.length } } }) });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { categories: [] } }) });
+    });
+
+    try {
+      await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+      await page.evaluate(() => { window.__homepageProducts = [{ id: 8, name: "Preview eight", image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E", price: 500000 }]; location.hash = "#product-detail/8"; });
+      await firstRequested;
+      await page.evaluate(() => { window.__homepageProducts = [{ id: 9, name: "Preview nine", image: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E", price: 600000 }]; location.hash = "#product-detail/9"; });
+      await secondRequested;
+      assert.equal(await page.locator("[data-product-detail] h1").textContent(), "Preview nine");
+      releaseSecond();
+      await page.locator("[data-product-detail] h1").filter({ hasText: "Verified product 9" }).waitFor({ state: "visible" });
+      releaseFirst();
+      await page.waitForTimeout(80);
+      assert.equal(await page.locator("[data-product-detail] h1").textContent(), "Verified product 9", `${engine}: late response for product 8 must not replace product 9`);
+      assert.equal(await page.locator("body").getByText("Verified product 8", { exact: true }).count(), 0);
+    } finally {
+      releaseFirst();
+      releaseSecond();
+      await context.close();
+    }
+  }
+});
+
+test("a failed product verification keeps the preview and never enables purchase", async () => {
+  const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E";
+
+  for (const [engine, browser] of Object.entries(browsers)) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.route(`${apiBase}/**`, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/products/8")) {
+        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Product API unavailable" }) });
+      }
+      if (url.pathname.endsWith("/products")) {
+        const items = url.searchParams.has("categoryId") ? [] : [{ id: 8, name: "Cached preview after outage", status: "active", price: 870000, stock: 3, categoryName: "Áo", thumbnailUrl: image }];
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products: items, pagination: { page: 1, totalPages: 1, totalItems: items.length } } }) });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { categories: [] } }) });
+    });
+
+    try {
+      await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+      await page.evaluate((source) => {
+        window.__homepageProducts = [source];
+        location.hash = "#product-detail/8";
+      }, { id: 8, name: "Cached preview after outage", image, price: 870000 });
+      await page.locator("[data-product-verification]").filter({ hasText: "Không xác minh được giá và tồn kho" }).waitFor({ state: "visible" });
+      assert.equal(await page.locator("[data-product-detail] h1").textContent(), "Cached preview after outage", `${engine}: the cached title remains visible after API failure`);
+      assert.equal(await page.locator("[data-product-detail-add-to-cart]").isDisabled(), true, `${engine}: cached stock cannot authorize purchase`);
+      assert.equal(await page.locator("[data-product-detail-buy-now]").isDisabled(), true);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("Back restores the saved customer page scroll position", async () => {
+  for (const [engine, browser] of Object.entries(browsers)) {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const page = await context.newPage();
+    await page.route(`${apiBase}/**`, async (route) => {
+      const url = new URL(route.request().url());
+      const payload = url.pathname.endsWith("/products")
+        ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
+        : url.pathname.endsWith("/categories")
+          ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+          : { data: {} };
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
+    });
+
+    try {
+      await page.goto(`${frontendServer.baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+      await page.locator("[data-home-content][data-loaded='true']").waitFor({ state: "attached" });
+      await page.evaluate(() => {
+        window.scrollTo({ top: 700, behavior: "instant" });
+        const link = document.createElement("a");
+        link.href = "#products";
+        link.textContent = "Open products";
+        link.style.cssText = "position:fixed;inset:8px auto auto 8px;z-index:99999";
+        document.body.append(link);
+      });
+      const savedPosition = await page.evaluate(() => window.scrollY);
+      assert.ok(savedPosition > 100, `${engine}: home page should be scrolled before navigation`);
+      await page.getByText("Open products", { exact: true }).click();
+      await page.waitForFunction(() => location.hash === "#products");
+      await page.locator("[data-product-grid-shell]").waitFor({ state: "attached" });
+      await page.waitForFunction(() => window.scrollY <= 2);
+      await page.goBack();
+      await page.waitForFunction(() => location.hash === "#home");
+      await page.waitForFunction((expected) => Math.abs(window.scrollY - expected) <= 2, savedPosition, { timeout: 3000 });
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("late catalog refresh preserves the current scroll position and chatbot work is throttled", async () => {
   const refreshedProducts = products.map((product, index) => ({ ...product, name: `Freshly updated item ${index + 1}` }));
   const productUrl = `${apiBase}/products?view=card&page=1&limit=20&sortBy=createdAt&sortOrder=desc`;

@@ -22,6 +22,7 @@ class AdminRouter {
     this.navigationId = 0;
     this.readController = null;
     this.boundLinkClick = (event) => this.handleLinkClick(event);
+    this.boundLinkPrefetch = (event) => this.prefetchLink(event);
     this.boundHistoryChange = () => this.loadCurrentRoute({ historyEvent: true });
   }
 
@@ -32,6 +33,8 @@ class AdminRouter {
 
     this.started = true;
     document.addEventListener("click", this.boundLinkClick);
+    document.addEventListener("pointerover", this.boundLinkPrefetch, { passive: true });
+    document.addEventListener("focusin", this.boundLinkPrefetch);
     window.addEventListener("popstate", this.boundHistoryChange);
     window.addEventListener("hashchange", this.boundHistoryChange);
 
@@ -106,6 +109,7 @@ class AdminRouter {
 
   async renderRoute(route, context, navigationId) {
     this.cleanupCurrentRoute();
+    this.outlet.innerHTML = `<div class="router-page" data-router-page aria-busy="true"><section class="admin-route-pending" role="status" aria-live="polite"><h1>${escapeHtml(route.title || "Trang quản trị")}</h1><p>Đang mở trang…</p></section></div>`;
 
     const html = await route.render({ ...context, route });
 
@@ -170,6 +174,25 @@ class AdminRouter {
     event.preventDefault();
     this.navigate(link.dataset.page);
   }
+
+  prefetchLink(event) {
+    const link = event.target.closest("[data-page]");
+    if (!link) return;
+    const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || "")) return;
+    const route = this.matchRoute(normalizePath(link.dataset.page));
+    const preload = route.preload || route.render?.preload;
+    preload?.();
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
 function matchDynamicPath(pattern, path) {

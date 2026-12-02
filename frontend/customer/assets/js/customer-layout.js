@@ -2,9 +2,9 @@ import { createCustomerFooter } from "../../components/footer/footer.js?v=202607
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-scroll-performance-v1";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-navigation-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
-import { getCachedPublicJson } from "./public-catalog-cache.js";
+import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery-v2";
 import {
   clearCheckoutAttemptStatus,
@@ -103,10 +103,24 @@ async function findProvinceByCode(provinceCode) {
   return VIETNAM_ADMINISTRATIVE_2025.find((item) => item.code === String(provinceCode || ""));
 }
 let productDetailModulePromise = null;
+let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261201-add-to-cart-ux");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261202-instant-navigation-v1");
   return productDetailModulePromise;
+}
+
+function bindProductDetailPrefetch() {
+  if (productDetailPrefetchBound) return;
+  productDetailPrefetchBound = true;
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || "")) return;
+  const prefetch = (event) => {
+    const link = event.target.closest?.('a[href^="#product-detail/"]');
+    if (link) getProductDetailModule().catch(() => {});
+  };
+  document.addEventListener("pointerover", prefetch, { passive: true });
+  document.addEventListener("focusin", prefetch);
 }
 
 async function initCustomerChatbotLazy() {
@@ -185,6 +199,11 @@ const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB B
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
 
 const protectedRoutes = new Set(["checkout", "orders", "profile", "cart", "wishlist"]);
+const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
+  ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
+    ? "http://localhost:5000/api/v1"
+    : "https://nl-store.onrender.com/api/v1"
+);
 const homeSectionRoutes = new Set(["flash-sale", "featured-product", "new-arrival", "best-seller", "categories", "jewelry", "brands", "brand", "reviews", "newsletter", "promotion", "collections", "collection", "story"]);
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/160x200/f1f5f9/334155?text=Fashion";
 const PRODUCT_MENU_FILTERS = Object.freeze({
@@ -210,6 +229,34 @@ let customerRouteReadController = null;
 let customerRouteGeneration = 0;
 let customerPopstateHash = null;
 let pendingCustomerSectionScrollFrame = 0;
+const customerScrollPositions = new Map();
+let pendingCustomerScrollRestore = null;
+
+function saveCustomerRouteScrollPosition() {
+  const key = window.location.hash || "#home";
+  const scrollY = Math.max(0, window.scrollY || 0);
+  customerScrollPositions.set(key, scrollY);
+  try {
+    const state = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+    window.history.replaceState({ ...state, __customerScrollY: scrollY }, "", window.location.href);
+  } catch {}
+}
+
+function restoreCustomerRouteScrollPosition() {
+  const pending = pendingCustomerScrollRestore;
+  if (!pending || pending.hash !== window.location.hash) return;
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  pendingCustomerScrollRestore = null;
+  window.scrollTo({ top: Math.min(pending.scrollY, maxScroll), left: 0, behavior: "instant" });
+}
+
+function cancelCustomerScrollRestore() {
+  pendingCustomerScrollRestore = null;
+}
+
+function scheduleCustomerScrollRestore() {
+  window.requestAnimationFrame(() => window.requestAnimationFrame(restoreCustomerRouteScrollPosition));
+}
 
 function scrollCustomerPageToTop(smooth = false) {
   window.scrollTo({
@@ -385,6 +432,7 @@ function bootstrapCustomerWebsite() {
   window.__customerAppInitialized = true;
   if (appInitialized) return;
   appInitialized = true;
+  try { window.history.scrollRestoration = "manual"; } catch {}
 
   try { document.documentElement.dataset.moduleLoaded = '1'; } catch (e) {}
 
@@ -397,6 +445,7 @@ function bootstrapCustomerWebsite() {
   }
 
   renderLayout();
+  bindProductDetailPrefetch();
   initCustomerChatbotLazy();
   bindGlobalEvents();
 
@@ -661,11 +710,15 @@ function bindGlobalEvents() {
   if (layoutState._eventsBound) return;
   layoutState._eventsBound = true;
 
-  window.addEventListener("wheel", cancelPendingCustomerSectionScroll, { passive: true });
-  window.addEventListener("touchstart", cancelPendingCustomerSectionScroll, { passive: true });
-  window.addEventListener("pointerdown", cancelPendingCustomerSectionScroll, { passive: true });
+  const cancelPendingScroll = () => {
+    cancelPendingCustomerSectionScroll();
+    cancelCustomerScrollRestore();
+  };
+  window.addEventListener("wheel", cancelPendingScroll, { passive: true });
+  window.addEventListener("touchstart", cancelPendingScroll, { passive: true });
+  window.addEventListener("pointerdown", cancelPendingScroll, { passive: true });
   window.addEventListener("keydown", (event) => {
-    if (isScrollNavigationKey(event)) cancelPendingCustomerSectionScroll();
+    if (isScrollNavigationKey(event)) cancelPendingScroll();
   }, true);
 
   window.addEventListener("hashchange", () => {
@@ -686,10 +739,15 @@ window.addEventListener("popstate", () => {
   const previousRoute = currentRoute;
   const wasHomeView = previousRoute === "home" || homeSectionRoutes.has(previousRoute);
   const route = normalizeRoute(window.location.hash) || "home";
+  const savedScroll = Number(window.history.state?.__customerScrollY ?? customerScrollPositions.get(window.location.hash));
+  pendingCustomerScrollRestore = Number.isFinite(savedScroll) && !homeSectionRoutes.has(route)
+    ? { hash: window.location.hash, scrollY: savedScroll }
+    : null;
   if (route === "home") {
     if (wasHomeView) {
       currentRoute = "home";
-      scrollCustomerPageToTop(false);
+      scheduleCustomerScrollRestore();
+      restoreCustomerRouteScrollPosition();
       return;
     }
   }
@@ -701,6 +759,7 @@ window.addEventListener("popstate", () => {
     }
   }
   renderRoute();
+  restoreCustomerRouteScrollPosition();
 });
 
   window.addEventListener("message", handleOAuthMessage);
@@ -818,6 +877,8 @@ function navigateToRoute(route, replace = false) {
     return;
   }
 
+  saveCustomerRouteScrollPosition();
+
   if (replace && window.history && typeof window.history.replaceState === 'function') {
     window.history.replaceState(null, '', normalized);
     renderRoute();
@@ -830,7 +891,11 @@ function navigateToRoute(route, replace = false) {
 function renderRoute() {
   const hasOAuthCallback = readOAuthCallback().hasCallbackData;
   const nextRoute = hasOAuthCallback ? "auth-callback" : (normalizeRoute(window.location.hash) || 'home');
-  if (nextRoute === currentRoute && nextRoute !== "products") return;
+  const shouldRestoreScroll = pendingCustomerScrollRestore?.hash === window.location.hash;
+  if (nextRoute === currentRoute && nextRoute !== "products") {
+    if (shouldRestoreScroll) scheduleCustomerScrollRestore();
+    return;
+  }
   cancelPendingCustomerSectionScroll();
   customerRouteGeneration += 1;
 
@@ -869,7 +934,7 @@ function renderRoute() {
     }
 
     const route = nextRoute;
-    if (!homeSectionRoutes.has(route)) scrollCustomerPageToTop(false);
+    if (!homeSectionRoutes.has(route) && !shouldRestoreScroll) scrollCustomerPageToTop(false);
 
     if (route === 'home') {
       renderHomeRoute();
@@ -967,6 +1032,7 @@ function renderRoute() {
     renderHomeRoute();
   } finally {
     layoutState.isRenderingRoute = false;
+    if (shouldRestoreScroll) scheduleCustomerScrollRestore();
   }
 }
 
@@ -975,12 +1041,25 @@ async function renderProductDetailRoute(id) {
   const focusVariantSelection = pendingVariantSelectionProductId === String(id);
   if (focusVariantSelection) pendingVariantSelectionProductId = "";
 
+  const productId = String(id || "");
+  const cachedUrl = `${API_BASE_URL}/products/${encodeURIComponent(productId)}`;
+  const cachedPayload = productId
+    ? getCachedPublicJsonSnapshot(cachedUrl, { maxStaleMs: 10 * 60 * 1000 })?.data
+    : null;
+  const cachedProduct = cachedPayload?.data?.product;
+  const previewProduct = cachedProduct && String(cachedProduct.id) === productId
+    ? cachedProduct
+    : findCustomerProductPreview(productId);
+  layoutState.main.innerHTML = createImmediateProductDetailShell(productId, previewProduct);
+
   try {
     const { createProductDetailPage, initProductDetailPage } = await getProductDetailModule();
     if (routeGeneration !== customerRouteGeneration || !currentRoute?.startsWith("product-detail")) return;
-    layoutState.main.replaceChildren();
-    layoutState.main.innerHTML = createProductDetailPage(id);
+    if (!layoutState.main.querySelector("[data-product-detail-page]")) {
+      layoutState.main.innerHTML = createProductDetailPage(id);
+    }
     const detailInit = initProductDetailPage(layoutState.main, id, {
+      previewProduct,
       focusVariantSelection,
       onAddToCart: async (payload) => {
         await handleAddToCartPayload(payload);
@@ -989,12 +1068,63 @@ async function renderProductDetailRoute(id) {
         startBuyNowCheckout(item);
       }
     });
-    Promise.resolve(detailInit).finally(syncWishlistToggleButtons);
+    Promise.resolve(detailInit).finally(() => {
+      syncWishlistToggleButtons();
+      scheduleCustomerScrollRestore();
+    });
   } catch (error) {
     if (routeGeneration !== customerRouteGeneration || !currentRoute?.startsWith("product-detail")) return;
+    productDetailModulePromise = null;
     notifyError(error?.message || "Kh\u00f4ng th\u1ec3 t\u1ea3i chi ti\u1ebft s\u1ea3n ph\u1ea9m.");
-    renderHomeRoute();
+    const page = layoutState.main.querySelector("[data-product-detail-page]");
+    if (!page) {
+      layoutState.main.innerHTML = `<section class="customer-empty-state"><h2>Không mở được chi tiết sản phẩm</h2><p>Vui lòng thử lại.</p><button type="button" class="customer-button" data-detail-module-retry>Thử lại</button></section>`;
+    } else {
+      let status = page.querySelector("[data-product-verification]");
+      if (!status) {
+        page.insertAdjacentHTML("afterbegin", `<p role="status" data-product-verification></p>`);
+        status = page.querySelector("[data-product-verification]");
+      }
+      status.innerHTML = `Không tải được giao diện chi tiết. Thông tin giá và tồn kho chưa xác minh. <button type="button" class="customer-button secondary" data-detail-module-retry>Thử lại</button>`;
+    }
+    layoutState.main.querySelector("[data-detail-module-retry]")?.addEventListener("click", () => renderProductDetailRoute(id), { once: true });
   }
+}
+
+function findCustomerProductPreview(productId) {
+  const products = [window.__customerProductResults, window.__homepageProducts]
+    .flatMap((items) => Array.isArray(items) ? items : []);
+  return products.find((product) => String(product?.id ?? product?.productId ?? "") === productId) || null;
+}
+
+function createImmediateProductDetailShell(productId, product) {
+  if (!product) {
+    return `<div class="customer-container customer-page-shell" data-product-detail-page data-product-id="${escapeHtml(productId)}">
+      <section class="premium-section product-detail-loading" aria-label="Đang tải thông tin sản phẩm">
+        <div class="skeleton-media"></div><div><div class="skeleton-line"></div><div class="skeleton-line short"></div><div class="skeleton-line"></div></div>
+      </section>
+      <section class="premium-section product-detail-related" data-product-detail-related><div class="section-heading"><h2>Sản phẩm liên quan</h2></div><p data-related-content>Đang tải danh sách liên quan…</p></section>
+    </div>`;
+  }
+
+  const name = product.name || "Sản phẩm";
+  const image = resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || product.image || product.imageUrl || "");
+  const price = Number(product.finalPrice ?? product.salePrice ?? product.sale_price ?? product.price ?? 0);
+  const comparePrice = Number(product.comparePrice ?? product.compare_price ?? 0);
+  const category = product.categoryName || product.category_name || product.category || "Sản phẩm";
+  return `<div class="customer-container customer-page-shell" data-product-detail-page data-product-id="${escapeHtml(productId)}">
+    <section class="premium-section product-detail" data-product-detail data-product-preview>
+      <div class="product-detail-gallery"><div class="product-detail-main-image"><img src="${escapeHtml(globalThis.getImageDerivativeUrl?.(image, "medium") || image)}" alt="${escapeHtml(name)}" loading="eager" decoding="async" fetchpriority="high"></div></div>
+      <article class="product-detail-info">
+        <div class="product-detail-meta"><span class="ds-tag">${escapeHtml(category)}</span><span class="product-stock" data-product-variant-stock>Đang xác minh tồn kho</span></div>
+        <h1>${escapeHtml(name)}</h1>
+        <div class="product-detail-price"><strong>${formatCurrency(price)}</strong>${comparePrice > price ? `<del>${formatCurrency(comparePrice)}</del>` : ""}</div>
+        <p data-product-verification role="status">Giá hiển thị đã tải trước đó; đang xác minh giá và tình trạng hàng.</p>
+        <div class="product-detail-actions"><button class="customer-button" type="button" data-product-detail-add-to-cart disabled>Thêm vào giỏ</button><button class="customer-button secondary" type="button" data-product-detail-buy-now disabled>Thanh toán</button></div>
+      </article>
+    </section>
+    <section class="premium-section product-detail-related" data-product-detail-related><div class="section-heading"><div><h2>Sản phẩm liên quan</h2></div></div><p data-related-content>Danh sách sản phẩm liên quan sẽ tải sau.</p></section>
+  </div>`;
 }
 function renderHomeRoute(sectionId = "") {
   const route = sectionId || 'home';
@@ -1010,6 +1140,7 @@ function renderHomeRoute(sectionId = "") {
   Promise.resolve(initResult).finally(() => {
     if (routeGeneration !== customerRouteGeneration || currentRoute !== route) return;
     syncWishlistToggleButtons();
+    scheduleCustomerScrollRestore();
     if (sectionId) {
       scheduleCustomerSectionScroll(sectionId, false, routeGeneration);
     }
@@ -1088,20 +1219,81 @@ async function renderProductListPage() {
     };
 
     let query = buildProductQuery();
+    let latestRevalidatedResponse = null;
+    const updateCachedProductResults = (payload) => {
+      if (routeGeneration !== customerRouteGeneration || currentRoute !== "products") return;
+      const apiProducts = getListFromApiPayload(payload, "products").filter(isActiveCustomerProduct);
+      const products = usesLegacyFallback
+        ? categorySlug
+          ? apiProducts.filter((product) => isProductInCategory(product, categorySlug, category))
+          : apiProducts.filter((product) => matchesProductMenuFilter(product, legacyFilter))
+        : apiProducts;
+      const cards = uniqueCustomerProducts(products).map(mapApiProductForCard);
+      const pagination = getCustomerProductPagination(payload);
+      const totalPages = usesLegacyFallback
+        ? Math.max(1, Math.ceil(cards.length / CUSTOMER_PRODUCT_PAGE_SIZE))
+        : Math.max(1, Number(pagination.totalPages || 1));
+      const totalItems = usesLegacyFallback ? cards.length : Number(pagination.totalItems ?? pagination.total ?? cards.length);
+      const grid = layoutState.main.querySelector("[data-product-grid-shell]");
+      if (!grid) return;
+      window.__customerProductResults = cards;
+      const count = layoutState.main.querySelector(".customer-product-results .section-heading p");
+      if (count) count.textContent = `Tìm thấy ${totalItems} sản phẩm phù hợp.`;
+      grid.outerHTML = cards.length
+        ? createProductGrid({
+          items: cards,
+          page: usesLegacyFallback ? currentPage : Number(pagination.page || currentPage),
+          totalPages,
+          pageSize: CUSTOMER_PRODUCT_PAGE_SIZE,
+          onPageChange: "handleCustomerProductResultsPage",
+          serverPaginated: !usesLegacyFallback
+        })
+        : `<div class="customer-empty-state" data-product-grid-shell><p>Chưa có sản phẩm phù hợp.</p></div>`;
+      initProductGrid(layoutState.main);
+      syncWishlistToggleButtons();
+    };
     let response;
     try {
-      response = await customerApi(`/products?${query.toString()}`, { auth: false });
+      response = await getCachedPublicJson(`${API_BASE_URL}/products?${query.toString()}`, {
+        ttlMs: 30 * 1000,
+        maxStaleMs: 5 * 60 * 1000,
+        staleWhileRevalidate: true,
+        onRevalidate: (payload) => {
+          latestRevalidatedResponse = payload;
+          updateCachedProductResults(payload);
+        },
+        fetchOptions: {
+          headers: { Accept: "application/json" },
+          credentials: "omit",
+          signal: window.__FASHION_CUSTOMER_ROUTE_SIGNAL__
+        }
+      });
     } catch (error) {
       if (error?.code === "NAVIGATION_ABORT") return;
       if (!searchKeyword && categorySlug && category?.id) {
         console.warn("[products] Category product request failed; using legacy product filter", error);
         usesLegacyFallback = true;
         query = buildProductQuery(true);
-        response = await customerApi(`/products?${query.toString()}`, { auth: false });
+        response = await getCachedPublicJson(`${API_BASE_URL}/products?${query.toString()}`, {
+          ttlMs: 30 * 1000,
+          maxStaleMs: 5 * 60 * 1000,
+          staleWhileRevalidate: true,
+          onRevalidate: (payload) => {
+            latestRevalidatedResponse = payload;
+            updateCachedProductResults(payload);
+          },
+          fetchOptions: {
+            headers: { Accept: "application/json" },
+            credentials: "omit",
+            signal: window.__FASHION_CUSTOMER_ROUTE_SIGNAL__
+          }
+        });
       } else {
         throw error;
       }
     }
+
+    response = latestRevalidatedResponse || response;
 
     const apiProducts = getListFromApiPayload(response, "products").filter(isActiveCustomerProduct);
     const products = usesLegacyFallback
@@ -1138,6 +1330,7 @@ async function renderProductListPage() {
           <a class="customer-button secondary" href="#products">Xem tất cả sản phẩm</a>
         </div>
       `, shellOptions);
+      scheduleCustomerScrollRestore();
       return;
     }
 
@@ -1164,6 +1357,7 @@ async function renderProductListPage() {
     `, shellOptions);
     initProductGrid(layoutState.main);
     syncWishlistToggleButtons();
+    scheduleCustomerScrollRestore();
   } catch (error) {
     if (error?.code === "NAVIGATION_ABORT" || routeGeneration !== customerRouteGeneration || currentRoute !== "products") return;
     console.error("[products] Unable to load customer products", error);
@@ -1176,6 +1370,7 @@ async function renderProductListPage() {
       </div>
     `, shellOptions);
     layoutState.main.querySelector("[data-products-retry]")?.addEventListener("click", renderProductListPage);
+    scheduleCustomerScrollRestore();
   }
 }
 
@@ -6384,7 +6579,9 @@ function getRouteParam(hash = '') {
 }
 
 function isAppRoute(route) {
-  return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','product-detail'].includes(route) || route.startsWith('orders/');
+  return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
+    || route.startsWith('orders/')
+    || route.startsWith('product-detail/');
 }
 
 function escapeHtml(value) {

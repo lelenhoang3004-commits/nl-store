@@ -1,5 +1,6 @@
 import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261201-add-to-cart-ux";
 import { notifyWarning } from "../../../assets/js/notify.js";
+import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -9,9 +10,9 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/900x1125/f1f5f9/334155?text=Fashion+Store";
 
-export function createProductDetailPage() {
+export function createProductDetailPage(productId = "") {
   return `
-    <div class="customer-container customer-page-shell" data-product-detail-page>
+    <div class="customer-container customer-page-shell" data-product-detail-page data-product-id="${escapeAttr(productId)}">
       <section class="premium-section product-detail-loading">
         <div class="skeleton-media"></div>
         <div>
@@ -19,6 +20,10 @@ export function createProductDetailPage() {
           <div class="skeleton-line short"></div>
           <div class="skeleton-line"></div>
         </div>
+      </section>
+      <section class="premium-section product-detail-related" data-product-detail-related>
+        <div class="section-heading"><div><h2>Sản phẩm liên quan</h2></div></div>
+        <p data-related-content>Danh sách sản phẩm liên quan sẽ tải sau.</p>
       </section>
     </div>
   `;
@@ -36,23 +41,80 @@ export async function initProductDetailPage(root = document, productId = "", opt
     return;
   }
 
-  try {
-    const product = await loadProduct(productId);
-    if (!target.isConnected) return;
-    const relatedProducts = await loadRelatedProducts(product);
-    if (!target.isConnected) return;
+  target.dataset.productId = String(productId);
+  const detailUrl = `${API_BASE_URL}/products/${encodeURIComponent(productId)}`;
+  const cachedPayload = getCachedPublicJsonSnapshot(detailUrl, { maxStaleMs: 10 * 60 * 1000 })?.data;
+  const cachedProduct = cachedPayload?.data?.product;
+  if (cachedProduct && String(cachedProduct.id) === String(productId)) {
+    renderProductCore(target, cachedProduct, false, options);
+  } else if (!target.querySelector("[data-product-detail]") && options.previewProduct) {
+    renderProductCore(target, options.previewProduct, false, options);
+  }
 
-    target.innerHTML = createProductDetailMarkup(product, relatedProducts);
-    window.__productDetailRelatedProducts = relatedProducts;
-    initProductDetailInteractions(target, product, options);
-    initProductGrid(target);
+  try {
+    const payload = await loadProduct(productId, {
+      onCache: (cached) => {
+        const product = cached?.data?.product;
+        if (target.isConnected && String(product?.id) === String(productId)) renderProductCore(target, product, false, options);
+      }
+    });
+    if (!target.isConnected || target.dataset.productId !== String(productId)) return;
+    renderProductCore(target, payload, true, options);
+    loadRelatedProducts(payload).then((relatedProducts) => {
+      if (!target.isConnected || target.dataset.productId !== String(productId)) return;
+      renderRelatedProducts(target, relatedProducts);
+    }).catch((error) => {
+      if (error?.code === "NAVIGATION_ABORT" || !target.isConnected || target.dataset.productId !== String(productId)) return;
+      renderRelatedError(target);
+    });
   } catch (error) {
-    if (error?.code === "NAVIGATION_ABORT" || !target.isConnected) return;
+    if (error?.code === "NAVIGATION_ABORT" || !target.isConnected || target.dataset.productId !== String(productId)) return;
+    const verification = target.querySelector("[data-product-verification]");
+    if (verification) {
+      verification.innerHTML = `Không xác minh được giá và tồn kho. <button type="button" class="customer-button secondary" data-product-detail-retry>Thử lại</button>`;
+      target.querySelector("[data-product-detail-retry]")?.addEventListener("click", () => initProductDetailPage(root, productId, options), { once: true });
+      return;
+    }
     renderError(target, error.message || "Không tải được chi tiết sản phẩm.");
+    target.querySelector("[data-product-detail-retry]")?.addEventListener("click", () => initProductDetailPage(root, productId, options), { once: true });
   }
 }
 
-function createProductDetailMarkup(product, relatedProducts = []) {
+function renderProductCore(target, product, verified, options) {
+  const markup = createProductDetailMarkup(product, verified);
+  const existing = target.querySelector("[data-product-detail]");
+  if (existing) existing.outerHTML = markup;
+  else target.querySelector(".product-detail-loading")?.insertAdjacentHTML("beforebegin", markup);
+  target.querySelector(".product-detail-loading")?.remove();
+  const core = target.querySelector("[data-product-detail]");
+  if (core) {
+    initProductDetailInteractions(core, product, { ...options, verified });
+    initProductGrid(core);
+  }
+}
+
+function renderRelatedProducts(target, relatedProducts = []) {
+  const section = target.querySelector("[data-product-detail-related]");
+  if (!section) return;
+  window.__productDetailRelatedProducts = relatedProducts;
+  section.innerHTML = `<div class="section-heading"><div><h2>Sản phẩm liên quan</h2><p>Sản phẩm cùng danh mục.</p></div></div>${relatedProducts.length
+    ? createProductGrid({ items: relatedProducts, page: 1, totalPages: Math.max(1, Math.ceil(relatedProducts.length / 8)), onPageChange: "handleProductDetailRelatedPage" })
+    : `<article class="customer-card" style="padding:24px;">Chưa có sản phẩm liên quan.</article>`}`;
+  initProductGrid(section);
+}
+
+function renderRelatedError(target) {
+  const content = target.querySelector("[data-related-content]");
+  if (!content) return;
+  content.innerHTML = `Chưa tải được sản phẩm liên quan. <button type="button" class="customer-button secondary" data-related-retry>Thử lại</button>`;
+  content.querySelector("[data-related-retry]")?.addEventListener("click", () => {
+    const product = target.querySelector("[data-product-detail]")?.dataset.productId;
+    if (!product) return;
+    loadProduct(product).then(loadRelatedProducts).then((items) => renderRelatedProducts(target, items)).catch(() => renderRelatedError(target));
+  }, { once: true });
+}
+
+function createProductDetailMarkup(product, verified = false) {
   const images = getProductImages(product);
   const variants = Array.isArray(product.variants) ? product.variants : [];
   const selectableVariants = getSelectableVariants(variants);
@@ -66,7 +128,7 @@ function createProductDetailMarkup(product, relatedProducts = []) {
   const hasVariantSizes = selectableVariants.some((variant) => String(variant.size || "").trim());
 
   return `
-    <section class="premium-section product-detail" data-product-detail>
+    <section class="premium-section product-detail" data-product-detail data-product-id="${escapeAttr(product.id)}">
       <div class="product-detail-gallery">
         <div class="product-detail-main-image" data-product-zoom>
           <img src="${escapeAttr(globalThis.getImageDerivativeUrl?.(images[0], "medium") || images[0])}" data-product-image-fallback-src="${escapeAttr(images[0])}" alt="${escapeAttr(product.name)}" loading="eager" decoding="async" fetchpriority="high" data-product-main-image data-product-image>
@@ -83,8 +145,8 @@ function createProductDetailMarkup(product, relatedProducts = []) {
       <article class="product-detail-info">
         <div class="product-detail-meta">
           <span class="ds-tag">${escapeHtml(product.categoryName || "Chưa phân loại")}</span>
-          <span class="product-stock ${Number(product.stock || 0) > 0 ? "in-stock" : "out-of-stock"}" data-product-variant-stock>
-            ${Number(product.stock || 0) > 0 ? `${Number(product.stock)} tồn kho` : "Hết hàng"}
+          <span class="product-stock ${verified ? (Number(product.stock || 0) > 0 ? "in-stock" : "out-of-stock") : ""}" data-product-variant-stock>
+            ${verified ? (Number(product.stock || 0) > 0 ? `${Number(product.stock)} tồn kho` : "Hết hàng") : "Đang xác minh tồn kho"}
           </span>
         </div>
         <h1>${escapeHtml(product.name)}</h1>
@@ -94,6 +156,7 @@ function createProductDetailMarkup(product, relatedProducts = []) {
           <strong>${formatCurrency(activePrice)}</strong>
           ${comparePrice ? `<del>${formatCurrency(comparePrice)}</del>` : ""}
         </div>
+        ${verified ? "" : `<p data-product-verification role="status">Giá hiển thị đã tải trước đó; đang xác minh giá và tình trạng hàng.</p>`}
 
         <dl class="product-detail-specs">
           <div><dt>Danh mục</dt><dd>${escapeHtml(product.categoryName || "Chưa cập nhật")}</dd></div>
@@ -123,11 +186,11 @@ function createProductDetailMarkup(product, relatedProducts = []) {
         </div>
 
         <div class="product-detail-actions">
-          <button class="customer-button" type="button" data-product-detail-add-to-cart ${(!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>
+          <button class="customer-button" type="button" data-product-detail-add-to-cart ${!verified || (!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>
             <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
             <span>Thêm vào giỏ</span>
           </button>
-          <button class="customer-button secondary" type="button" data-product-detail-buy-now ${(!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>Thanh toán</button>
+          <button class="customer-button secondary" type="button" data-product-detail-buy-now ${!verified || (!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>Thanh toán</button>
         </div>
 
         <div class="product-detail-description">
@@ -155,18 +218,6 @@ function createProductDetailMarkup(product, relatedProducts = []) {
             : `<p>Chưa có dữ liệu đánh giá cho sản phẩm này.</p>`}
         </div>
       </article>
-    </section>
-
-    <section class="premium-section product-detail-related">
-      <div class="section-heading">
-        <div>
-          <h2>Sản phẩm liên quan</h2>
-          <p>Sản phẩm cùng danh mục được lấy trực tiếp từ API.</p>
-        </div>
-      </div>
-      ${relatedProducts.length
-        ? createProductGrid({ items: relatedProducts, page: 1, totalPages: Math.max(1, Math.ceil(relatedProducts.length / 8)), onPageChange: "handleProductDetailRelatedPage" })
-        : `<article class="customer-card" style="padding:24px;">Chưa có sản phẩm liên quan.</article>`}
     </section>
   `;
 }
@@ -369,7 +420,7 @@ function initProductDetailInteractions(root, product, options = {}) {
     const hasPurchasableVariant = activeVariants.some((variant) => Number(variant.stock) > 0);
     const waitingForVariant = hasPurchasableVariant && !selectedVariant;
     const noPurchasableVariant = variants.length > 0 && !hasPurchasableVariant;
-    const shouldDisableAction = noPurchasableVariant || (!waitingForVariant && (maxStock <= 0 || quantity < 1 || quantity > maxStock));
+    const shouldDisableAction = options.verified !== true || noPurchasableVariant || (!waitingForVariant && (maxStock <= 0 || quantity < 1 || quantity > maxStock));
     if (addButton) addButton.disabled = shouldDisableAction;
     if (buyNowButton) buyNowButton.disabled = shouldDisableAction;
   }
@@ -402,6 +453,10 @@ function initProductDetailInteractions(root, product, options = {}) {
   function decreaseQuantity() { if (quantity <= 1) return; quantity -= 1; renderQuantity(); }
 
   function validateProductSelection() {
+    if (options.verified !== true) {
+      notifyWarning("Đang xác minh giá và tồn kho. Vui lòng thử lại sau ít giây.");
+      return null;
+    }
     clearSelectionErrors();
     if (variants.length) {
       const availableVariants = activeVariants.filter((variant) => Number(variant.stock) > 0);
@@ -629,8 +684,17 @@ function createProductAttributeBox(product) {
   </section>`;
 }
 
-async function loadProduct(productId) {
-  const payload = await fetchJson(`${API_BASE_URL}/products/${encodeURIComponent(productId)}`);
+async function loadProduct(productId, options = {}) {
+  const payload = await getCachedPublicJson(`${API_BASE_URL}/products/${encodeURIComponent(productId)}`, {
+    ttlMs: 0,
+    maxStaleMs: 10 * 60 * 1000,
+    staleWhileRevalidate: true,
+    revalidate: true,
+    awaitRevalidation: true,
+    requireFresh: true,
+    onCache: options.onCache,
+    fetchOptions: getPublicFetchOptions()
+  });
   const product = payload?.data?.product;
 
   if (!product) {
@@ -650,48 +714,26 @@ async function loadRelatedProducts(product) {
   url.searchParams.set("status", "active");
   url.searchParams.set("limit", "100");
 
-  const payload = await fetchJson(url.toString());
+  const payload = await getCachedPublicJson(url.toString(), {
+    ttlMs: 30 * 1000,
+    maxStaleMs: 10 * 60 * 1000,
+    staleWhileRevalidate: true,
+    fetchOptions: getPublicFetchOptions()
+  });
   const products = payload?.data?.products || [];
   return products
     .filter((item, index, list) => String(item.id) !== String(product.id) && list.findIndex((candidate) => String(candidate.id) === String(item.id)) === index)
     .map(mapRelatedProduct);
 }
 
-async function fetchJson(url) {
+function getPublicFetchOptions() {
   const routeSignal = window.__FASHION_CUSTOMER_ROUTE_SIGNAL__;
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 90000);
-  const abortFromRoute = () => controller.abort(routeSignal?.reason);
-  if (routeSignal?.aborted) abortFromRoute();
-  else routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
-  let response;
-  try {
-    response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
-  } catch (error) {
-    if (routeSignal?.aborted) {
-      const canceled = new Error("Request cancelled after route change.", { cause: error });
-      canceled.name = "AbortError";
-      canceled.code = "NAVIGATION_ABORT";
-      canceled.isCanceled = true;
-      throw canceled;
-    }
-    if (controller.signal.aborted) {
-      const timeout = new Error("Máy chủ phản hồi chậm. Vui lòng thử tải lại sau.", { cause: error });
-      timeout.code = "REQUEST_TIMEOUT";
-      timeout.isTimeout = true;
-      throw timeout;
-    }
-    throw error;
-  } finally {
-    routeSignal?.removeEventListener?.("abort", abortFromRoute);
-    window.clearTimeout(timeoutId);
-  }
-
-  if (!response.ok) {
-    throw new Error("Không tải được dữ liệu từ API.");
-  }
-
-  return response.json();
+  const signals = routeSignal ? [routeSignal] : [];
+  if (typeof AbortSignal.timeout === "function") signals.push(AbortSignal.timeout(20000));
+  const signal = signals.length > 1 && typeof AbortSignal.any === "function"
+    ? AbortSignal.any(signals)
+    : signals[0];
+  return { headers: { Accept: "application/json" }, credentials: "omit", signal };
 }
 
 function mapRelatedProduct(product = {}) {
@@ -761,6 +803,7 @@ function renderError(target, message) {
     <section class="premium-section">
       <article class="customer-card" style="padding:24px;">
         <div class="validation-summary" style="display:block;">${escapeHtml(message)}</div>
+        <button type="button" class="customer-button secondary" data-product-detail-retry>Thử tải lại</button>
         <a class="customer-button secondary" href="#home">Về trang chủ</a>
       </article>
     </section>
