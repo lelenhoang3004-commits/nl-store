@@ -2192,6 +2192,55 @@
     width: 100%;
   }
 }
+
+.auth-register-content .auth-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  height: 46px;
+  padding: 0 42px 0 14px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  border-radius: 13px;
+  appearance: none;
+  background-color: rgba(255, 255, 255, 0.92);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%2364758b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.auth-register-content .auth-field select:focus-visible {
+  outline: none;
+  border-color: var(--color-primary);
+  background-color: #fff;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12);
+}
+
+.auth-register-content .auth-field select:disabled {
+  color: #94a3b8;
+  background-color: #f8fafc;
+  cursor: not-allowed;
+}
+
+.auth-register-content .auth-field.is-invalid select,
+.auth-register-content .auth-field select[aria-invalid="true"] {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.1);
+}
+
+.auth-register-content .auth-field.is-valid select {
+  border-color: #16a34a;
+}
+
+.auth-register-content .auth-field select option {
+  background: #fff;
+  color: #172033;
+}
 .nl-payment-card-normalized {
   display: flex;
   align-items: center;
