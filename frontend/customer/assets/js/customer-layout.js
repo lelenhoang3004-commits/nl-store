@@ -449,7 +449,7 @@ function bootstrapCustomerWebsite() {
   observePasswordTogglesOnMain();
   observeCheckoutPaymentCards();
 
-  // OAuth callback must save/verify its token before normal session restoration or login routing.
+  // Establish OAuth sessions before normal restoration or login routing.
   const initialOAuthCallback = readOAuthCallback();
   const isOAuthCallbackRoute = normalizeRoute(window.location.hash) === "auth-callback";
   if (initialOAuthCallback.hasCallbackData || isOAuthCallbackRoute) {
@@ -1704,8 +1704,9 @@ async function handleOAuthMessage(event) {
       accessToken: event.data.token,
       user: event.data.user || null,
       provider
-    }, true);
-    await Promise.all([refreshCart(), refreshWishlist()]);
+    }, true, { deferVerification: true });
+    // saveSession's auth-changed handler refreshes account data in the background.
+    // Do not hold navigation open for cart or wishlist reads.
     renderHeader();
     if (await continuePendingCheckoutAfterLogin()) return;
     layoutState.pendingRoute = "";
@@ -2131,8 +2132,12 @@ async function renderAuthCallbackPage() {
   }
 
   try {
-    await customerAuth.completeExternalLogin({ accessToken: callback.token, user: callback.user, provider: callback.provider }, true);
-    await Promise.all([refreshCart(), refreshWishlist()]);
+    await customerAuth.completeExternalLogin(
+      { accessToken: callback.token, user: callback.user, provider: callback.provider },
+      true,
+      { deferVerification: true }
+    );
+    // Account data refreshes from the auth-changed handler while the home page renders.
     renderHeader();
     if (await continuePendingCheckoutAfterLogin()) return;
     window.history.replaceState(null, "", "index.html#home");

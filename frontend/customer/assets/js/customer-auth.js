@@ -84,14 +84,11 @@ export const customerAuth = {
     return `${API_BASE_URL}/auth/${provider}`;
   },
 
-  async completeExternalLogin(payload, remember = true) {
+  async completeExternalLogin(payload, remember = true, options = {}) {
     const provider = String(payload?.provider || "oauth").toLowerCase();
     const isGoogle = provider === "google";
     const accessToken = normalizeAccessToken(payload?.accessToken);
     const hasValidToken = Boolean(accessToken) && (!isGoogle || isJwtAccessToken(accessToken));
-
-    if (isGoogle) {
-    }
 
     if (!hasValidToken) {
       throw createOAuthTokenError(isGoogle
@@ -99,13 +96,18 @@ export const customerAuth = {
         : "Token đăng nhập không hợp lệ hoặc chưa được lưu.");
     }
 
-    // Save only the access token key; sync/reason keys are never used as Bearer tokens.
-    saveSession({
+    // The OAuth callback is generated only after the backend has exchanged the
+    // provider code and minted this access token. Its user payload is already
+    // authoritative, so callback pages can enter the app without waiting for
+    // an extra /auth/me round trip. Other callers keep the existing verification.
+    const session = {
       accessToken,
       user: payload?.user || this.getUser() || null
-    }, remember);
+    };
+    saveSession(session, remember);
 
-    if (isGoogle) {
+    if (options.deferVerification && payload?.user && typeof payload.user === "object") {
+      return session;
     }
 
     let verifiedUser;
@@ -125,7 +127,7 @@ export const customerAuth = {
       throw createOAuthTokenError("Không thể xác thực tài khoản OAuth.");
     }
 
-    const session = {
+    const verifiedSession = {
       accessToken,
       user: {
         ...(payload?.user || {}),
@@ -133,8 +135,8 @@ export const customerAuth = {
       }
     };
 
-    saveSession(session, remember);
-    return session;
+    saveSession(verifiedSession, remember);
+    return verifiedSession;
   },
   clearExternalLogin(reason = "oauth-failed") {
     clearSession(reason);
