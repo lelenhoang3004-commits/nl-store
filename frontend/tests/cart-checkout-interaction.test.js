@@ -130,7 +130,8 @@ async function installCheckoutApiMocks(page, {
     }
 
     let payload = {};
-    if (url.pathname.endsWith("/cart")) payload = { data: { cart: selectedCart } };
+    if (/\/products\/\d+$/.test(url.pathname)) payload = { data: { product: { ...product, variants: [] } } };
+    else if (url.pathname.endsWith("/cart")) payload = { data: { cart: selectedCart } };
     else if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } } };
     else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
     else if (url.pathname.endsWith("/wishlist")) payload = { data: { wishlist: [], total: 0 } };
@@ -538,7 +539,7 @@ test("concurrent add responses cannot let an older cart snapshot overwrite a new
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
 
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(cachedCart.totalQuantity, 2, "a late stale POST response must not replace the newer cached cart");
@@ -595,7 +596,7 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
     releaseInitialCartRead();
     await initialCartRead;
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(initialCartReadFinished, true, "the original GET eventually returns its stale empty snapshot");
@@ -951,6 +952,48 @@ test("legacy checkout unlocks only after backend proves retrying the exact key i
   }
 });
 
+test("a legacy Buy Now checkout gets its own key while preserving an unresolved account attempt", async () => {
+  const oldAttemptId = "12345678-1234-4234-8234-123456789012";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(({ key, item }) => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+    localStorage.setItem("nl-checkout-idempotency-v1:999", key);
+    localStorage.setItem("nl-checkout-attempt-v1:999", JSON.stringify({ status: "unknown", attemptId: key, recoveryVersion: 1, updatedAt: Date.now() }));
+    sessionStorage.setItem("buy_now_checkout", JSON.stringify({ mode: "buy_now", items: [item], created_at: Date.now() - 60000 }));
+  }, {
+    key: oldAttemptId,
+    item: {
+      product_id: product.id,
+      product_name: product.name,
+      product_sku: product.sku,
+      quantity: 1,
+      unit_price: product.price,
+      product_image_url: product.thumbnailUrl
+    }
+  });
+  const page = await context.newPage();
+  const { calls } = await installCheckoutApiMocks(page, { orderId: 516, paymentMethod: "cod" });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout?mode=buy-now`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-submit]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+    assert.equal(calls.recoveryGets, 0, "a new intent must not probe an unrelated unidentifiable account-wide attempt");
+
+    await fillCheckoutDetails(page, "cod");
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+
+    assert.equal(calls.checkoutPosts, 1);
+    assert.notEqual(calls.checkoutKeys[0], oldAttemptId, "the new intent uses a new idempotency key");
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), oldAttemptId);
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("nl-checkout-attempt-v1:999"))).attemptId, oldAttemptId);
+  } finally {
+    await context.close();
+  }
+});
+
 test("unidentifiable legacy checkout reports a toast without a fixed warning area", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
@@ -1221,7 +1264,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     assert.equal(await page.locator("[data-order-success-modal] [data-save-payment-qr]").count(), 1);
 
     const cachedItemsDuringSync = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     });
     assert.deepEqual(cachedItemsDuringSync, [22]);
@@ -1253,7 +1296,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     await page.waitForTimeout(1000);
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "server cart sync should keep unselected products");
     assert.deepEqual(await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     }), [22]);
   } finally {
@@ -1408,7 +1451,8 @@ test("unresolved recovery removes the warning area and allows a safe same-key re
     await fillCheckoutDetails(page, "cod");
     await page.locator("[data-checkout-submit]").click();
     await page.waitForFunction(() => {
-      const attempt = JSON.parse(localStorage.getItem("nl-checkout-attempt-v1:999") || "null");
+      const intent = JSON.parse(sessionStorage.getItem("cart_checkout_intent") || "null");
+      const attempt = JSON.parse(localStorage.getItem(`nl-checkout-attempt-v2:999:${intent?.checkoutIntentId}`) || "null");
       return attempt?.status === "unknown" && document.querySelector("[data-checkout-submit]")?.disabled === false;
     });
     assert.equal(page.url().split("#")[1], "checkout");

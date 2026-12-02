@@ -1,11 +1,13 @@
 const STORAGE_PREFIX = "nl-checkout-idempotency-v1:";
 const ATTEMPT_PREFIX = "nl-checkout-attempt-v1:";
+const INTENT_STORAGE_PREFIX = "nl-checkout-idempotency-v2:";
+const INTENT_ATTEMPT_PREFIX = "nl-checkout-attempt-v2:";
 const KEY_PATTERN = /^[A-Za-z0-9._~-]{16,128}$/;
 const ATTEMPT_STATES = new Set(["in_flight", "unknown"]);
 
-export function getCheckoutAttemptDetails(userId, storage = globalThis.localStorage) {
+export function getCheckoutAttemptDetails(userId, storage = globalThis.localStorage, intentId = null) {
   try {
-    return parseCheckoutAttemptDetails(storage?.getItem(getCheckoutAttemptStorageKey(userId)));
+    return parseCheckoutAttemptDetails(storage?.getItem(getCheckoutAttemptStorageKey(userId, intentId)));
   } catch {
     return null;
   }
@@ -19,6 +21,7 @@ export function parseCheckoutAttemptDetails(serializedValue) {
       status: value.status,
       updatedAt: Number(value.updatedAt) || 0,
       attemptId: KEY_PATTERN.test(String(value.attemptId || "")) ? value.attemptId : null,
+      intentId: KEY_PATTERN.test(String(value.intentId || "")) ? value.intentId : null,
       recoveryVersion: Number(value.recoveryVersion) === 2 ? 2 : 1
     };
   } catch {
@@ -26,21 +29,23 @@ export function parseCheckoutAttemptDetails(serializedValue) {
   }
 }
 
-export function getCheckoutAttemptStorageKey(userId) {
-  return `${ATTEMPT_PREFIX}${String(userId || "authenticated")}`;
+export function getCheckoutAttemptStorageKey(userId, intentId = null) {
+  return KEY_PATTERN.test(String(intentId || ""))
+    ? `${INTENT_ATTEMPT_PREFIX}${String(userId || "authenticated")}:${intentId}`
+    : `${ATTEMPT_PREFIX}${String(userId || "authenticated")}`;
 }
 
-export function getStoredCheckoutIdempotencyKey(userId, storage = globalThis.localStorage) {
+export function getStoredCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, intentId = null) {
   try {
-    const key = storage?.getItem(`${STORAGE_PREFIX}${String(userId || "authenticated")}`) || "";
+    const key = storage?.getItem(getIdempotencyStorageKey(userId, intentId)) || "";
     return KEY_PATTERN.test(key) ? key : null;
   } catch {
     return null;
   }
 }
 
-export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, cryptoProvider = globalThis.crypto) {
-  const storageKey = `${STORAGE_PREFIX}${String(userId || "authenticated")}`;
+export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, cryptoProvider = globalThis.crypto, intentId = null) {
+  const storageKey = getIdempotencyStorageKey(userId, intentId);
   try {
     const existing = storage?.getItem(storageKey);
     if (existing && KEY_PATTERN.test(existing)) return existing;
@@ -51,9 +56,20 @@ export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStor
   return key;
 }
 
-export function clearCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, expectedKey = null) {
+export function setStoredCheckoutIdempotencyKey(userId, key, storage = globalThis.localStorage, intentId = null) {
+  const validKey = KEY_PATTERN.test(String(key || "")) ? String(key) : null;
+  if (!validKey) return false;
   try {
-    const storageKey = `${STORAGE_PREFIX}${String(userId || "authenticated")}`;
+    storage?.setItem(getIdempotencyStorageKey(userId, intentId), validKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, expectedKey = null, intentId = null) {
+  try {
+    const storageKey = getIdempotencyStorageKey(userId, intentId);
     if (expectedKey && storage?.getItem(storageKey) !== expectedKey) return false;
     storage?.removeItem(storageKey);
     return true;
@@ -62,18 +78,20 @@ export function clearCheckoutIdempotencyKey(userId, storage = globalThis.localSt
   }
 }
 
-export function getCheckoutAttemptStatus(userId, storage = globalThis.localStorage) {
-  return getCheckoutAttemptDetails(userId, storage)?.status || null;
+export function getCheckoutAttemptStatus(userId, storage = globalThis.localStorage, intentId = null) {
+  return getCheckoutAttemptDetails(userId, storage, intentId)?.status || null;
 }
 
-export function setCheckoutAttemptStatus(userId, status, storage = globalThis.localStorage, attemptId = null, recoveryVersion = 2) {
+export function setCheckoutAttemptStatus(userId, status, storage = globalThis.localStorage, attemptId = null, recoveryVersion = 2, intentId = null) {
   if (!ATTEMPT_STATES.has(status)) return false;
   try {
     const validAttemptId = KEY_PATTERN.test(String(attemptId || "")) ? String(attemptId) : null;
-    storage?.setItem(`${ATTEMPT_PREFIX}${String(userId || "authenticated")}`, JSON.stringify({
+    const validIntentId = KEY_PATTERN.test(String(intentId || "")) ? String(intentId) : null;
+    storage?.setItem(getCheckoutAttemptStorageKey(userId, validIntentId), JSON.stringify({
       status,
       updatedAt: Date.now(),
-      ...(validAttemptId ? { attemptId: validAttemptId, recoveryVersion: Number(recoveryVersion) === 2 ? 2 : 1 } : {})
+      ...(validAttemptId ? { attemptId: validAttemptId, recoveryVersion: Number(recoveryVersion) === 2 ? 2 : 1 } : {}),
+      ...(validIntentId ? { intentId: validIntentId } : {})
     }));
     return true;
   } catch {
@@ -81,16 +99,31 @@ export function setCheckoutAttemptStatus(userId, status, storage = globalThis.lo
   }
 }
 
-export function clearCheckoutAttemptStatus(userId, storage = globalThis.localStorage, expectedAttemptId = null) {
+export function clearCheckoutAttemptStatus(userId, storage = globalThis.localStorage, expectedAttemptId = null, intentId = null) {
   try {
-    const storageKey = getCheckoutAttemptStorageKey(userId);
-    const details = getCheckoutAttemptDetails(userId, storage);
+    const storageKey = getCheckoutAttemptStorageKey(userId, intentId);
+    const details = getCheckoutAttemptDetails(userId, storage, intentId);
     if (expectedAttemptId && details?.attemptId !== expectedAttemptId) return false;
     storage?.removeItem(storageKey);
     return true;
   } catch {
     return false;
   }
+}
+
+export function createCheckoutIntentId(cryptoProvider = globalThis.crypto) {
+  return createKey(cryptoProvider);
+}
+
+export function isCheckoutIntentId(value) {
+  return KEY_PATTERN.test(String(value || ""));
+}
+
+function getIdempotencyStorageKey(userId, intentId = null) {
+  const accountId = String(userId || "authenticated");
+  return KEY_PATTERN.test(String(intentId || ""))
+    ? `${INTENT_STORAGE_PREFIX}${accountId}:${intentId}`
+    : `${STORAGE_PREFIX}${accountId}`;
 }
 
 function createKey(cryptoProvider) {

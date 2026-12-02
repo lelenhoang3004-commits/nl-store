@@ -9,13 +9,15 @@ import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-c
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
+  createCheckoutIntentId,
   getCheckoutAttemptDetails,
   getCheckoutAttemptStorageKey,
   getCheckoutIdempotencyKey,
   getStoredCheckoutIdempotencyKey,
+  isCheckoutIntentId,
   parseCheckoutAttemptDetails,
   setCheckoutAttemptStatus
-} from "./checkout-idempotency.js?v=20261202-checkout-recovery-v2";
+} from "./checkout-idempotency.js?v=20261202-checkout-intent-v4";
 import { buildOrderTimeline } from "./order-timeline.js";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
@@ -125,6 +127,7 @@ const layoutState = {
   wishlistTotal: 0,
   pendingRoute: "",
   pendingRouteSection: "",
+  checkoutIntentId: null,
   lastAuthChangedTime: 0,
   isRenderingRoute: false,
   oauthPopup: null,
@@ -2378,6 +2381,7 @@ function bindCartPageEvents() {
       navigateToRoute("login");
       return;
     }
+    startCartCheckoutIntent(getCheckoutAccountId());
     navigateToRoute('checkout');
   });
 }
@@ -3497,8 +3501,18 @@ async function renderCheckoutPage() {
   layoutState.main.innerHTML = renderPageShell("Thanh toán", renderCheckoutSkeleton());
 
   try {
-    const buyNowCheckout = readBuyNowCheckout();
+    let buyNowCheckout = readBuyNowCheckout();
     const isBuyNow = buyNowCheckout?.mode === "buy_now" && buyNowCheckout.items.length > 0;
+    const checkoutAccountId = getCheckoutAccountId();
+    let checkoutIntentId = null;
+    if (isBuyNow) {
+      buyNowCheckout = ensureBuyNowCheckoutIntent(buyNowCheckout);
+      checkoutIntentId = buyNowCheckout.checkoutIntentId || null;
+    } else {
+      const cartIntent = await ensureCartCheckoutIntent(checkoutAccountId);
+      checkoutIntentId = cartIntent?.checkoutIntentId || null;
+    }
+    layoutState.checkoutIntentId = checkoutIntentId;
     let buyNowItems = buyNowCheckout?.items || [];
     let buyNowValidation = null;
     let buyNowPending = null;
@@ -3534,6 +3548,7 @@ async function renderCheckoutPage() {
     }
     const checkoutSummary = getCheckoutSummary(items, layoutState.cartVoucher.code);
     checkoutSummary.checkoutMode = isBuyNow ? "buy_now" : "cart";
+    checkoutSummary.checkoutIntentId = checkoutIntentId;
     checkoutSummary.buyNowItems = isBuyNow ? buyNowItems : [];
     checkoutSummary.buyNowVerified = !isBuyNow;
     checkoutSummary.cartVerified = cartVerified;
@@ -3699,7 +3714,11 @@ async function renderCheckoutPage() {
           buyNowItems,
           buyNowVerified: true
         });
-        sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: buyNowItems, created_at: Date.now() }));
+        sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({
+          ...buyNowCheckout,
+          mode: "buy_now",
+          items: buyNowItems
+        }));
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
         setCheckoutVerificationBusy(checkoutForm, submitButton, false);
         verificationStatus?.remove();
@@ -3935,9 +3954,11 @@ function isCheckoutSummaryReady(checkoutSummary = {}) {
 function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   if (!form) return;
   const accountId = getCheckoutAccountId();
-  const active = activeCheckoutSubmissionAccounts.has(accountId);
-  const attempt = getCheckoutAttemptDetails(accountId);
-  const recoveryKey = createCheckoutRecoveryKey(accountId, attempt?.attemptId);
+  const checkoutIntentId = checkoutSummary?.checkoutIntentId || null;
+  const scopeKey = createCheckoutIntentScopeKey(accountId, checkoutIntentId);
+  const active = activeCheckoutSubmissionAccounts.has(scopeKey);
+  const attempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
+  const recoveryKey = createCheckoutRecoveryKey(accountId, attempt?.attemptId, checkoutIntentId);
   const recovering = activeCheckoutRecoveryAttempts.has(recoveryKey);
   const retrySafe = safelyRetryableCheckoutAttempts.has(recoveryKey);
   const checkoutShell = form.closest(".customer-checkout-shell");
@@ -3971,6 +3992,7 @@ function initCheckoutForm(container, checkoutSummary) {
   const form = container.querySelector("[data-checkout-form]");
   const submitButton = container.querySelector("[data-checkout-submit]");
   const checkoutAccountId = getCheckoutAccountId();
+  const checkoutIntentId = checkoutSummary?.checkoutIntentId || null;
   const paymentCards = container.querySelectorAll(".customer-payment-card");
   const provinceSelect = container.querySelector("[data-province-select]");
   const wardSelect = container.querySelector("[data-ward-select]");
@@ -3979,21 +4001,22 @@ function initCheckoutForm(container, checkoutSummary) {
   const detailAddressInput = container.querySelector("[data-map-trigger]");
   let currentWardList = [];
 
-  let savedAttempt = getCheckoutAttemptDetails(checkoutAccountId);
+  let savedAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
   if (savedAttempt && !savedAttempt.attemptId) {
-    const storedAttemptId = getStoredCheckoutIdempotencyKey(checkoutAccountId);
+    const storedAttemptId = getStoredCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
     if (storedAttemptId) {
-      setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, storedAttemptId, savedAttempt.recoveryVersion);
-      savedAttempt = getCheckoutAttemptDetails(checkoutAccountId);
+      setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, storedAttemptId, savedAttempt.recoveryVersion, checkoutIntentId);
+      savedAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
     } else {
-      notifyLegacyCheckoutRecoveryLimit(checkoutAccountId);
+      notifyLegacyCheckoutRecoveryLimit(checkoutAccountId, null, checkoutIntentId);
     }
   }
   if (savedAttempt?.attemptId) {
     void recoverCheckoutAttempt(checkoutAccountId, savedAttempt.attemptId, {
       form,
       checkoutSummary,
-      recoveryVersion: savedAttempt.recoveryVersion
+      recoveryVersion: savedAttempt.recoveryVersion,
+      checkoutIntentId
     });
   }
   syncCheckoutSubmitButtonState(form, checkoutSummary);
@@ -4165,10 +4188,11 @@ function initCheckoutForm(container, checkoutSummary) {
       return;
     }
     if (form.dataset.orderSubmitted === "true" || form.dataset.isSubmitting === "true") return;
-    const savedAttempt = getCheckoutAttemptDetails(checkoutAccountId);
-    const attemptRecoveryKey = createCheckoutRecoveryKey(checkoutAccountId, savedAttempt?.attemptId);
+    const scopeKey = createCheckoutIntentScopeKey(checkoutAccountId, checkoutIntentId);
+    const savedAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
+    const attemptRecoveryKey = createCheckoutRecoveryKey(checkoutAccountId, savedAttempt?.attemptId, checkoutIntentId);
     const retrySafe = safelyRetryableCheckoutAttempts.has(attemptRecoveryKey);
-    if (activeCheckoutSubmissionAccounts.has(checkoutAccountId)
+    if (activeCheckoutSubmissionAccounts.has(scopeKey)
       || activeCheckoutRecoveryAttempts.has(attemptRecoveryKey)
       || savedAttempt?.status === "in_flight"
       || Boolean(savedAttempt && savedAttempt.recoveryVersion < 2 && !retrySafe)
@@ -4229,9 +4253,9 @@ function initCheckoutForm(container, checkoutSummary) {
     }
 
     const fullAddress = [line1, wardName, provinceName, "Việt Nam"].filter(Boolean).join(", ").replace(/,\s*,/g, ",").trim();
-    const idempotencyKey = getCheckoutIdempotencyKey(checkoutAccountId);
-    activeCheckoutSubmissionAccounts.add(checkoutAccountId);
-    setCheckoutAttemptStatus(checkoutAccountId, "in_flight", globalThis.localStorage, idempotencyKey);
+    const idempotencyKey = getCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, globalThis.crypto, checkoutIntentId);
+    activeCheckoutSubmissionAccounts.add(scopeKey);
+    setCheckoutAttemptStatus(checkoutAccountId, "in_flight", globalThis.localStorage, idempotencyKey, 2, checkoutIntentId);
     form.dataset.isSubmitting = "true";
     if (submitButton) {
       submitButton.disabled = true;
@@ -4266,25 +4290,25 @@ function initCheckoutForm(container, checkoutSummary) {
     } catch (error) {
       requestError = error;
     } finally {
-      activeCheckoutSubmissionAccounts.delete(checkoutAccountId);
+      activeCheckoutSubmissionAccounts.delete(scopeKey);
       form.dataset.isSubmitting = "false";
       submitButton?.removeAttribute("aria-busy");
     }
 
     if (requestError) {
       if (["IDEMPOTENCY_KEY_REUSED", "CHECKOUT_ATTEMPT_REUSED", "IDEMPOTENCY_RESULT_PENDING"].includes(requestError.code)) {
-        setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey);
-        void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod }, { force: true });
+        setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey, 2, checkoutIntentId);
+        void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod, checkoutIntentId }, { force: true });
         return;
       }
       const uncertain = isAmbiguousCheckoutError(requestError);
       if (uncertain) {
-        setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey);
-        void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod, freshSubmission: true });
+        setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey, 2, checkoutIntentId);
+        void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod, freshSubmission: true, checkoutIntentId });
         return;
       }
-      clearCheckoutAttemptStatus(checkoutAccountId, globalThis.localStorage, idempotencyKey);
-      clearCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, idempotencyKey);
+      clearCheckoutAttemptStatus(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
+      clearCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
       syncCheckoutSubmitButtonState(form, checkoutSummary);
       openCheckoutFailureModal(requestError?.message || "\u0110\u1eb7t h\u00e0ng th\u1ea5t b\u1ea1i.");
       return;
@@ -4296,8 +4320,8 @@ function initCheckoutForm(container, checkoutSummary) {
     const confirmedOrderId = getOrderSuccessOrderId(confirmedOrder, paymentGuide, payment);
     const confirmedOrderCode = confirmedOrder?.orderCode || confirmedOrder?.order_code || confirmedOrderId;
     if (!confirmedOrderId || !confirmedOrderCode) {
-      setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey);
-      void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod, freshSubmission: true });
+      setCheckoutAttemptStatus(checkoutAccountId, "unknown", globalThis.localStorage, idempotencyKey, 2, checkoutIntentId);
+      void recoverCheckoutAttempt(checkoutAccountId, idempotencyKey, { form, checkoutSummary, paymentMethod, freshSubmission: true, checkoutIntentId });
       return;
     }
 
@@ -4307,19 +4331,24 @@ function initCheckoutForm(container, checkoutSummary) {
       attemptId: idempotencyKey,
       form,
       checkoutSummary,
-      paymentMethod
+      paymentMethod,
+      checkoutIntentId
     });
   });
 
   form?.setAttribute("id", "checkout-form");
 }
 
-function createCheckoutRecoveryKey(accountId, attemptId) {
-  return `${String(accountId)}:${String(attemptId || "legacy")}`;
+function createCheckoutIntentScopeKey(accountId, checkoutIntentId = null) {
+  return `${String(accountId)}:${String(checkoutIntentId || "legacy")}`;
 }
 
-function notifyLegacyCheckoutRecoveryLimit(accountId, attemptId = null) {
-  const noticeKey = createCheckoutRecoveryKey(accountId, attemptId);
+function createCheckoutRecoveryKey(accountId, attemptId, checkoutIntentId = null) {
+  return `${createCheckoutIntentScopeKey(accountId, checkoutIntentId)}:${String(attemptId || "legacy")}`;
+}
+
+function notifyLegacyCheckoutRecoveryLimit(accountId, attemptId = null, checkoutIntentId = null) {
+  const noticeKey = createCheckoutRecoveryKey(accountId, attemptId, checkoutIntentId);
   if (legacyCheckoutRecoveryNotices.has(noticeKey)) return;
   legacyCheckoutRecoveryNotices.add(noticeKey);
   notifyError("Không thể đối soát an toàn lần đặt cũ. Vui lòng liên hệ hỗ trợ để tránh tạo trùng.", {
@@ -4329,7 +4358,8 @@ function notifyLegacyCheckoutRecoveryLimit(accountId, attemptId = null) {
 }
 
 async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { force = false } = {}) {
-  const key = createCheckoutRecoveryKey(accountId, attemptId);
+  const checkoutIntentId = context.checkoutIntentId ?? context.checkoutSummary?.checkoutIntentId ?? null;
+  const key = createCheckoutRecoveryKey(accountId, attemptId, checkoutIntentId);
   if (!attemptId || !customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
   if (confirmedCheckoutAttempts.has(key) || activeCheckoutRecoveryAttempts.has(key)) return false;
   const completedAt = completedCheckoutRecoveryAttempts.get(key) || 0;
@@ -4344,7 +4374,7 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
       if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
       if (!customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
       try {
-        const attempt = getCheckoutAttemptDetails(accountId);
+        const attempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
         result = await customerCart.recoverCheckoutAttempt(attemptId, context.recoveryVersion ?? attempt?.recoveryVersion);
       } catch {
         result = null;
@@ -4356,15 +4386,16 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
           attemptId,
           form: context.form,
           checkoutSummary: context.freshSubmission ? context.checkoutSummary : null,
-          paymentMethod: result.order.paymentMethod || result.order.payment_method || context.paymentMethod
+          paymentMethod: result.order.paymentMethod || result.order.payment_method || context.paymentMethod,
+          checkoutIntentId
         });
         if (presented) return true;
       }
       if (result?.status === "retryable") {
-        const currentAttempt = getCheckoutAttemptDetails(accountId);
+        const currentAttempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
         if (currentAttempt?.attemptId === attemptId) {
           safelyRetryableCheckoutAttempts.add(key);
-          setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId, 2);
+          setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId, 2, checkoutIntentId);
           completedCheckoutRecoveryAttempts.set(key, Date.now());
           if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
         }
@@ -4372,11 +4403,11 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
       }
     }
 
-    const currentAttempt = getCheckoutAttemptDetails(accountId);
+    const currentAttempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
     if (currentAttempt?.attemptId === attemptId) {
-      setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId, currentAttempt.recoveryVersion);
+      setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId, currentAttempt.recoveryVersion, checkoutIntentId);
       if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
-      if (currentAttempt.recoveryVersion < 2 && context.form?.isConnected) notifyLegacyCheckoutRecoveryLimit(accountId, attemptId);
+      if (currentAttempt.recoveryVersion < 2 && context.form?.isConnected) notifyLegacyCheckoutRecoveryLimit(accountId, attemptId, checkoutIntentId);
     }
     completedCheckoutRecoveryAttempts.set(key, Date.now());
     return false;
@@ -4386,7 +4417,7 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
   }
 }
 
-function presentConfirmedCheckout({ response, accountId, attemptId, form = null, checkoutSummary = null, paymentMethod = "cod" } = {}) {
+function presentConfirmedCheckout({ response, accountId, attemptId, form = null, checkoutSummary = null, paymentMethod = "cod", checkoutIntentId = null } = {}) {
   const order = response?.order;
   const paymentGuide = response?.payment_guide || response?.paymentGuide || null;
   const payment = response?.payment || null;
@@ -4394,16 +4425,17 @@ function presentConfirmedCheckout({ response, accountId, attemptId, form = null,
   const orderCode = order?.orderCode || order?.order_code || orderId;
   if (!orderId || !orderCode || !customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
 
-  const key = createCheckoutRecoveryKey(accountId, attemptId);
+  checkoutIntentId = checkoutIntentId ?? checkoutSummary?.checkoutIntentId ?? null;
+  const key = createCheckoutRecoveryKey(accountId, attemptId, checkoutIntentId);
   if (confirmedCheckoutAttempts.has(key)) return false;
-  const currentAttempt = getCheckoutAttemptDetails(accountId);
+  const currentAttempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
   if (currentAttempt?.attemptId && currentAttempt.attemptId !== attemptId) return false;
-  if (currentAttempt && !currentAttempt.attemptId && getStoredCheckoutIdempotencyKey(accountId) !== attemptId) return false;
+  if (currentAttempt && !currentAttempt.attemptId && getStoredCheckoutIdempotencyKey(accountId, globalThis.localStorage, checkoutIntentId) !== attemptId) return false;
   confirmedCheckoutAttempts.add(key);
   safelyRetryableCheckoutAttempts.delete(key);
   completedCheckoutRecoveryAttempts.delete(key);
-  clearCheckoutAttemptStatus(accountId, globalThis.localStorage, currentAttempt?.attemptId ? attemptId : null);
-  clearCheckoutIdempotencyKey(accountId, globalThis.localStorage, attemptId);
+  clearCheckoutAttemptStatus(accountId, globalThis.localStorage, currentAttempt?.attemptId ? attemptId : null, checkoutIntentId);
+  clearCheckoutIdempotencyKey(accountId, globalThis.localStorage, attemptId, checkoutIntentId);
 
   if (form?.isConnected) {
     form.dataset.orderSubmitted = "true";
@@ -4426,6 +4458,7 @@ function presentConfirmedCheckout({ response, accountId, attemptId, form = null,
   if (checkoutSummary?.checkoutMode === "buy_now") {
     clearBuyNowCheckout();
   } else if (checkoutSummary?.items?.length) {
+    clearCartCheckoutIntent();
     const checkedOutItemIds = checkoutSummary.items.map((item) => item.id).filter((id) => id != null).map(String);
     const currentCart = customerCart.getCachedCart() || layoutState.cart || createEmptyCart();
     layoutState.cart = removeCheckedOutItemsFromCart(currentCart, checkedOutItemIds);
@@ -4437,18 +4470,20 @@ function presentConfirmedCheckout({ response, accountId, attemptId, form = null,
 }
 
 window.addEventListener("storage", (event) => {
-  if (event.key !== getCheckoutAttemptStorageKey(getCheckoutAccountId())) return;
   const accountId = getCheckoutAccountId();
+  const checkoutIntentId = layoutState.checkoutIntentId || null;
+  if (event.key !== getCheckoutAttemptStorageKey(accountId, checkoutIntentId)) return;
   const attempt = parseCheckoutAttemptDetails(event.newValue) || parseCheckoutAttemptDetails(event.oldValue);
-  if (!attempt?.attemptId || activeCheckoutSubmissionAccounts.has(accountId)) return;
-  void recoverCheckoutAttempt(accountId, attempt.attemptId, {}, { force: !event.newValue });
+  if (!attempt?.attemptId || activeCheckoutSubmissionAccounts.has(createCheckoutIntentScopeKey(accountId, checkoutIntentId))) return;
+  void recoverCheckoutAttempt(accountId, attempt.attemptId, { checkoutIntentId }, { force: !event.newValue });
 });
 
 window.addEventListener("focus", () => {
   const accountId = getCheckoutAccountId();
-  const attempt = getCheckoutAttemptDetails(accountId);
+  const checkoutIntentId = layoutState.checkoutIntentId || null;
+  const attempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
   if (attempt?.status === "unknown" && attempt.attemptId) {
-    void recoverCheckoutAttempt(accountId, attempt.attemptId);
+    void recoverCheckoutAttempt(accountId, attempt.attemptId, { checkoutIntentId });
   }
 });
 
@@ -5943,7 +5978,122 @@ function createProductCardBuyNowItem(product, button) {
 
 const PENDING_CHECKOUT_KEY = "pending_checkout_intent";
 const BUY_NOW_CHECKOUT_KEY = "buy_now_checkout";
+const CART_CHECKOUT_INTENT_KEY = "cart_checkout_intent";
+const ACTIVE_CHECKOUT_INTENT_PREFIX = "nl-checkout-active-intent-v1:";
 const PENDING_CHECKOUT_TTL_MS = 30 * 60 * 1000;
+
+function readActiveCheckoutIntent(accountId, checkoutMode = null) {
+  try {
+    const stored = localStorage.getItem(`${ACTIVE_CHECKOUT_INTENT_PREFIX}${accountId}`);
+    if (!stored) return null;
+    let pointer;
+    try { pointer = JSON.parse(stored); } catch { pointer = { checkoutIntentId: stored, checkoutMode: "cart" }; }
+    if (checkoutMode && pointer?.checkoutMode !== checkoutMode) return null;
+    return isCheckoutIntentId(pointer?.checkoutIntentId) ? pointer.checkoutIntentId : null;
+  } catch {
+    return null;
+  }
+}
+
+function setActiveCheckoutIntent(accountId, intentId, checkoutMode = "cart") {
+  if (!isCheckoutIntentId(intentId)) return;
+  try {
+    localStorage.setItem(`${ACTIVE_CHECKOUT_INTENT_PREFIX}${accountId}`, JSON.stringify({ checkoutIntentId: intentId, checkoutMode }));
+  } catch {}
+}
+
+function clearActiveCheckoutIntent(accountId, expectedIntentId) {
+  if (!expectedIntentId) return;
+  try {
+    const key = `${ACTIVE_CHECKOUT_INTENT_PREFIX}${accountId}`;
+    const stored = localStorage.getItem(key);
+    let pointer;
+    try { pointer = JSON.parse(stored); } catch { pointer = { checkoutIntentId: stored }; }
+    if (pointer?.checkoutIntentId === expectedIntentId) localStorage.removeItem(key);
+  } catch {}
+}
+
+async function claimCartCheckoutIntent(accountId, candidateIntentId) {
+  const claim = () => {
+    const activeIntentId = readActiveCheckoutIntent(accountId, "cart");
+    if (activeIntentId) return activeIntentId;
+    setActiveCheckoutIntent(accountId, candidateIntentId, "cart");
+    return candidateIntentId;
+  };
+
+  try {
+    if (globalThis.navigator?.locks?.request) {
+      return await globalThis.navigator.locks.request(`nl-checkout-intent:${accountId}`, { mode: "exclusive" }, claim);
+    }
+  } catch {}
+
+  setActiveCheckoutIntent(accountId, candidateIntentId, "cart");
+  await new Promise((resolve) => window.setTimeout(resolve, 700));
+  return readActiveCheckoutIntent(accountId, "cart") || candidateIntentId;
+}
+
+function readCartCheckoutIntent() {
+  try {
+    const intent = JSON.parse(sessionStorage.getItem(CART_CHECKOUT_INTENT_KEY) || "null");
+    return isCheckoutIntentId(intent?.checkoutIntentId) ? intent : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureCartCheckoutIntent(accountId, { fresh = false } = {}) {
+  if (!fresh) {
+    const existingIntent = readCartCheckoutIntent();
+    if (existingIntent) {
+      setActiveCheckoutIntent(accountId, existingIntent.checkoutIntentId, "cart");
+      return existingIntent;
+    }
+    const activeIntentId = readActiveCheckoutIntent(accountId, "cart");
+    if (activeIntentId) {
+      const intent = { checkoutIntentId: activeIntentId, created_at: Date.now() };
+      try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify(intent)); } catch {}
+      return intent;
+    }
+    // A direct refresh of a legacy checkout must continue recovering that same
+    // attempt. A cart checkout started by a new click gets a fresh intent below.
+    if (getCheckoutAttemptDetails(accountId)) return { checkoutIntentId: null };
+  }
+
+  const intent = { checkoutIntentId: createCheckoutIntentId(), created_at: Date.now() };
+  if (!fresh) {
+    intent.checkoutIntentId = await claimCartCheckoutIntent(accountId, intent.checkoutIntentId);
+  } else {
+    setActiveCheckoutIntent(accountId, intent.checkoutIntentId, "cart");
+  }
+  try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify(intent)); } catch {}
+  return intent;
+}
+
+function clearCartCheckoutIntent() {
+  const intent = readCartCheckoutIntent();
+  clearActiveCheckoutIntent(getCheckoutAccountId(), intent?.checkoutIntentId || layoutState.checkoutIntentId);
+  try { sessionStorage.removeItem(CART_CHECKOUT_INTENT_KEY); } catch {}
+  layoutState.checkoutIntentId = null;
+}
+
+function ensureBuyNowCheckoutIntent(payload) {
+  const accountId = getCheckoutAccountId();
+  if (isCheckoutIntentId(payload?.checkoutIntentId)) {
+    setActiveCheckoutIntent(accountId, payload.checkoutIntentId, "buy_now");
+    return payload;
+  }
+  // Legacy account-wide attempts do not identify which checkout they belong to.
+  // Keep them intact for recovery and give this active Buy Now checkout its own
+  // stable scope instead of letting an old attempt disable it.
+  const nextPayload = { ...payload, checkoutIntentId: createCheckoutIntentId() };
+  try { sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify(nextPayload)); } catch {}
+  setActiveCheckoutIntent(accountId, nextPayload.checkoutIntentId, "buy_now");
+  return nextPayload;
+}
+
+function startCartCheckoutIntent(accountId) {
+  return ensureCartCheckoutIntent(accountId, { fresh: true });
+}
 
 function savePendingCheckout(data = {}) {
   try {
@@ -6004,7 +6154,13 @@ function startBuyNowCheckout(item) {
       return;
     }
 
-    const payload = { mode: "buy_now", items: [item], created_at: Date.now() };
+    const payload = {
+      mode: "buy_now",
+      items: [item],
+      created_at: Date.now(),
+      checkoutIntentId: createCheckoutIntentId()
+    };
+    clearCartCheckoutIntent();
     sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify(payload));
     navigateToRoute("checkout?mode=buy-now");
   } catch {
@@ -6019,6 +6175,7 @@ async function continuePendingCheckoutAfterLogin() {
   if (pending.action === "CART_CHECKOUT") {
     clearPendingCheckout();
     clearBuyNowCheckout();
+    startCartCheckoutIntent(getCheckoutAccountId());
     navigateToRoute("checkout");
     return true;
   }
@@ -6030,7 +6187,13 @@ async function continuePendingCheckoutAfterLogin() {
 
   try {
     const item = await createValidatedBuyNowItemFromPending(pending);
-    sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ mode: "buy_now", items: [item], created_at: Date.now() }));
+    sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({
+      mode: "buy_now",
+      items: [item],
+      created_at: Date.now(),
+      checkoutIntentId: createCheckoutIntentId()
+    }));
+    clearCartCheckoutIntent();
     clearPendingCheckout();
     notifySuccess("Đã khôi phục sản phẩm bạn vừa chọn.");
     navigateToRoute("checkout?mode=buy-now");
@@ -6109,6 +6272,9 @@ function readBuyNowCheckout() {
 }
 
 function clearBuyNowCheckout() {
+  let checkoutIntentId = null;
+  try { checkoutIntentId = JSON.parse(sessionStorage.getItem(BUY_NOW_CHECKOUT_KEY) || "null")?.checkoutIntentId || null; } catch {}
+  clearActiveCheckoutIntent(getCheckoutAccountId(), checkoutIntentId || layoutState.checkoutIntentId);
   try { sessionStorage.removeItem(BUY_NOW_CHECKOUT_KEY); } catch {}
 }
 

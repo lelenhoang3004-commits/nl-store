@@ -78,3 +78,23 @@ test("legacy recovery metadata stays non-retriable unless the backend-correlated
   storage.setItem("nl-checkout-attempt-v1:9", JSON.stringify({ status: "unknown", attemptId: key, recoveryVersion: 99 }));
   assert.equal(getCheckoutAttemptDetails(9, storage).recoveryVersion, 1, "unknown metadata versions cannot enable retries");
 });
+
+test("checkout attempts and idempotency keys are isolated by purchase intent", () => {
+  const storage = createStorage();
+  const intentA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const intentB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const keyA = "12345678-1234-4234-8234-123456789012";
+  const keyB = "87654321-4321-4321-8321-210987654321";
+
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, keyA, 2, intentA), true);
+  assert.equal(setCheckoutAttemptStatus(9, "in_flight", storage, keyB, 2, intentB), true);
+  assert.equal(getCheckoutAttemptDetails(9, storage, intentA).attemptId, keyA);
+  assert.equal(getCheckoutAttemptDetails(9, storage, intentB).attemptId, keyB);
+  assert.equal(getCheckoutAttemptDetails(9, storage), null, "scoped attempts do not overwrite the legacy account-wide slot");
+
+  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => keyA }, intentA), keyA);
+  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => keyB }, intentB), keyB);
+  assert.equal(getStoredCheckoutIdempotencyKey(9, storage, intentA), keyA);
+  assert.equal(getStoredCheckoutIdempotencyKey(9, storage, intentB), keyB);
+  assert.equal(getStoredCheckoutIdempotencyKey(9, storage), null);
+});
