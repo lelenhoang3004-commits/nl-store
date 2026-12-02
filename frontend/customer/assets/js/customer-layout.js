@@ -4,6 +4,7 @@ import { createProductCard, initProductCard } from "../../components/product-car
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-cart-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
+import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-instant-cart-v1";
 import {
@@ -2833,7 +2834,7 @@ function canChangePaymentMethod(payment = {}, guide = {}) {
   return !paid && !payment?.customerReportedPaymentAt && !guide?.customerReportedPaymentAt && status !== "processing";
 }
 
-function openCheckoutFailureModal(message) {
+function openCheckoutFailureModal(error) {
   closeOrderSuccessModal({ clearTimer: true });
 
   const overlay = document.createElement("div");
@@ -2847,7 +2848,7 @@ function openCheckoutFailureModal(message) {
   layoutState.orderSuccessModal.root = overlay;
   layoutState.orderSuccessModal.orderId = "";
   layoutState.orderSuccessModal.hasRedirected = false;
-  updateCheckoutModalFailure(overlay, message);
+  updateCheckoutModalFailure(overlay, getCheckoutErrorMessage(error));
   bindOrderSuccessModalEvents(overlay);
   window.requestAnimationFrame(() => overlay.querySelector("[data-payment-modal-close]")?.focus({ preventScroll: true }));
   return overlay;
@@ -4525,7 +4526,7 @@ function initCheckoutForm(container, checkoutSummary) {
       clearCheckoutAttemptStatus(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
       clearCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
       syncCheckoutSubmitButtonState(form, checkoutSummary);
-      openCheckoutFailureModal(requestError?.message || "\u0110\u1eb7t h\u00e0ng th\u1ea5t b\u1ea1i.");
+      openCheckoutFailureModal(requestError);
       return;
     }
 

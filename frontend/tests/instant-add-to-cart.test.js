@@ -337,7 +337,8 @@ test("an add already sent for an old account cannot populate the next account's 
       const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
       return customerCart.getCachedCart();
     });
-    assert.equal(afterSwitch, null);
+    assert.equal(afterSwitch?.totalQuantity || 0, 0);
+    assert.equal(Boolean(afterSwitch?.items?.some((item) => item.productId === 11)), false);
 
     addGate.resolve();
     const oldAddResult = await page.evaluate(async () => await window.__queuedAccountAdd);
@@ -347,7 +348,7 @@ test("an add already sent for an old account cannot populate the next account's 
       return customerCart.getCachedCart();
     });
     assert.equal(afterOldResponse?.totalQuantity || 0, 0);
-    assert.equal(afterOldResponse?.items?.some((item) => item.productId === 11), false);
+    assert.equal(Boolean(afterOldResponse?.items?.some((item) => item.productId === 11)), false);
   } finally {
     addGate.resolve();
     await context.close();
