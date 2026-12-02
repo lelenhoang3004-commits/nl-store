@@ -1930,7 +1930,7 @@ function renderForgotPasswordPage() {
   }
 }
 const REGISTER_PASSWORD_HELP_TEXT = "Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.";
-const REGISTER_PASSWORD_ERROR_MESSAGE = "Mật khẩu chưa hợp lệ.";
+const REGISTER_PASSWORD_ERROR_MESSAGE = "Nhập đúng yêu cầu: tối thiểu 8 ký tự, gồm chữ in hoa, chữ in thường, số và ký tự đặc biệt.";
 const REGISTER_PASSWORD_PATTERN = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^\dA-Za-z]).{8,}$/;
 const REGISTER_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const REGISTER_PHONE_PATTERN = /^0(3|5|7|8|9)\d{8}$/;
