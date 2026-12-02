@@ -5,6 +5,7 @@ import { createProductGrid, initProductGrid } from "../../components/product-gri
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-cart-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
 import { customerAddressBook } from "./customer-address-book.js?v=20261202-address-book-v1";
+import { resolveAdministrativeAddress } from "./administrative-address.js";
 import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-instant-cart-v1";
@@ -4330,20 +4331,21 @@ async function selectCheckoutAddress(state, address) {
   state.addressSelectionPending = true;
   try {
     await state.provinceListReady;
-    const province = await findProvinceByCode(address.provinceCode);
-    if (!province) return false;
-    state.provinceSelect.value = String(address.provinceCode);
-    await loadWardsByProvince(state.wardSelect, state.provinceSelect.value);
-    if (!province.wards.some((ward) => String(ward.code) === String(address.wardCode))) return false;
+    const { VIETNAM_ADMINISTRATIVE_2025 } = await getVietnamAdministrativeData();
+    const resolvedAddress = resolveAdministrativeAddress(VIETNAM_ADMINISTRATIVE_2025, address);
+    if (!resolvedAddress) return false;
+    const { province, ward } = resolvedAddress;
+    state.provinceSelect.value = String(province.code);
+    await loadWardsByProvince(state.wardSelect, province.code);
 
-    state.wardSelect.value = String(address.wardCode);
+    state.wardSelect.value = String(ward.code);
     if (state.wardSearchInput) state.wardSearchInput.value = "";
     state.form.elements.customerName.value = address.recipientName || "";
     state.form.elements.customerPhone.value = address.phone || "";
     state.form.elements.customerEmail.value = address.email || "";
     state.form.elements.line1.value = address.detailAddress || "";
-    layoutState.checkoutAddress.provinceCode = String(address.provinceCode || "");
-    layoutState.checkoutAddress.wardCode = String(address.wardCode || "");
+    layoutState.checkoutAddress.provinceCode = String(province.code);
+    layoutState.checkoutAddress.wardCode = String(ward.code);
     layoutState.checkoutAddress.detailAddress = String(address.detailAddress || "");
     state.selectedAddress = address;
 
@@ -4364,7 +4366,7 @@ async function selectCheckoutAddress(state, address) {
     state.form.dataset.checkoutAddressEdited = "";
     state.form.dataset.checkoutErrors = "{}";
     renderCheckoutFieldErrors(state.form);
-    updateMapByAddress(state.mapIframe, address.detailAddress, address.provinceCode, address.wardCode).catch(() => {});
+    updateMapByAddress(state.mapIframe, address.detailAddress, province.code, ward.code).catch(() => {});
     return true;
   } finally {
     state.addressSelectionPending = false;
@@ -4385,19 +4387,20 @@ async function hydrateCheckoutProfile(state, profilePromise) {
 
   const address = getProfileAddressValues(profile);
   if (address.detailAddress) form.elements.line1.value = address.detailAddress;
-  if (!address.provinceCode || !address.wardCode) return;
   await state.provinceListReady;
   if (!form.isConnected || state.selectedAddress || state.addressSelectionPending || form.dataset.checkoutAddressEdited) return;
-  const province = await findProvinceByCode(address.provinceCode);
-  if (!province || !province.wards.some((ward) => String(ward.code) === address.wardCode)) return;
-  state.provinceSelect.value = address.provinceCode;
-  await loadWardsByProvince(state.wardSelect, address.provinceCode);
+  const { VIETNAM_ADMINISTRATIVE_2025 } = await getVietnamAdministrativeData();
+  const resolvedAddress = resolveAdministrativeAddress(VIETNAM_ADMINISTRATIVE_2025, address);
+  if (!resolvedAddress) return;
+  const { province, ward } = resolvedAddress;
+  state.provinceSelect.value = String(province.code);
+  await loadWardsByProvince(state.wardSelect, province.code);
   if (!form.isConnected || state.selectedAddress || state.addressSelectionPending || form.dataset.checkoutAddressEdited) return;
-  state.wardSelect.value = address.wardCode;
-  layoutState.checkoutAddress.provinceCode = address.provinceCode;
-  layoutState.checkoutAddress.wardCode = address.wardCode;
+  state.wardSelect.value = String(ward.code);
+  layoutState.checkoutAddress.provinceCode = String(province.code);
+  layoutState.checkoutAddress.wardCode = String(ward.code);
   layoutState.checkoutAddress.detailAddress = address.detailAddress;
-  updateMapByAddress(state.mapIframe, address.detailAddress, address.provinceCode, address.wardCode).catch(() => {});
+  updateMapByAddress(state.mapIframe, address.detailAddress, province.code, ward.code).catch(() => {});
 }
 
 function containerHideCheckoutAddressFields(form, hide) {

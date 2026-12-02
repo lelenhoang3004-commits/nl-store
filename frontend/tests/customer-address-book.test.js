@@ -166,7 +166,10 @@ test("checkout preselects the saved default and orders with a temporary address 
   await installAccount(context);
   const page = await context.newPage();
   page.setDefaultTimeout(7000);
-  const addresses = [{ ...firstAddress }, { ...secondAddress }];
+  const addresses = [
+    { ...firstAddress, provinceCode: "legacy-province", wardCode: "legacy-ward" },
+    { ...secondAddress, provinceCode: "legacy-province", wardCode: "legacy-ward" }
+  ];
   let checkoutBody = null;
 
   await page.route(`${apiBase}/**`, async (route) => {
@@ -259,10 +262,8 @@ test("empty checkout address book shows add action and hydrates name and profile
         phone: account.phone,
         address: {
           line1: "12 Nguyen Hue",
-          provinceCode: "79",
-          provinceName: "Ho Chi Minh",
-          wardCode: "26732",
-          wardName: "Con Dao"
+          province: "Ho Chi Minh",
+          ward: "Con Dao"
         }
       }
     });
