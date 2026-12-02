@@ -3,7 +3,7 @@ import { createCustomerHeader, initCustomerHeader } from "../../components/heade
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-scroll-stability";
-import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
+import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery-v2";
 import {

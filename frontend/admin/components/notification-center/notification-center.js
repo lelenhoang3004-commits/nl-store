@@ -1,5 +1,5 @@
 ﻿import { eventBus, stateActions, stateSelectors } from "../../state/index.js";
-import { apiClient } from "../../services/api/api-client.js";
+import { apiClient } from "../../services/api/api-client.js?v=20261202-csrf-v1";
 import { tokenService } from "../../services/api/token.service.js";
 
 export const NOTIFICATION_EVENTS = Object.freeze({

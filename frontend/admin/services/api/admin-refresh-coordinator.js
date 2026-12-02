@@ -1,5 +1,6 @@
-import { API_CONFIG } from "./api.config.js";
+import { API_CONFIG } from "./api.config.js?v=20261202-csrf-v1";
 import { tokenService } from "./token.service.js";
+import { getCsrfToken } from "./csrf.service.js?v=20261202-csrf-v1";
 
 let refreshPromise = null;
 
@@ -7,15 +8,19 @@ export function refreshAdminTokens() {
   if (refreshPromise) return refreshPromise;
 
   const refreshToken = tokenService.getRefreshToken();
-  refreshPromise = fetch(`${API_CONFIG.baseURL}${API_CONFIG.refreshEndpoint}`, {
-    method: "POST",
-    headers: {
+  refreshPromise = getCsrfToken().then((csrfToken) => {
+    const headers = {
       "Content-Type": "application/json",
       Accept: "application/json",
       "X-Auth-Audience": "admin"
-    },
-    credentials: "include",
-    body: JSON.stringify({ audience: "admin", ...(refreshToken ? { refreshToken } : {}) })
+    };
+    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    return fetch(`${API_CONFIG.baseURL}${API_CONFIG.refreshEndpoint}`, {
+      method: "POST",
+      headers,
+      credentials: "include",
+      body: JSON.stringify({ audience: "admin", ...(refreshToken ? { refreshToken } : {}) })
+    });
   })
     .then(async (response) => {
       let payload = null;

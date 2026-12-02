@@ -1,6 +1,6 @@
 import { globalErrorManager } from "../../errors/index.js";
-import { API_CONFIG } from "./api.config.js";
-import { getCsrfToken } from "./csrf.service.js";
+import { API_CONFIG } from "./api.config.js?v=20261202-csrf-v1";
+import { getCsrfToken } from "./csrf.service.js?v=20261202-csrf-v1";
 import { normalizeApiError } from "./api-error.js";
 import { interceptors, runErrorInterceptors, runRequestInterceptors, runResponseInterceptors } from "./interceptors.js";
 import { refreshAccessToken } from "./refresh-token.service.js";

@@ -1,3 +1,5 @@
+import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
+
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
     ? "http://localhost:5000/api/v1"
@@ -12,7 +14,21 @@ const AUTH_SYNC_KEY = "fashion-customer-auth-sync";
 
 let accessTokenMemory = readStoredAccessToken();
 let refreshPromise = null;
+let csrfTokenPromise = null;
 let lastRefreshFailureReason = null;  // Track why refresh last failed
+
+function prepareCsrfToken() {
+  if (!csrfTokenPromise) {
+    csrfTokenPromise = getCsrfToken(API_BASE_URL).catch((error) => {
+      csrfTokenPromise = null;
+      throw error;
+    });
+  }
+  return csrfTokenPromise;
+}
+
+// Fetch the safe bootstrap token before the customer reaches checkout or submits a form.
+void prepareCsrfToken().catch(() => {});
 
 // Concurrency guards
 let isRefreshing = false;
@@ -189,9 +205,12 @@ export const customerAuth = {
     isRefreshing = true;
 
     try {
+      const csrfToken = await prepareCsrfToken();
+      const headers = { ...jsonHeaders(), "X-Auth-Audience": "customer" };
+      if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
       const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
-        headers: { ...jsonHeaders(), "X-Auth-Audience": "customer" },
+        headers,
         credentials: "include"
       });
 
@@ -277,6 +296,10 @@ export const customerAuth = {
 export async function customerApi(path, options = {}) {
   const requestOptions = createRequestOptions(options);
   const method = String(requestOptions.method || "GET").toUpperCase();
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    const csrfToken = await prepareCsrfToken();
+    if (csrfToken) requestOptions.headers["X-CSRF-Token"] = csrfToken;
+  }
   const isRouteRead = method === "GET" && !options.signal && options.routeScoped !== false;
   const routeSignal = isRouteRead ? window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ : options.signal;
   const controller = new AbortController();

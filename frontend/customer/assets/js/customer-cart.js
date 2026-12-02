@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "./customer-auth.js";
+import { customerApi, customerAuth } from "./customer-auth.js?v=20261202-csrf-v5";
 import { getCartErrorMessage } from "./cart-error-message.js";
 
 let cachedCart = null;

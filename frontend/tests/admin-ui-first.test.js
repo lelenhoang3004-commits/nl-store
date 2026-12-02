@@ -152,12 +152,18 @@ test("admin login keeps its label stable and exposes busy state without a spinne
   const page = await openTestPage();
   let releaseLogin;
   const loginGate = new Promise((resolve) => { releaseLogin = resolve; });
+  await page.route("https://nl-store.onrender.com/api/v1/security/csrf-token", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ success: true, data: { csrfToken: "mock-admin-csrf-token" } })
+  }));
   await page.route("https://nl-store.onrender.com/api/v1/auth/login", async (route) => {
     await loginGate;
     await route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ success: false, message: "Mock login rejected" }) });
   });
 
   try {
+    const loginRequestPromise = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/auth/login"));
     await page.evaluate(async () => {
       window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
       const { createLoginPage, initLoginPage } = await import("/admin/auth/auth.js");
@@ -168,6 +174,8 @@ test("admin login keeps its label stable and exposes busy state without a spinne
       window.__loginButtonLabel = document.querySelector("button[type='submit']").textContent.trim();
       document.querySelector("form").requestSubmit();
     });
+    const loginRequest = await loginRequestPromise;
+    assert.equal(loginRequest.headers()["x-csrf-token"], "mock-admin-csrf-token", "admin login sends the server-issued CSRF token");
 
     const loginButton = page.locator("button[type='submit']");
     await page.waitForFunction(() => document.querySelector("button[type='submit']")?.getAttribute("aria-busy") === "true");
@@ -182,6 +190,38 @@ test("admin login keeps its label stable and exposes busy state without a spinne
     assert.equal(await loginButton.getAttribute("aria-busy"), null);
   } finally {
     releaseLogin();
+    await page.close();
+  }
+});
+
+test("admin refresh sends the server-issued CSRF token", async () => {
+  const page = await openTestPage();
+  let refreshRequest;
+  await page.route("https://nl-store.onrender.com/api/v1/security/csrf-token", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ success: true, data: { csrfToken: "mock-admin-csrf-token" } })
+  }));
+  await page.route("https://nl-store.onrender.com/api/v1/auth/refresh", async (route) => {
+    refreshRequest = route.request();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { accessToken: "mock-refreshed-access-token" } })
+    });
+  });
+
+  try {
+    const refreshResponse = await page.evaluate(async () => {
+      window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+      localStorage.setItem("fashion_admin_refresh_token", "mock-refresh-token");
+      const { refreshAdminTokens } = await import("/admin/services/api/admin-refresh-coordinator.js?v=20261202-csrf-v1");
+      return refreshAdminTokens();
+    });
+    assert.equal(refreshResponse.accessToken, "mock-refreshed-access-token");
+    assert.equal(refreshRequest?.headers()["x-csrf-token"], "mock-admin-csrf-token");
+    assert.equal(refreshRequest?.postDataJSON().audience, "admin");
+  } finally {
     await page.close();
   }
 });
@@ -236,7 +276,11 @@ test("admin product create opens immediately and saves without changing the butt
       await categoriesGate;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [{ id: 5, name: "Mock category", status: "active" }] }, meta: { pagination: { page: 1, totalPages: 1, total: 1 } } }) });
     }
+    if (url.pathname.endsWith("/security/csrf-token")) {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "mock-admin-csrf-token" } }) });
+    }
     if (url.pathname.endsWith("/admin/products") && request.method() === "POST") {
+      assert.equal(request.headers()["x-csrf-token"], "mock-admin-csrf-token", "admin product writes include the CSRF token");
       createPayload = request.postDataJSON();
       await createGate;
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { product: { id: 7, ...createPayload } } }) });

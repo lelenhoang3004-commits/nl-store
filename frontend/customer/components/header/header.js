@@ -1,5 +1,5 @@
 import { createCustomerNavigation, initCustomerNavigation } from "../navigation/navigation.js";
-import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20260717-cloudflare-pages";
+import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261202-csrf-v5";
 
 let activeHeaderRoot = null;
 let globalHeaderListenersBound = false;

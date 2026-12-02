@@ -13,10 +13,10 @@ This document records the current security architecture and recommended producti
 
 ## CSRF
 
-- CSRF architecture is available through `backend/middleware/csrf.middleware.js`.
-- Enable with `CSRF_ENABLED=true`.
-- Frontend should first request `GET /api/v1/security/csrf-token`, then send the returned token in `X-CSRF-Token` for unsafe methods.
-- Refresh-token cookies are signed and HTTP-only; CSRF is still recommended when cookie credentials are used.
+- CSRF protection is enabled by default in production and can be disabled explicitly with `CSRF_ENABLED=false`.
+- Customer and admin clients bootstrap `GET /api/v1/security/csrf-token` and send the returned token in `X-CSRF-Token` on unsafe methods.
+- The signed double-submit cookie reuses a valid issued token so tabs in the same browser do not rotate each other's token during normal use.
+- Refresh-token cookies are signed and HTTP-only; unsafe browser requests still require the CSRF header when protection is enabled.
 
 ## SQL Injection
 

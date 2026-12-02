@@ -16,8 +16,8 @@ export const API_CONFIG = Object.freeze({
   },
   refreshEndpoint: "/auth/refresh",
   csrf: {
-    // Opt in only when the backend deployment enables CSRF protection.
-    enabled: globalThis.FASHION_CSRF_ENABLED === true,
+    // Match the backend's production-on default; deployments may opt out explicitly.
+    enabled: globalThis.FASHION_CSRF_ENABLED !== false,
     endpoint: "/security/csrf-token",
     headerName: "X-CSRF-Token",
     protectedMethods: ["POST", "PUT", "PATCH", "DELETE"]

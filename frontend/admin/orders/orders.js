@@ -2,8 +2,8 @@ import { notifyError, notifyInfo, notifySuccess, notifyWarning } from "../../ass
 import { hasPermission } from "../permissions/access-control.js";
 import { PERMISSIONS } from "../permissions/permissions.js";
 import { loadTemplate } from "../router/template-cache.js";
-import { apiClient } from "../services/api/index.js";
-import { API_CONFIG } from "../services/api/api.config.js";
+import { apiClient } from "../services/api/index.js?v=20261202-csrf-v1";
+import { API_CONFIG } from "../services/api/api.config.js?v=20261202-csrf-v1";
 import { orderService } from "../services/order.service.js";
 import { refreshAdminSidebarCounts } from "../components/sidebar/sidebar.js";
 import { formatOrderStatus, formatPaymentMethod, formatPaymentProvider, formatPaymentStatus, normalizeOrderStatus, normalizePaymentStatus } from "../utils/payment-formatters.js";

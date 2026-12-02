@@ -1,6 +1,6 @@
 import { notifyError } from "../../assets/js/notify.js";
 import { loadTemplate } from "../router/template-cache.js";
-import { API_CONFIG } from "../services/api/api.config.js";
+import { API_CONFIG } from "../services/api/api.config.js?v=20261202-csrf-v1";
 import { dashboardService } from "../services/dashboard.service.js";
 import { formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../utils/payment-formatters.js";
 

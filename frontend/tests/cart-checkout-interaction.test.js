@@ -92,7 +92,7 @@ async function installCheckoutApiMocks(page, {
   recoveryResponse = null
 }) {
   const fixture = createCheckoutFixture(orderId, paymentMethod);
-  const calls = { checkoutPosts: 0, checkoutKeys: [], detailGets: 0, paymentGets: 0, recoveryGets: 0, recoveryAttemptIds: [], recoveryVersions: [], orderWrites: 0 };
+  const calls = { checkoutPosts: 0, checkoutKeys: [], checkoutCsrfTokens: [], csrfGets: 0, detailGets: 0, paymentGets: 0, recoveryGets: 0, recoveryAttemptIds: [], recoveryVersions: [], orderWrites: 0 };
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -100,6 +100,7 @@ async function installCheckoutApiMocks(page, {
     if (isCheckout) {
       calls.checkoutPosts += 1;
       calls.checkoutKeys.push(request.headers()["idempotency-key"]);
+      calls.checkoutCsrfTokens.push(request.headers()["x-csrf-token"]);
       calls.orderWrites += 1;
       if (checkoutFailureStatus) {
         if (checkoutFailureStatus === "abort") return route.abort("failed");
@@ -111,6 +112,10 @@ async function installCheckoutApiMocks(page, {
     }
 
     if (request.method() !== "GET" && request.method() !== "HEAD") calls.orderWrites += 1;
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") {
+      calls.csrfGets += 1;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { csrfToken: "mock-csrf-token" } }) });
+    }
     if (/\/orders\/my\/checkout-attempts\/[^/]+$/.test(url.pathname) && request.method() === "GET") {
       calls.recoveryGets += 1;
       calls.recoveryAttemptIds.push(decodeURIComponent(url.pathname.split("/").at(-1)));
@@ -986,6 +991,7 @@ test("a legacy Buy Now checkout gets its own key while preserving an unresolved 
     await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
 
     assert.equal(calls.checkoutPosts, 1);
+    assert.deepEqual(calls.checkoutCsrfTokens, ["mock-csrf-token"], "unsafe checkout requests include the server-issued CSRF token");
     assert.notEqual(calls.checkoutKeys[0], oldAttemptId, "the new intent uses a new idempotency key");
     assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), oldAttemptId);
     assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("nl-checkout-attempt-v1:999"))).attemptId, oldAttemptId);

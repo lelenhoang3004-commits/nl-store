@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20260717-cloudflare-pages";
+import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261202-csrf-v5";
 
 const STORAGE_KEY = "nl-store-chatbot-history";
 const CONVERSATION_KEY = "nl-store-chatbot-conversation-id";

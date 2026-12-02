@@ -1,4 +1,4 @@
-import { customerApi } from "../../assets/js/customer-auth.js";
+import { customerApi } from "../../assets/js/customer-auth.js?v=20261202-csrf-v5";
 
 export function createNewsletterSection(options = {}) {
   const {
