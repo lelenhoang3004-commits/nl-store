@@ -1,3 +1,5 @@
+import { initVisibleMarquee } from "../visible-marquee.js";
+
 export function createBrandShowcaseSection(options = {}) {
   const {
     title = "Thương hiệu nổi bật",
@@ -33,38 +35,7 @@ export function initBrandShowcaseSection(root = document) {
     return;
   }
 
-  let offset = 0;
-  const speed = 0.45;
-  let animationFrame = null;
-
-  const step = () => {
-    offset -= speed;
-    const maxOffset = track.scrollWidth / 2;
-
-    if (Math.abs(offset) >= maxOffset) {
-      offset = 0;
-    }
-
-    track.style.transform = `translateX(${offset}px)`;
-    animationFrame = window.requestAnimationFrame(step);
-  };
-
-  const start = () => {
-    if (!animationFrame) {
-      animationFrame = window.requestAnimationFrame(step);
-    }
-  };
-
-  const stop = () => {
-    if (animationFrame) {
-      window.cancelAnimationFrame(animationFrame);
-      animationFrame = null;
-    }
-  };
-
-  slider.addEventListener("mouseenter", stop);
-  slider.addEventListener("mouseleave", start);
-  start();
+  return initVisibleMarquee({ slider, track, speed: 0.45 });
 }
 
 function createBrandCard(brand) {

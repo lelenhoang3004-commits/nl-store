@@ -5,8 +5,8 @@ import { createFeaturedProductsSection, initFeaturedProductsSection } from "../c
 import { createNewArrivalSection, initNewArrivalSection } from "../components/new-arrival/new-arrival.js";
 import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js";
 import { createCategoryShowcaseSection } from "../components/category-showcase/category-showcase.js";
-import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js";
-import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js";
+import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js?v=20261202-scroll-performance-v1";
+import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261202-scroll-performance-v1";
 import { getCachedPublicJson } from "../assets/js/public-catalog-cache.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (

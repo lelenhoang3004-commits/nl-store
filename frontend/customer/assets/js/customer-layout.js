@@ -2,7 +2,7 @@ import { createCustomerFooter } from "../../components/footer/footer.js?v=202607
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-scroll-stability";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-scroll-performance-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery-v2";
