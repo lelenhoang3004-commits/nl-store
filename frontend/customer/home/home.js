@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
+import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
 import { createHeroComponent, initHeroComponent } from "../components/hero/hero.js?v=20260730-hero-refresh";
 import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js";
 import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js";
@@ -98,10 +98,15 @@ function mapApiProduct(product = {}) {
   const price = Number(product.price || 0);
   const salePrice = product.salePrice ? Number(product.salePrice) : null;
   const finalPrice = salePrice || price;
+  const rawVariantCount = product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : undefined);
+  const variantMetadataPresent = product.hasVariantMetadata ?? product.has_variant_metadata ?? (
+    product.hasVariants !== undefined || product.has_variants !== undefined || rawVariantCount !== undefined
+  );
 
   return {
     id: product.id,
     name: product.name,
+    sku: product.sku || product.productSku || product.product_sku || "",
     category: product.categoryName || product.category_name || product.category?.name || "Sản phẩm",
     categoryId: product.categoryId ?? product.category_id ?? product.category?.id ?? null,
     categoryCode: product.categoryCode || product.category_code || product.category?.code || "",
@@ -127,8 +132,9 @@ function mapApiProduct(product = {}) {
     badge: salePrice ? "GIẢM GIÁ" : "MỚI",
     inStock: Number(product.stock || 0) > 0,
     stock: Number(product.stock || 0),
-    variantCount: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)),
-    hasVariants: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)) > 0,
+    variantCount: Number(rawVariantCount ?? 0),
+    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(rawVariantCount ?? 0) > 0),
+    hasVariantMetadata: Boolean(variantMetadataPresent),
     variants: Array.isArray(product.variants) ? product.variants : []
   };
 }

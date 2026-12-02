@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261201-add-to-cart-ux";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261202-instant-cart-v1";
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 
@@ -591,7 +591,16 @@ function initProductDetailInteractions(root, product, options = {}) {
       ...(galleryIsSelectable ? { selected_image_url: selectedImageUrl } : {})
     };
 
-    options.onAddToCart?.(payload);
+    const unitPrice = validation.variant
+      ? Number(validation.variant.salePrice ?? validation.variant.price ?? product.salePrice ?? product.price ?? 0)
+      : Number(product.salePrice ?? product.price ?? 0);
+    options.onAddToCart?.(payload, {
+      productName: product.name,
+      productSku: validation.variant?.sku || product.sku || "",
+      productImageUrl: selectedImageUrl || product.thumbnailUrl || product.imageUrl || "",
+      unitPrice,
+      productStock: validation.maxStock
+    });
   });
 
   buyNowButton?.addEventListener("click", () => {

@@ -17,6 +17,12 @@ const defaultProduct = {
 };
 
 export function normalizeProductCardData(product = {}) {
+  const rawVariantCount = product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : undefined);
+  const hasVariantMetadata = product.hasVariantMetadata ?? product.has_variant_metadata ?? (
+    product.hasVariants !== undefined
+    || product.has_variants !== undefined
+    || rawVariantCount !== undefined
+  );
   return {
     ...defaultProduct,
     ...product,
@@ -31,17 +37,14 @@ export function normalizeProductCardData(product = {}) {
     inStock: product.inStock ?? defaultProduct.inStock,
     stock: Number(product.stock ?? (product.inStock === false ? 0 : 1)),
     salePrice: product.salePrice ?? product.sale_price ?? null,
-    finalPrice: product.finalPrice ?? product.final_price ?? product.price ?? defaultProduct.price,
+    finalPrice: Number(product.finalPrice ?? product.final_price ?? product.salePrice ?? product.sale_price ?? product.price ?? defaultProduct.price),
     thumbnailUrl: globalThis.normalizeImageUrl?.(product.thumbnailUrl || product.thumbnail_url || product.image) ?? (product.thumbnailUrl || product.thumbnail_url || product.image || defaultProduct.image),
     imageUrl: globalThis.normalizeImageUrl?.(product.imageUrl || product.image_url || product.image) ?? (product.imageUrl || product.image_url || product.image || defaultProduct.image),
     selectedImageUrl: globalThis.normalizeImageUrl?.(product.selectedImageUrl || product.selected_image_url || product.image) ?? (product.selectedImageUrl || product.selected_image_url || product.image || defaultProduct.image),
-    variantCount: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)),
-    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)) > 0),
-    hasVariantMetadata: product.hasVariants !== undefined
-      || product.has_variants !== undefined
-      || product.variantCount !== undefined
-      || product.variant_count !== undefined
-      || Array.isArray(product.variants),
+    sku: product.sku ?? product.productSku ?? product.product_sku ?? "",
+    variantCount: Number(rawVariantCount ?? 0),
+    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(rawVariantCount ?? 0) > 0),
+    hasVariantMetadata: Boolean(hasVariantMetadata),
     isWishlist: Boolean(product.isWishlist),
     isCompare: Boolean(product.isCompare)
   };
@@ -59,6 +62,10 @@ export function createProductCard(product) {
 
   return `
     <article class="product-card ds-hover" data-product-card="${item.id}"
+      data-product-name="${escapeHtml(item.name)}"
+      data-product-sku="${escapeHtml(item.sku || "") }"
+      data-product-image-url="${escapeHtml(item.selectedImageUrl || item.image || "") }"
+      data-product-unit-price="${Number(item.finalPrice ?? item.price ?? 0)}"
       data-product-has-variant-metadata="${item.hasVariantMetadata ? "true" : "false"}"
       data-product-has-variants="${item.hasVariants ? "true" : "false"}"
       data-product-variant-count="${Number(item.variantCount || 0)}"

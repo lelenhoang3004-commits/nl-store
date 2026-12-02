@@ -266,9 +266,6 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
     assert.equal(await firstAddButton.isEnabled(), true, "the card stays interactive while the request is pending");
     assert.equal(await firstAddButton.getAttribute("aria-busy"), null);
     assert.equal(await firstAddButton.locator(".fa-spinner").count(), 0);
-    await firstAddButton.click();
-    await page.waitForTimeout(25);
-    assert.equal(postCount, 1, "repeated clicks on the same item must not create duplicate requests");
     releaseFirstAdd();
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "0");
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "0", "failed writes must rollback the optimistic badge");
@@ -544,7 +541,7 @@ test("concurrent add responses cannot let an older cart snapshot overwrite a new
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
 
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(cachedCart.totalQuantity, 2, "a late stale POST response must not replace the newer cached cart");
@@ -601,7 +598,7 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
     releaseInitialCartRead();
     await initialCartRead;
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(initialCartReadFinished, true, "the original GET eventually returns its stale empty snapshot");
@@ -739,7 +736,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, total: 0 } } };
     else if (url.pathname.endsWith("/cart")) {
       cartReads += 1;
-      if (cartReads === 3) {
+      if (cartReads === 2) {
         await cartVerificationFailure;
         return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Temporary QA cart failure" }) });
       }
@@ -770,7 +767,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     assert.equal(await nameInput.inputValue(), "QA name typed during verification");
     assert.equal(await page.locator("[data-cart-verification]").count(), 0, "successful verification should not leave a redundant status line");
-    assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, 4);
+    assert.equal(calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length, 3);
   } finally {
     releaseCartVerificationFailure();
     await context.close();
@@ -1270,7 +1267,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     assert.equal(await page.locator("[data-order-success-modal] [data-save-payment-qr]").count(), 1);
 
     const cachedItemsDuringSync = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     });
     assert.deepEqual(cachedItemsDuringSync, [22]);
@@ -1302,7 +1299,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     await page.waitForTimeout(1000);
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "server cart sync should keep unselected products");
     assert.deepEqual(await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery-v2", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     }), [22]);
   } finally {

@@ -1,11 +1,11 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
-import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261201-add-to-cart-ux";
-import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261201-add-to-cart-ux";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-navigation-v1";
+import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261202-instant-cart-v1";
+import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-cart-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery-v2";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-instant-cart-v1";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
@@ -106,7 +106,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261202-instant-navigation-v1");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261202-instant-cart-v1");
   return productDetailModulePromise;
 }
 
@@ -180,11 +180,6 @@ const layoutState = {
   },
   orderDetailPreview: null
 };
-let optimisticCartAddQuantity = 0;
-let activeCartAddCount = 0;
-let cartAddRequestsOverlapped = false;
-let cartAddBestResponse = null;
-const activeCartAddKeys = new Set();
 const activeCheckoutSubmissionAccounts = new Set();
 const activeCheckoutRecoveryAttempts = new Set();
 const confirmedCheckoutAttempts = new Set();
@@ -845,11 +840,7 @@ function renderHeader() {
 }
 
 function getHeaderCart() {
-  if (!optimisticCartAddQuantity) return layoutState.cart;
-  return {
-    ...layoutState.cart,
-    totalQuantity: Math.max(0, Number(layoutState.cart?.totalQuantity || 0) + optimisticCartAddQuantity)
-  };
+  return customerCart.getCachedCart() || layoutState.cart;
 }
 
 function syncCustomerCartBadge() {
@@ -1061,8 +1052,8 @@ async function renderProductDetailRoute(id) {
     const detailInit = initProductDetailPage(layoutState.main, id, {
       previewProduct,
       focusVariantSelection,
-      onAddToCart: async (payload) => {
-        await handleAddToCartPayload(payload);
+      onAddToCart: async (payload, productSnapshot) => {
+        await handleAddToCartPayload(payload, productSnapshot);
       },
       onBuyNow: (item) => {
         startBuyNowCheckout(item);
@@ -1518,9 +1509,14 @@ function mapApiProductForCard(product = {}) {
   const originalPrice = Number(product.price || 0);
   const hasSalePrice = product.salePrice !== null && product.salePrice !== undefined && Number(product.salePrice) < originalPrice;
   const price = hasSalePrice ? Number(product.salePrice) : originalPrice;
+  const rawVariantCount = product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : undefined);
+  const variantMetadataPresent = product.hasVariantMetadata ?? product.has_variant_metadata ?? (
+    product.hasVariants !== undefined || product.has_variants !== undefined || rawVariantCount !== undefined
+  );
   return {
     id: product.id,
     name: product.name || "",
+    sku: product.sku || product.productSku || product.product_sku || "",
     category: product.categoryName || product.category_name || "Sản phẩm",
     image: resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || ""),
     hoverImage: "",
@@ -1537,8 +1533,9 @@ function mapApiProductForCard(product = {}) {
     thumbnailUrl: resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || ""),
     imageUrl: resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || ""),
     selectedImageUrl: resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || ""),
-    variantCount: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)),
-    hasVariants: Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0)) > 0,
+    variantCount: Number(rawVariantCount ?? 0),
+    hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? Number(rawVariantCount ?? 0) > 0),
+    hasVariantMetadata: Boolean(variantMetadataPresent),
     variants: Array.isArray(product.variants) ? product.variants : []
   };
 }
@@ -2269,129 +2266,48 @@ function finishOAuthFailure(message) {
   renderHeader();
   renderRoute();
 }
-async function renderCartPage() {
+async function renderCartPage({ cacheOnly = false } = {}) {
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Giỏ hàng", `<div class="customer-cart-empty-state"><div class="customer-cart-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để xem và quản lý giỏ hàng của bạn.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
     return;
   }
 
+  const routeGeneration = customerRouteGeneration;
   const cachedCart = customerCart.getCachedCart();
   const cachedItems = Array.isArray(cachedCart?.items) ? cachedCart.items : [];
-  layoutState.main.innerHTML = renderPageShell("Giỏ hàng", cachedItems.length
-    ? renderCartCachePreview(cachedItems)
-    : renderCartSkeleton());
+  if (customerCart.hasPendingAdds()) {
+    layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartCachePreview(cachedItems, "Sản phẩm mới đang được đồng bộ với máy chủ…"));
+    return;
+  }
+
+  if (cachedCart) {
+    renderCartContents(cachedCart);
+    if (cacheOnly || customerCart.isCachedCartFresh()) return;
+    customerCart.load().then((cart) => {
+      if (routeGeneration !== customerRouteGeneration || currentRoute !== "cart" || customerCart.hasPendingAdds()) return;
+      renderCartContents(cart);
+    }).catch(() => {});
+    return;
+  }
+
+  if (cacheOnly) {
+    renderCartContents(createEmptyCart());
+    return;
+  }
+
+  layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartSkeleton());
 
   try {
     const cart = await customerCart.load();
-    layoutState.cart = cart;
-    renderHeader();
-
-    const items = Array.isArray(cart?.items) ? cart.items : [];
-
-    if (!items.length) {
-      layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartEmptyState());
+    if (routeGeneration !== customerRouteGeneration || currentRoute !== "cart") return;
+    if (customerCart.hasPendingAdds()) {
+      const pendingCart = customerCart.getCachedCart() || cart;
+      layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartCachePreview(pendingCart.items || [], "Sản phẩm mới đang được đồng bộ với máy chủ…"));
       return;
     }
-
-    const selectedItems = items.filter((item) => item.isSelected);
-    const selectedSubtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
-    const voucherSummary = getCartVoucherSummary(selectedSubtotal);
-    const discountAmount = Math.min(Number(voucherSummary.discountAmount || 0), selectedSubtotal);
-    const { eligibleAmount, shippingFee, vatAmount, grandTotal, freeShippingRemaining } = calculateCheckoutTotals(selectedSubtotal, discountAmount);
-    const selectedCount = selectedItems.length;
-
-    layoutState.main.innerHTML = renderPageShell("Giỏ hàng", `
-      <div class="customer-cart-shell">
-        <div class="customer-cart-layout">
-          <div class="customer-cart-list-column">
-            <div class="customer-cart-toolbar">
-              <label class="customer-cart-select-all">
-                <input type="checkbox" data-cart-select-all ${selectedCount === items.length ? "checked" : ""}>
-                <span>Chọn tất cả (${items.length} sản phẩm)</span>
-              </label>
-              <div class="customer-cart-toolbar-actions">
-                <div class="customer-cart-toolbar-meta">${selectedCount}/${items.length} &#273;ang ch&#7885;n</div>
-                <button class="customer-cart-bulk-delete" type="button" data-cart-remove-selected ${selectedCount ? "" : "disabled"}>
-                  <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
-                  <span>X&#243;a &#273;&#227; ch&#7885;n</span>
-                </button>
-              </div>
-            </div>
-            <div class="customer-cart-list">
-              ${items.map((item) => `
-                <article class="customer-cart-item">
-                  <label class="customer-cart-item-checkbox">
-                    <input type="checkbox" data-cart-select-item="${item.id}" ${item.isSelected ? "checked" : ""}>
-                  </label>
-                  <div class="customer-cart-item-media">
-                    <img src="${globalThis.FASHION_IMAGE_PLACEHOLDER}" data-product-image-src="${escapeHtml(resolveProductImageUrl(item.productImageUrl))}" alt="${escapeHtml(item.productName || "Sản phẩm")}" loading="lazy" decoding="async" data-product-image>
-                  </div>
-                  <div class="customer-cart-item-body">
-                    <div class="customer-cart-item-header">
-                      <div>
-                        <h3>${escapeHtml(item.productName || "Sản phẩm")}</h3>
-                        ${item.productSku ? `<p class="customer-cart-item-sku">SKU: ${escapeHtml(item.productSku)}</p>` : ""}
-                      </div>
-                      <button class="customer-cart-action-link" type="button" data-cart-remove="${item.id}">Xóa</button>
-                    </div>
-                    <div class="customer-cart-item-details">
-                      ${item.size ? `<span class="customer-cart-pill">Size ${escapeHtml(item.size)}</span>` : ""}
-                      ${item.color ? `<span class="customer-cart-pill">${escapeHtml(item.color)}</span>` : ""}
-                    </div>
-                    <div class="customer-cart-item-price-row">
-                      <div class="customer-cart-item-prices">
-                        <span class="customer-cart-price">${formatCurrency(item.unitPrice || 0)}</span>
-                        <span class="customer-cart-price-muted">${formatCurrency(Number(item.totalPrice || 0))}</span>
-                      </div>
-                      <div class="customer-cart-quantity" data-max-stock="${Number(item.variantStock || item.productStock || 0)}">
-                        <button class="customer-cart-quantity-btn" type="button" data-cart-qty-dec="${item.id}">−</button>
-                        <span>${Number(item.quantity || 0)}</span>
-                        <button class="customer-cart-quantity-btn" type="button" data-cart-qty-inc="${item.id}">+</button>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              `).join("")}
-            </div>
-          </div>
-
-          <aside class="customer-cart-summary-card">
-            <div class="customer-cart-summary-header">
-              <h2>Tóm tắt đơn hàng</h2>
-              <span class="customer-cart-summary-badge">${selectedCount} sản phẩm</span>
-            </div>
-
-            <div class="customer-cart-voucher">
-              <div class="customer-cart-voucher-title">Mã giảm giá</div>
-              <div class="customer-cart-voucher-input-row">
-                <input type="text" name="voucher" value="${escapeHtml(layoutState.cartVoucher.code)}" placeholder="Nhập mã giảm giá" data-cart-voucher-input>
-                <button class="customer-button secondary customer-cart-voucher-button" type="button" data-cart-voucher-apply>Áp dụng</button>
-              </div>
-              <div class="customer-cart-voucher-message ${voucherSummary.status === "success" ? "is-success" : voucherSummary.status === "error" ? "is-error" : ""}" data-cart-voucher-message>${escapeHtml(voucherSummary.message || "Nhập mã để nhận ưu đãi")}</div>
-            </div>
-
-            <div class="customer-cart-summary-lines">
-              <div><span>Tạm tính</span><strong>${formatCurrency(selectedSubtotal)}</strong></div>
-              <div><span>Giảm giá</span><strong>${formatCurrency(discountAmount)}</strong></div>
-              <div><span>Thu&#7871; VAT (10%)</span><strong>&#272;&#227; g&#7891;m ${formatCurrency(vatAmount)}</strong></div>
-              <div><span>Phí vận chuyển</span><strong>${formatShippingFee(shippingFee)}</strong></div>
-              ${freeShippingRemaining > 0 ? `<div class="customer-checkout-free-shipping-hint"><span>Mua thêm ${formatCurrency(freeShippingRemaining)} để được miễn phí vận chuyển</span></div>` : ""}
-            </div>
-
-            <div class="customer-cart-summary-total">
-              <span>Tổng thanh toán</span>
-              <strong>${formatCurrency(grandTotal)}</strong>
-            </div>
-
-            <button class="customer-button customer-cart-checkout-btn" type="button" data-cart-checkout>Tiến hành thanh toán</button>
-            <a class="customer-cart-secondary-link" href="#home">Tiếp tục mua sắm</a>
-          </aside>
-        </div>
-      </div>
-    `);
-
-    bindCartPageEvents();
+    renderCartContents(cart);
   } catch (error) {
+    if (routeGeneration !== customerRouteGeneration || currentRoute !== "cart") return;
     const cachedItems = Array.isArray(cachedCart?.items) ? cachedCart.items : [];
     layoutState.main.innerHTML = renderPageShell("Giỏ hàng", cachedItems.length ? `
       ${renderCartCachePreview(cachedItems, "Chưa đồng bộ được giỏ hàng. Đây là bản xem trước gần nhất; hãy thử tải lại trước khi thao tác.")}
@@ -2412,12 +2328,116 @@ async function renderCartPage() {
   }
 }
 
+function renderCartContents(cart) {
+  layoutState.cart = cart || createEmptyCart();
+  renderHeader();
+  const items = Array.isArray(layoutState.cart.items) ? layoutState.cart.items : [];
+
+  if (!items.length) {
+    layoutState.main.innerHTML = renderPageShell("Giỏ hàng", renderCartEmptyState());
+    return;
+  }
+
+  const selectedItems = items.filter((item) => item.isSelected);
+  const selectedSubtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
+  const voucherSummary = getCartVoucherSummary(selectedSubtotal);
+  const discountAmount = Math.min(Number(voucherSummary.discountAmount || 0), selectedSubtotal);
+  const { shippingFee, vatAmount, grandTotal, freeShippingRemaining } = calculateCheckoutTotals(selectedSubtotal, discountAmount);
+  const selectedCount = selectedItems.length;
+
+  layoutState.main.innerHTML = renderPageShell("Giỏ hàng", `
+    <div class="customer-cart-shell">
+      <div class="customer-cart-layout">
+        <div class="customer-cart-list-column">
+          <div class="customer-cart-toolbar">
+            <label class="customer-cart-select-all">
+              <input type="checkbox" data-cart-select-all ${selectedCount === items.length ? "checked" : ""}>
+              <span>Chọn tất cả (${items.length} sản phẩm)</span>
+            </label>
+            <div class="customer-cart-toolbar-actions">
+              <div class="customer-cart-toolbar-meta">${selectedCount}/${items.length} &#273;ang ch&#7885;n</div>
+              <button class="customer-cart-bulk-delete" type="button" data-cart-remove-selected ${selectedCount ? "" : "disabled"}>
+                <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                <span>X&#243;a &#273;&#227; ch&#7885;n</span>
+              </button>
+            </div>
+          </div>
+          <div class="customer-cart-list">
+            ${items.map((item) => `
+              <article class="customer-cart-item" data-cart-item data-product-id="${escapeHtml(item.productId ?? item.product_id ?? "")}">
+                <label class="customer-cart-item-checkbox">
+                  <input type="checkbox" data-cart-select-item="${escapeHtml(item.id)}" ${item.isSelected ? "checked" : ""}>
+                </label>
+                <div class="customer-cart-item-media">
+                  <img src="${globalThis.FASHION_IMAGE_PLACEHOLDER}" data-product-image-src="${escapeHtml(resolveProductImageUrl(item.productImageUrl))}" alt="${escapeHtml(item.productName || "Sản phẩm")}" loading="lazy" decoding="async" data-product-image>
+                </div>
+                <div class="customer-cart-item-body">
+                  <div class="customer-cart-item-header">
+                    <div>
+                      <h3>${escapeHtml(item.productName || "Sản phẩm")}</h3>
+                      ${item.isOptimistic ? `<small class="customer-cart-item-sync-status" data-cart-item-pending>Đang đồng bộ</small>` : item.productSku ? `<p class="customer-cart-item-sku">SKU: ${escapeHtml(item.productSku)}</p>` : ""}
+                    </div>
+                    ${item.isOptimistic ? "" : `<button class="customer-cart-action-link" type="button" data-cart-remove="${escapeHtml(item.id)}">Xóa</button>`}
+                  </div>
+                  <div class="customer-cart-item-details">
+                    ${item.size ? `<span class="customer-cart-pill">Size ${escapeHtml(item.size)}</span>` : ""}
+                    ${item.color ? `<span class="customer-cart-pill">${escapeHtml(item.color)}</span>` : ""}
+                  </div>
+                  <div class="customer-cart-item-price-row">
+                    <div class="customer-cart-item-prices">
+                      <span class="customer-cart-price">${formatCurrency(item.unitPrice || 0)}</span>
+                      <span class="customer-cart-price-muted">${formatCurrency(Number(item.totalPrice || 0))}</span>
+                    </div>
+                    <div class="customer-cart-quantity" data-max-stock="${Number(item.variantStock || item.productStock || 0)}">
+                      ${item.isOptimistic ? `<span data-cart-optimistic-quantity>× ${Number(item.quantity || 0)}</span>` : `<button class="customer-cart-quantity-btn" type="button" data-cart-qty-dec="${escapeHtml(item.id)}">−</button><span>${Number(item.quantity || 0)}</span><button class="customer-cart-quantity-btn" type="button" data-cart-qty-inc="${escapeHtml(item.id)}">+</button>`}
+                    </div>
+                  </div>
+                </div>
+              </article>
+            `).join("")}
+          </div>
+        </div>
+
+        <aside class="customer-cart-summary-card">
+          <div class="customer-cart-summary-header">
+            <h2>Tóm tắt đơn hàng</h2>
+            <span class="customer-cart-summary-badge">${selectedCount} sản phẩm</span>
+          </div>
+          <div class="customer-cart-voucher">
+            <div class="customer-cart-voucher-title">Mã giảm giá</div>
+            <div class="customer-cart-voucher-input-row">
+              <input type="text" name="voucher" value="${escapeHtml(layoutState.cartVoucher.code)}" placeholder="Nhập mã giảm giá" data-cart-voucher-input>
+              <button class="customer-button secondary customer-cart-voucher-button" type="button" data-cart-voucher-apply>Áp dụng</button>
+            </div>
+            <div class="customer-cart-voucher-message ${voucherSummary.status === "success" ? "is-success" : voucherSummary.status === "error" ? "is-error" : ""}" data-cart-voucher-message>${escapeHtml(voucherSummary.message || "Nhập mã để nhận ưu đãi")}</div>
+          </div>
+          <div class="customer-cart-summary-lines">
+            <div><span>Tạm tính</span><strong>${formatCurrency(selectedSubtotal)}</strong></div>
+            <div><span>Giảm giá</span><strong>${formatCurrency(discountAmount)}</strong></div>
+            <div><span>Thu&#7871; VAT (10%)</span><strong>&#272;&#227; g&#7891;m ${formatCurrency(vatAmount)}</strong></div>
+            <div><span>Phí vận chuyển</span><strong>${formatShippingFee(shippingFee)}</strong></div>
+            ${freeShippingRemaining > 0 ? `<div class="customer-checkout-free-shipping-hint"><span>Mua thêm ${formatCurrency(freeShippingRemaining)} để được miễn phí vận chuyển</span></div>` : ""}
+          </div>
+          <div class="customer-cart-summary-total">
+            <span>Tổng thanh toán</span>
+            <strong>${formatCurrency(grandTotal)}</strong>
+          </div>
+          <button class="customer-button customer-cart-checkout-btn" type="button" data-cart-checkout>Tiến hành thanh toán</button>
+          <a class="customer-cart-secondary-link" href="#home">Tiếp tục mua sắm</a>
+        </aside>
+      </div>
+    </div>
+  `);
+  bindCartPageEvents();
+}
+
 function renderCartCachePreview(items, status = "Đang đồng bộ bản xem trước với giỏ hàng hiện tại…") {
+  const hasOptimisticItems = items.some((item) => item.isOptimistic);
   return `
     <section class="customer-cart-cache-preview" data-cart-cache-preview aria-live="polite">
-      <p class="customer-cart-cache-status"><span class="customer-cart-cache-spinner" aria-hidden="true"></span>${escapeHtml(status)}</p>
+      <p class="customer-cart-cache-status">${hasOptimisticItems ? "" : '<span class="customer-cart-cache-spinner" aria-hidden="true"></span>'}${escapeHtml(status)}</p>
       <h2>Giỏ hàng gần đây</h2>
-      <ul>${items.map((item) => `<li><span>${escapeHtml(item.productName || "Sản phẩm")}</span><strong>× ${Math.max(0, Number(item.quantity) || 0)}</strong></li>`).join("")}</ul>
+      <ul>${items.map((item) => `<li${item.isOptimistic ? ' data-cart-optimistic-item="true"' : ""}><span>${escapeHtml(item.productName || "Sản phẩm")}${item.isOptimistic ? '<small class="customer-cart-item-sync-status">Đang đồng bộ</small>' : ""}</span><strong>× ${Math.max(0, Number(item.quantity) || 0)}</strong></li>`).join("")}</ul>
     </section>
   `;
 }
@@ -5898,11 +5918,16 @@ function mapWishlistProductForCard(product = {}) {
   const price = Number(product.salePrice ?? product.sale_price ?? product.price ?? product.unitPrice ?? 0);
   const originalPrice = Number(product.price ?? product.unitPrice ?? product.comparePrice ?? product.sale_price ?? 0);
   const discount = originalPrice > price ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0;
-  const variantCount = Number(product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : 0));
+  const rawVariantCount = product.variantCount ?? product.variant_count ?? (Array.isArray(product.variants) ? product.variants.length : undefined);
+  const variantCount = Number(rawVariantCount ?? 0);
+  const variantMetadataPresent = product.hasVariantMetadata ?? product.has_variant_metadata ?? (
+    product.hasVariants !== undefined || product.has_variants !== undefined || rawVariantCount !== undefined
+  );
 
   return {
     id: product.id || product.product_id || product.productId || "",
     name: product.name || product.productName || product.product_name || "",
+    sku: product.sku || product.productSku || product.product_sku || "",
     category: product.categoryName || product.category || product.category_name || "Sản phẩm",
     image: resolveProductImageUrl(product.thumbnailUrl || product.thumbnail_url || product.imageUrl || product.productImageUrl || ""),
     hoverImage: "",
@@ -5916,6 +5941,7 @@ function mapWishlistProductForCard(product = {}) {
     stock: Number(product.stock || product.stock_qty || product.quantity || 0),
     variantCount,
     hasVariants: Boolean(product.hasVariants ?? product.has_variants ?? variantCount > 0),
+    hasVariantMetadata: Boolean(variantMetadataPresent),
     variants: Array.isArray(product.variants) ? product.variants : [],
     isWishlist: true
   };
@@ -6091,10 +6117,18 @@ async function handleAddToCart(productId, button = null) {
     return;
   }
 
+  const productSnapshot = productCard ? {
+    productName: productCard.dataset.productName || productCard.querySelector("h3")?.textContent?.trim() || "Sản phẩm",
+    productSku: productCard.dataset.productSku || "",
+    productImageUrl: productCard.dataset.productImageUrl || productCard.querySelector("[data-product-image-src]")?.dataset.productImageSrc || "",
+    unitPrice: Number(productCard.dataset.productUnitPrice || 0),
+    productStock
+  } : null;
+
   await handleAddToCartPayload({
     productId,
     quantity: 1
-  });
+  }, productSnapshot);
 }
 
 async function handleProductCardBuyNow(button) {
@@ -6492,56 +6526,46 @@ function mapBuyNowItemForCheckout(item = {}) {
   };
 }
 
-async function handleAddToCartPayload(payload) {
+async function handleAddToCartPayload(payload, productSnapshot = null) {
   if (!customerAuth.isAuthenticated()) {
     notifyError("Vui lòng đăng nhập trước khi thêm vào giỏ hàng.");
     navigateToRoute('login');
     return;
   }
 
-  const quantity = Number(payload?.quantity || 1);
-  const addKey = [payload?.productId ?? payload?.product_id, payload?.variantId ?? payload?.variant_id ?? "base", payload?.size || "", payload?.color || ""].join("|");
-  if (activeCartAddKeys.has(addKey)) return;
-
-  if (activeCartAddCount === 0) {
-    cartAddRequestsOverlapped = false;
-    cartAddBestResponse = null;
-  } else {
-    cartAddRequestsOverlapped = true;
+  const productId = payload?.productId ?? payload?.product_id;
+  const catalogProduct = productSnapshot || findCustomerProductPreview(String(productId || "")) || {};
+  const optimisticOperation = customerCart.beginOptimisticAdd(payload, catalogProduct);
+  if (!optimisticOperation) {
+    notifyError("Không thể xác định sản phẩm để thêm vào giỏ hàng.");
+    return;
   }
-
-  activeCartAddKeys.add(addKey);
-  activeCartAddCount += 1;
-  const optimisticQuantity = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
-  optimisticCartAddQuantity += optimisticQuantity;
+  layoutState.cart = customerCart.getCachedCart() || layoutState.cart;
   syncCustomerCartBadge();
 
   try {
-    const confirmedCart = await customerCart.addItem(payload);
-    if (cartAddRequestsOverlapped) {
-      if (!cartAddBestResponse || getCartTotalQuantity(confirmedCart) >= getCartTotalQuantity(cartAddBestResponse)) {
-        cartAddBestResponse = confirmedCart;
+    const confirmedCart = await customerCart.addItem(payload, { optimisticOperation });
+    if (customerCart.getCurrentAccountId() !== optimisticOperation.accountId) {
+      syncCustomerCartBadge();
+      return;
+    }
+    layoutState.cart = customerCart.getCachedCart() || confirmedCart;
+    syncCustomerCartBadge();
+    notifySuccess("Đã thêm sản phẩm vào giỏ hàng.");
+    if (currentRoute === "cart") renderCartPage({ cacheOnly: true });
+  } catch (error) {
+    customerCart.rollbackOptimisticAdd(optimisticOperation);
+    if (customerCart.getCurrentAccountId() === optimisticOperation.accountId) {
+      layoutState.cart = customerCart.getCachedCart() || layoutState.cart;
+      syncCustomerCartBadge();
+      if (error?.code !== "CART_ACCOUNT_CHANGED") notifyError(getCartErrorMessage(error));
+      if (currentRoute === "cart") {
+        if (customerCart.getCachedCart()) renderCartPage({ cacheOnly: true });
+        else renderCartPage();
       }
     } else {
-      layoutState.cart = confirmedCart;
-      optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - optimisticQuantity);
+      syncCustomerCartBadge();
     }
-    notifySuccess("Đã thêm sản phẩm vào giỏ hàng.");
-  } catch (error) {
-    optimisticCartAddQuantity = Math.max(0, optimisticCartAddQuantity - optimisticQuantity);
-    notifyError(getCartErrorMessage(error));
-  } finally {
-    activeCartAddKeys.delete(addKey);
-    activeCartAddCount = Math.max(0, activeCartAddCount - 1);
-    if (activeCartAddCount === 0) {
-      if (cartAddRequestsOverlapped && cartAddBestResponse) {
-        layoutState.cart = cartAddBestResponse;
-        optimisticCartAddQuantity = 0;
-      }
-      cartAddRequestsOverlapped = false;
-      cartAddBestResponse = null;
-    }
-    syncCustomerCartBadge();
   }
 }
 

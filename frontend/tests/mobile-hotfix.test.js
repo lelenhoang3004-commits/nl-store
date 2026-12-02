@@ -114,7 +114,7 @@ test("admin product pagination follows filtered product metadata", async () => {
   });
 });
 
-test("cached customer cart appears before a delayed revalidation and stays account scoped", async () => {
+test("a fresh cached customer cart appears immediately without a redundant revalidation", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   let cartReads = 0;
   try {
@@ -129,7 +129,6 @@ test("cached customer cart appears before a delayed revalidation and stays accou
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/cart") && route.request().method() === "GET") {
         cartReads += 1;
-        if (cartReads > 1) await new Promise((resolve) => setTimeout(resolve, 900));
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -145,11 +144,10 @@ test("cached customer cart appears before a delayed revalidation and stays accou
     await page.evaluate(() => { window.location.hash = "#home"; });
     await page.waitForFunction(() => location.hash === "#home");
     await page.evaluate(() => { window.location.hash = "#cart"; });
-    await page.locator("[data-cart-cache-preview]").waitFor({ state: "visible", timeout: 500 });
-    assert.match(await page.locator("[data-cart-cache-preview]").innerText(), /Áo mock trong giỏ/);
+    await page.locator(".customer-cart-item:not(.customer-cart-skeleton-item)").waitFor({ state: "visible", timeout: 500 });
+    assert.match(await page.locator(".customer-cart-item").innerText(), /Áo mock trong giỏ/);
     assert.equal(await page.locator(".customer-cart-empty-state").count(), 0);
-    await page.locator(".customer-cart-item:not(.customer-cart-skeleton-item)").waitFor({ timeout: 3000 });
-    assert.equal(cartReads, 2);
+    assert.equal(cartReads, 1, "a fresh cached cart does not trigger an unnecessary GET");
   } finally {
     await context.close();
   }
@@ -188,7 +186,7 @@ test("a delayed cart response from a previous account cannot replace the current
     await initialCartRead;
     await page.waitForTimeout(50);
     const result = await page.evaluate(async () => {
-      const moduleUrl = new URL("./assets/js/customer-cart.js?v=20261202-checkout-recovery", location.href);
+      const moduleUrl = new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href);
       const { customerCart } = await import(moduleUrl.href);
       const oldAccountRequest = customerCart.load();
       localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 88, fullName: "Second Customer" }));
