@@ -2691,6 +2691,99 @@
   gap: 12px;
 }
 
+.customer-address-book .customer-profile-note { margin: 6px 0 0; }
+.customer-address-list { display: grid; gap: 12px; margin-top: 18px; }
+.customer-address-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffffff, #f8fbff);
+}
+.customer-address-row-main { display: grid; gap: 7px; min-width: 0; }
+.customer-address-row-main > strong { color: #111827; font-size: 1rem; }
+.customer-address-row-main > span,
+.customer-address-row-main p { margin: 0; color: #64748b; overflow-wrap: anywhere; }
+.customer-address-row-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.customer-address-type,
+.customer-address-default {
+  width: fit-content;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: .76rem;
+  font-weight: 800;
+}
+.customer-address-default { color: #047857; background: #ecfdf5; }
+.customer-address-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; flex: 0 0 auto; }
+.customer-address-row-actions button {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: #2563eb;
+  font-weight: 750;
+  cursor: pointer;
+}
+.customer-address-row-actions button:last-child { color: #b91c1c; }
+.customer-profile-form .customer-address-default-choice {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  justify-content: start;
+}
+.customer-profile-form .customer-address-default-choice input { width: 18px; min-height: 18px; }
+
+.customer-checkout-saved-address {
+  padding: 17px 18px;
+  border: 1px solid rgba(37, 99, 235, .2);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #f8fbff, #eff6ff);
+}
+.customer-checkout-saved-address[hidden],
+.customer-checkout-address-actions[hidden],
+.customer-checkout-map-section[hidden],
+.customer-checkout-grid[data-checkout-address-fields][hidden] { display: none !important; }
+.customer-checkout-saved-address-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: #1d4ed8; }
+.customer-checkout-saved-address-heading i { color: #ef4444; }
+.customer-checkout-saved-address-heading > span,
+.customer-checkout-saved-address-heading > b {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #475569;
+  font-size: .75rem;
+}
+.customer-checkout-saved-address-heading > b { color: #047857; background: #ecfdf5; }
+.customer-checkout-saved-address-body { display: grid; gap: 5px; margin-top: 10px; }
+.customer-checkout-saved-address-body > strong { color: #111827; }
+.customer-checkout-saved-address-body > span,
+.customer-checkout-saved-address-body p { margin: 0; color: #475569; overflow-wrap: anywhere; }
+.customer-checkout-address-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.customer-address-choice-list { display: grid; gap: 10px; overflow: auto; padding: 4px 2px 8px; }
+.customer-address-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  background: #ffffff;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.customer-address-choice:hover,
+.customer-address-choice:focus-visible { border-color: #93c5fd; background: #f8fbff; }
+.customer-address-choice span { display: grid; gap: 5px; min-width: 0; }
+.customer-address-choice strong { color: #1d4ed8; }
+.customer-address-choice b { color: #111827; }
+.customer-address-choice small { color: #64748b; overflow-wrap: anywhere; }
+.customer-address-choice > i { color: #94a3b8; }
+
 .customer-profile-info,
 .customer-profile-list,
 .customer-profile-payment-list {
@@ -2973,10 +3066,13 @@
   .customer-profile-info div,
   .customer-profile-linked-row,
   .customer-profile-payment-row,
+  .customer-address-row,
   .customer-profile-modal-actions {
     align-items: stretch;
     flex-direction: column;
   }
+
+  .customer-address-row-actions { justify-content: flex-start; }
 
   .auth-login-page {
     padding: 18px 0 28px;

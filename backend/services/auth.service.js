@@ -12,13 +12,15 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/
 import { parseDurationToMs } from "../utils/duration.util.js";
 import { logger } from "../utils/logger.util.js";
 import { sendMail } from "../utils/smtp-mailer.util.js";
+import { CustomerAddressService } from "./customer-address.service.js";
 
 export class AuthService extends BaseService {
-  constructor(repository = new AuthRepository(), userService = new UserService(), notificationService = new NotificationService(), mailSender = sendMail) {
+  constructor(repository = new AuthRepository(), userService = new UserService(), notificationService = new NotificationService(), mailSender = sendMail, addressService = new CustomerAddressService()) {
     super(repository);
     this.userService = userService;
     this.notificationService = notificationService;
     this.mailSender = mailSender;
+    this.addressService = addressService;
   }
 
   async register(payload) {
@@ -28,9 +30,26 @@ export class AuthService extends BaseService {
     }
     const user = await this.userService.createUser({
       email: normalizedEmail, fullName: String(payload.fullName).trim(), phone: normalizePhone(payload.phone),
-      address: { line1: String(payload.address || "").trim(), country: "Vietnam" }, password: payload.password,
+      address: {
+        line1: String(payload.shippingAddress?.detailAddress || payload.address || "").trim(),
+        provinceCode: payload.shippingAddress?.provinceCode || null,
+        provinceName: payload.shippingAddress?.provinceName || null,
+        wardCode: payload.shippingAddress?.wardCode || null,
+        wardName: payload.shippingAddress?.wardName || null,
+        country: "Vietnam"
+      }, password: payload.password,
       role: AUTH_ROLES.CUSTOMER, permissions: [], status: "active"
     });
+    if (this.addressService?.ensureDefaultFromRegistration) {
+      try {
+        await this.addressService.ensureDefaultFromRegistration(user, payload.shippingAddress);
+      } catch (error) {
+        logger.warn("Customer registered but their default address could not be saved.", {
+          userId: user.id,
+          code: error?.code || "ADDRESS_SAVE_FAILED"
+        });
+      }
+    }
     await this.notificationService.notifyAdmin({
       type: "user",
       title: "Khách hàng mới đăng ký",

@@ -5,6 +5,7 @@
 import { Router } from "express";
 import { AUTH_PERMISSIONS } from "../config/auth.config.js";
 import { UserController } from "../controllers/user.controller.js";
+import { CustomerAddressController } from "../controllers/customer-address.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorizePermissions } from "../middleware/permission.middleware.js";
 import { handleUploadError, uploadImage } from "../middleware/upload.middleware.js";
@@ -19,15 +20,25 @@ import {
   validateUserIdRequest,
   validateUserListRequest
 } from "../validators/user.validator.js";
+import {
+  validateCustomerAddressIdRequest,
+  validateCustomerAddressRequest
+} from "../validators/customer-address.validator.js";
 
 const router = Router();
 const userController = new UserController();
+const customerAddressController = new CustomerAddressController();
 
 router.use(authenticate);
 
 router.get("/profile", userController.profile);
 router.put("/profile", validateRequest(validateProfileUpdateRequest), userController.updateProfile);
 router.patch("/profile", validateRequest(validateProfileUpdateRequest), userController.updateProfile);
+router.get("/profile/addresses", customerAddressController.index);
+router.post("/profile/addresses", validateRequest(validateCustomerAddressRequest), customerAddressController.store);
+router.put("/profile/addresses/:addressId", validateRequest(validateCustomerAddressIdRequest), validateRequest(validateCustomerAddressRequest), customerAddressController.update);
+router.patch("/profile/addresses/:addressId/default", validateRequest(validateCustomerAddressIdRequest), customerAddressController.setDefault);
+router.delete("/profile/addresses/:addressId", validateRequest(validateCustomerAddressIdRequest), customerAddressController.destroy);
 router.post("/profile/avatar", uploadImage.single("avatar"), handleUploadError, userController.uploadAvatar);
 router.put("/profile/password", validateRequest(validateChangePasswordRequest), userController.changePassword);
 router.post("/profile/set-password", validateRequest(validateSetPasswordRequest), userController.setPassword);

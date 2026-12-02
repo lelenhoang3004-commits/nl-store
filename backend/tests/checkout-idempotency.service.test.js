@@ -8,10 +8,10 @@ import { createCheckoutAttemptOrderCode } from "../utils/idempotency.util.js";
 
 const idempotencyKey = "12345678-1234-4234-8234-123456789012";
 
-function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, idempotencyEnabled = true } = {}) {
+function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, idempotencyEnabled = true, addressService = null } = {}) {
   const records = new Map();
   const attemptOrders = new Map();
-  const calls = { orders: 0, orderAttempts: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0, cartReads: 0 };
+  const calls = { orders: 0, orderAttempts: 0, paymentTransactions: 0, stockUpdates: 0, notifications: 0, idempotencyClaims: 0, idempotencyCompleted: 0, cartReads: 0, transactionCommitted: false };
   const order = {
     toJSON: () => ({ id: 501, orderCode: "ORD-QA-501", customerId: 9, paymentMethod: "cod", grandTotal: 280000 })
   };
@@ -72,8 +72,13 @@ function buildCheckoutService({ stockResult = { stock: 2, name: "QA item" }, ide
     {},
     { async notifyAdminMany(payloads) { calls.notifications += payloads.length; } },
     idempotencyRepository,
-    async (callback) => callback({}),
-    idempotencyEnabled
+    async (callback) => {
+      const result = await callback({});
+      calls.transactionCommitted = true;
+      return result;
+    },
+    idempotencyEnabled,
+    addressService
   );
   return { service, calls };
 }
@@ -101,6 +106,38 @@ test("same checkout idempotency key replays the original order without repeating
   assert.equal(calls.stockUpdates, 1);
   assert.equal(calls.notifications, 3);
   assert.equal(calls.cartReads, 0, "idempotent replay should not reload the cart after order creation");
+});
+
+test("successful checkout saves a first default address only after the order transaction commits", async () => {
+  let savedAddress = null;
+  let serviceCalls = 0;
+  const { service, calls } = buildCheckoutService({
+    addressService: {
+      async ensureDefaultFromCheckout(userId, payload) {
+        serviceCalls += 1;
+        assert.equal(calls.transactionCommitted, true);
+        savedAddress = { userId, payload };
+      }
+    }
+  });
+  const payload = {
+    ...checkoutPayload,
+    shippingAddress: {
+      detail_address: "QA address",
+      province_code: "79",
+      province_name: "Ho Chi Minh",
+      ward_code: "26734",
+      ward_name: "Ben Nghe",
+      full_address: "QA address, Ben Nghe, Ho Chi Minh"
+    }
+  };
+
+  await service.checkout(9, payload, idempotencyKey);
+
+  assert.equal(serviceCalls, 1);
+  assert.equal(savedAddress.userId, 9);
+  assert.equal(savedAddress.payload.shippingAddress.province_code, "79");
+  assert.equal(savedAddress.payload.customerEmail, checkoutPayload.customerEmail);
 });
 
 test("reusing an idempotency key with changed checkout details returns conflict", async () => {

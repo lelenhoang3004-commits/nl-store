@@ -15,9 +15,10 @@ import { normalizeOptionalString } from "../utils/string.util.js";
 import { createCheckoutAttemptOrderCode, createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
+import { logger } from "../utils/logger.util.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
@@ -25,6 +26,7 @@ export class CartService extends BaseService {
     this.idempotencyRepository = idempotencyRepository;
     this.transactionRunner = transactionRunner;
     this.idempotencyEnabled = idempotencyEnabled;
+    this.addressService = addressService;
   }
 
   async getCart(userId) {
@@ -521,6 +523,20 @@ export class CartService extends BaseService {
       return { ...replay, idempotentReplay: true };
     }
 
+    if (this.addressService && typeof this.addressService.ensureDefaultFromCheckout === "function") {
+      try {
+        await this.addressService.ensureDefaultFromCheckout(userId, normalizedPayload);
+      } catch (error) {
+        // The order is already committed. Address persistence must not turn it
+        // into a retryable checkout failure.
+        logger.warn("Order succeeded but default shipping address could not be saved.", {
+          userId,
+          orderId: createdOrderId,
+          code: error?.code || "ADDRESS_SAVE_FAILED"
+        });
+      }
+    }
+
     return {
       ...resultPayload,
       idempotentReplay: false
@@ -616,6 +632,8 @@ export class CartService extends BaseService {
         province_name: normalizeOptionalString(shippingAddress.province_name || shippingAddress.province || shippingAddress.city),
         ward_code: normalizeOptionalString(shippingAddress.ward_code),
         ward_name: normalizeOptionalString(shippingAddress.ward_name || shippingAddress.ward),
+        email: normalizeOptionalString(shippingAddress.email || payload.customerEmail)?.toLowerCase() || null,
+        label: normalizeOptionalString(shippingAddress.label || "home"),
         full_address: fullAddress,
         country: normalizeOptionalString(shippingAddress.country) || "Vietnam"
       },

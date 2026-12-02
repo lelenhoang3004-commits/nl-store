@@ -14,6 +14,16 @@ export function validateRegisterRequest({ body }) {
   if (body.password !== body.confirmPassword) errors.push(createValidationError("confirmPassword", "Mật khẩu xác nhận không khớp.", "body", "PASSWORD_CONFIRMATION_MISMATCH"));
   if (body.acceptTerms !== true) errors.push(createValidationError("acceptTerms", "Bạn cần đồng ý với điều khoản sử dụng.", "body", "TERMS_NOT_ACCEPTED"));
   const addressError = validateRequired(body.address, "address", "body"); if (addressError) errors.push(addressError);
+  if (body.shippingAddress !== undefined) {
+    if (!body.shippingAddress || typeof body.shippingAddress !== "object" || Array.isArray(body.shippingAddress)) {
+      errors.push(createValidationError("shippingAddress", "shippingAddress must be an object.", "body", "INVALID_SHIPPING_ADDRESS"));
+    } else {
+      ["detailAddress", "provinceCode", "provinceName", "wardCode", "wardName"].forEach((field) => {
+        const error = validateRequired(body.shippingAddress[field], `shippingAddress.${field}`, "body");
+        if (error) errors.push(error);
+      });
+    }
+  }
   return mergeValidationResults([validateEmail(body.email, { required: true }), validatePhone(body.phone, { required: true, country: "VN" }), validatePassword(body.password, { required: true, strong: true }), createValidationResult(errors)]);
 }
 export function validateSendOtpRequest({ body }) { return validatePhone(body.phone, { required: true, country: "VN" }); }

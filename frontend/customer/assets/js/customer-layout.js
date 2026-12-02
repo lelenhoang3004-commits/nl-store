@@ -4,6 +4,7 @@ import { createProductCard, initProductCard } from "../../components/product-car
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-cart-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
+import { customerAddressBook } from "./customer-address-book.js?v=20261202-address-book-v1";
 import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-instant-cart-v1";
@@ -1949,6 +1950,11 @@ const REGISTER_FIELD_MESSAGES = Object.freeze({
   genericRegister: "Không thể đăng ký tài khoản lúc này. Vui lòng thử lại sau."
 });
 
+const REGISTER_LOCATION_MESSAGES = Object.freeze({
+  provinceRequired: "Vui lòng chọn tỉnh/thành phố.",
+  wardRequired: "Vui lòng chọn phường/xã."
+});
+
 function isRegisterPasswordValid(password) { return REGISTER_PASSWORD_PATTERN.test(String(password || "")); }
 function normalizeRegisterPhone(phone) { return String(phone || "").replace(/[\s.-]/g, "").trim(); }
 function isRegisterAddressValid(address) {
@@ -1969,7 +1975,7 @@ function resetRegisterFieldErrors(form) {
   const passwordHelp = form.querySelector("[data-register-password-help]");
   if (passwordHelp) { passwordHelp.textContent = REGISTER_PASSWORD_HELP_TEXT; passwordHelp.removeAttribute("data-field-error"); }
   form.querySelectorAll(".is-invalid, .is-valid").forEach((node) => node.classList.remove("is-invalid", "is-valid"));
-  form.querySelectorAll(".auth-input-shell input, .auth-terms input").forEach((input) => { input.setCustomValidity(""); input.removeAttribute("aria-invalid"); });
+  form.querySelectorAll(".auth-input-shell input, .auth-field select, .auth-terms input").forEach((input) => { input.setCustomValidity(""); input.removeAttribute("aria-invalid"); });
   form.querySelector("[data-auth-message]")?.setAttribute("hidden", "");
 }
 function clearRegisterFieldError(form, field) {
@@ -2010,7 +2016,24 @@ function updateRegisterConfirmState(form, options = {}) {
 }
 function getRegisterPayload(form) {
   const data = new FormData(form);
-  return { fullName: String(data.get("fullName") || "").trim(), phone: normalizeRegisterPhone(data.get("phone")), address: String(data.get("address") || "").trim(), email: String(data.get("email") || "").trim(), password: String(data.get("password") || ""), confirmPassword: String(data.get("confirmPassword") || ""), acceptTerms: Boolean(data.get("acceptTerms")) };
+  const provinceSelect = form.elements.provinceCode;
+  const wardSelect = form.elements.wardCode;
+  return {
+    fullName: String(data.get("fullName") || "").trim(),
+    phone: normalizeRegisterPhone(data.get("phone")),
+    address: String(data.get("address") || "").trim(),
+    shippingAddress: {
+      detailAddress: String(data.get("address") || "").trim(),
+      provinceCode: String(data.get("provinceCode") || "").trim(),
+      provinceName: provinceSelect?.selectedOptions?.[0]?.textContent?.trim() || "",
+      wardCode: String(data.get("wardCode") || "").trim(),
+      wardName: wardSelect?.selectedOptions?.[0]?.textContent?.trim() || ""
+    },
+    email: String(data.get("email") || "").trim(),
+    password: String(data.get("password") || ""),
+    confirmPassword: String(data.get("confirmPassword") || ""),
+    acceptTerms: Boolean(data.get("acceptTerms"))
+  };
 }
 function validateRegisterField(form, field, payload = null) {
   const data = payload || getRegisterPayload(form);
@@ -2018,6 +2041,8 @@ function validateRegisterField(form, field, payload = null) {
   if (field === "phone") { if (!data.phone) return REGISTER_FIELD_MESSAGES.phoneRequired; if (!REGISTER_PHONE_PATTERN.test(data.phone)) return REGISTER_FIELD_MESSAGES.phoneInvalid; }
   if (field === "email") { if (!data.email) return REGISTER_FIELD_MESSAGES.emailRequired; if (!REGISTER_EMAIL_PATTERN.test(data.email)) return REGISTER_FIELD_MESSAGES.emailInvalid; }
   if (field === "address" && !isRegisterAddressValid(data.address)) return REGISTER_FIELD_MESSAGES.addressInvalid;
+  if (field === "provinceCode" && !data.shippingAddress?.provinceCode) return REGISTER_LOCATION_MESSAGES.provinceRequired;
+  if (field === "wardCode" && !data.shippingAddress?.wardCode) return REGISTER_LOCATION_MESSAGES.wardRequired;
   if (field === "password" && !isRegisterPasswordValid(data.password)) return REGISTER_PASSWORD_ERROR_MESSAGE;
   if (field === "confirmPassword") { if (!data.confirmPassword) return REGISTER_FIELD_MESSAGES.confirmRequired; if (data.password !== data.confirmPassword) return REGISTER_FIELD_MESSAGES.confirmMismatch; }
   if (field === "acceptTerms" && !data.acceptTerms) return REGISTER_FIELD_MESSAGES.termsRequired;
@@ -2025,12 +2050,12 @@ function validateRegisterField(form, field, payload = null) {
 }
 function validateRegisterForm(form, payload) {
   const errors = {};
-  ["fullName", "phone", "address", "email", "password", "confirmPassword", "acceptTerms"].forEach((field) => { const message = validateRegisterField(form, field, payload); if (message) errors[field] = message; });
+  ["fullName", "phone", "address", "provinceCode", "wardCode", "email", "password", "confirmPassword", "acceptTerms"].forEach((field) => { const message = validateRegisterField(form, field, payload); if (message) errors[field] = message; });
   Object.entries(errors).forEach(([field, message]) => setRegisterFieldError(form, field, message));
   return { isValid: Object.keys(errors).length === 0, errors };
 }
 function focusFirstRegisterError(form) {
-  const target = form.querySelector(".auth-field.is-invalid input, .auth-terms.is-invalid input");
+  const target = form.querySelector(".auth-field.is-invalid input, .auth-field.is-invalid select, .auth-terms.is-invalid input");
   target?.focus({ preventScroll: true }); target?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 }
 function collectRegisterApiFieldErrors(error) {
@@ -2046,6 +2071,8 @@ function collectRegisterApiFieldErrors(error) {
     if (field === "phone" || itemCode === "USER_PHONE_EXISTS" || itemCode === "INVALID_PHONE") errors.phone = itemCode === "USER_PHONE_EXISTS" || /(already|exist|registered|tồn tại|đã được sử dụng)/i.test(itemMessage) ? REGISTER_FIELD_MESSAGES.phoneDuplicate : REGISTER_FIELD_MESSAGES.phoneInvalid;
     if (field === "fullName") errors.fullName = itemCode === "REQUIRED" ? REGISTER_FIELD_MESSAGES.fullNameRequired : REGISTER_FIELD_MESSAGES.fullNameInvalid;
     if (field === "address") errors.address = REGISTER_FIELD_MESSAGES.addressInvalid;
+    if (field === "shippingAddress.provinceCode") errors.provinceCode = REGISTER_LOCATION_MESSAGES.provinceRequired;
+    if (field === "shippingAddress.wardCode") errors.wardCode = REGISTER_LOCATION_MESSAGES.wardRequired;
     if (field === "password" || (itemCode.startsWith("PASSWORD_") && itemCode !== "PASSWORD_CONFIRMATION_MISMATCH")) errors.password = REGISTER_PASSWORD_ERROR_MESSAGE;
     if (field === "confirmPassword" || itemCode === "PASSWORD_CONFIRMATION_MISMATCH") errors.confirmPassword = REGISTER_FIELD_MESSAGES.confirmMismatch;
     if (field === "acceptTerms") errors.acceptTerms = REGISTER_FIELD_MESSAGES.termsRequired;
@@ -2061,6 +2088,11 @@ function bindRegisterLiveValidation(form) {
   ["fullName", "phone", "address", "email"].forEach((field) => {
     form.elements[field]?.addEventListener("input", () => { const message = validateRegisterField(form, field); if (!message) clearRegisterFieldError(form, field); });
   });
+  ["provinceCode", "wardCode"].forEach((field) => form.elements[field]?.addEventListener("change", () => {
+    const message = validateRegisterField(form, field);
+    if (message) setRegisterFieldError(form, field, message);
+    else clearRegisterFieldError(form, field);
+  }));
   form.elements.password?.addEventListener("input", () => {
     if (!validateRegisterField(form, "password")) clearRegisterFieldError(form, "password");
     updateRegisterConfirmState(form);
@@ -2076,7 +2108,9 @@ function renderRegisterPage() {
       <form data-register-form class="auth-form auth-register-form"><div data-auth-message hidden></div><div class="auth-register-grid">
         <label class="auth-field"><span>H&#7885; v&#224; t&#234;n</span><div class="auth-input-shell"><i class="fa-regular fa-user" aria-hidden="true"></i><input name="fullName" required autocomplete="name" placeholder="Nguy&#7877;n V&#259;n A"></div><small data-field-error="fullName"></small></label>
         <label class="auth-field"><span>S&#7889; &#273;i&#7879;n tho&#7841;i</span><div class="auth-input-shell"><i class="fa-solid fa-phone" aria-hidden="true"></i><input type="tel" name="phone" required autocomplete="tel" placeholder="0901234567"></div><small data-field-error="phone"></small></label>
-        <label class="auth-field auth-full"><span>&#272;&#7883;a ch&#7881;</span><div class="auth-input-shell"><i class="fa-regular fa-map" aria-hidden="true"></i><input name="address" required autocomplete="street-address" placeholder="S&#7889; nh&#224;, &#273;&#432;&#7901;ng, ph&#432;&#7901;ng/x&#227;, t&#7881;nh/th&#224;nh"></div><small data-field-error="address"></small></label>
+        <label class="auth-field auth-full"><span>&#272;&#7883;a ch&#7881; chi ti&#7871;t</span><div class="auth-input-shell"><i class="fa-regular fa-map" aria-hidden="true"></i><input name="address" required autocomplete="street-address" placeholder="S&#7889; nh&#224;, t&#234;n &#273;&#432;&#7901;ng, s&#7889; c&#259;n h&#7897;"></div><small data-field-error="address"></small></label>
+        <label class="auth-field"><span>T&#7881;nh / Th&#224;nh ph&#7889;</span><select name="provinceCode" data-register-province required><option value="">Ch&#7885;n t&#7881;nh/th&#224;nh</option></select><small data-field-error="provinceCode"></small></label>
+        <label class="auth-field"><span>Ph&#432;&#7901;ng / X&#227;</span><select name="wardCode" data-register-ward required disabled><option value="">Ch&#7885;n ph&#432;&#7901;ng/x&#227;</option></select><small data-field-error="wardCode"></small></label>
         <label class="auth-field auth-full"><span>Email</span><div class="auth-input-shell"><i class="fa-regular fa-envelope" aria-hidden="true"></i><input type="email" name="email" required autocomplete="email" placeholder="email@example.com"></div><small data-field-error="email"></small></label>
         <label class="auth-field auth-password-field"><span>M&#7853;t kh&#7849;u</span><div class="auth-input-shell"><i class="fa-solid fa-lock" aria-hidden="true"></i><input type="password" name="password" required autocomplete="new-password" placeholder="&#205;t nh&#7845;t 8 k&#253; t&#7921;"></div><small data-register-password-help>Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</small></label>
         <label class="auth-field auth-confirm-password-field"><span>X&#225;c nh&#7853;n m&#7853;t kh&#7849;u</span><div class="auth-input-shell"><i class="fa-solid fa-lock" aria-hidden="true"></i><input type="password" name="confirmPassword" required autocomplete="new-password" placeholder="Nh&#7853;p l&#7841;i m&#7853;t kh&#7849;u"></div><small data-field-error="confirmPassword"></small></label>
@@ -2089,7 +2123,17 @@ function renderRegisterPage() {
   resetAuthRouteScroll();
   const root=layoutState.main; bindOAuthButtons(root);
   const registerForm = root.querySelector("[data-register-form]");
-  if (registerForm) bindRegisterLiveValidation(registerForm);
+  if (registerForm) {
+    bindRegisterLiveValidation(registerForm);
+    const provinceSelect = registerForm.querySelector("[data-register-province]");
+    const wardSelect = registerForm.querySelector("[data-register-ward]");
+    loadProvinces(provinceSelect).catch(() => {});
+    provinceSelect?.addEventListener("change", () => {
+      loadWardsByProvince(wardSelect, provinceSelect.value).catch(() => {});
+      wardSelect.value = "";
+      wardSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
   registerForm?.addEventListener("submit",async event=>{ event.preventDefault(); const form=event.currentTarget,button=form.querySelector("button[type=submit]"); resetRegisterFieldErrors(form);
     const payload=getRegisterPayload(form);
     const validation=validateRegisterForm(form,payload); if(!validation.isValid){if(validation.errors.confirmPassword) form.elements.confirmPassword?.focus({ preventScroll: true }); else focusFirstRegisterError(form); return;}
@@ -3714,6 +3758,7 @@ function focusFirstCheckoutError(form, errors) {
 }
 
 async function renderCheckoutPage() {
+  const savedAddressesPromise = customerAddressBook.list().catch(() => []);
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Thanh toán", `<div class="customer-cart-empty-state"><div class="customer-cart-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để tiếp tục thanh toán.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
     return;
@@ -3804,7 +3849,12 @@ async function renderCheckoutPage() {
           <div class="customer-checkout-form-card">
             <div class="customer-checkout-section-title">Thông tin giao hàng</div>
             <form data-checkout-form class="customer-checkout-form" novalidate>
-              <div class="customer-checkout-grid">
+              <section class="customer-checkout-saved-address" data-checkout-saved-address hidden></section>
+              <div class="customer-checkout-address-actions" data-checkout-address-actions hidden>
+                <button class="customer-button secondary" type="button" data-checkout-address-change>Thay đổi</button>
+                <button class="customer-button secondary" type="button" data-checkout-address-add>Thêm địa chỉ mới</button>
+              </div>
+              <div class="customer-checkout-grid" data-checkout-address-fields>
                 <label class="customer-checkout-field">
                   <span>Họ tên người nhận <b class="checkout-required-mark" aria-hidden="true">*</b></span>
                   <input type="text" name="customerName" required autocomplete="name" placeholder="Nguyễn Văn A" value="${escapeHtml(user?.fullName || "")}">
@@ -3812,11 +3862,11 @@ async function renderCheckoutPage() {
                 </label>
                 <label class="customer-checkout-field">
                   <span>Số điện thoại <b class="checkout-required-mark" aria-hidden="true">*</b></span>
-                  <input type="tel" name="customerPhone" required autocomplete="tel" placeholder="0901234567">
+                  <input type="tel" name="customerPhone" required autocomplete="tel" placeholder="0901234567" value="${escapeHtml(user?.phone || "")}">
                   <small data-field-error="customerPhone"></small>
                 </label>
               </div>
-              <div class="customer-checkout-grid">
+              <div class="customer-checkout-grid" data-checkout-address-fields>
                 <label class="customer-checkout-field">
                   <span>Email <b class="checkout-required-mark" aria-hidden="true">*</b></span>
                   <input type="email" name="customerEmail" required autocomplete="email" placeholder="ví dụ: ban@duongdan.com" value="${escapeHtml(user?.email || "")}">
@@ -3828,7 +3878,7 @@ async function renderCheckoutPage() {
                   <small data-field-error="line1"></small>
                 </label>
               </div>
-              <div class="customer-checkout-grid">
+              <div class="customer-checkout-grid" data-checkout-address-fields>
                 <label class="customer-checkout-field">
                   <span>Tỉnh / Thành phố <b class="checkout-required-mark" aria-hidden="true">*</b></span>
                   <select name="provinceCode" data-province-select required>
@@ -3920,7 +3970,7 @@ async function renderCheckoutPage() {
       </div>
     `);
 
-    initCheckoutForm(layoutState.main, checkoutSummary);
+    initCheckoutForm(layoutState.main, checkoutSummary, { savedAddressesPromise });
     if (isBuyNow && buyNowValidation) {
       const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
       const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
@@ -4209,7 +4259,111 @@ function setCheckoutVerificationBusy(form, button, isBusy) {
   }
 }
 
-function initCheckoutForm(container, checkoutSummary) {
+async function initCheckoutAddressBook(container, savedAddressesPromise, state) {
+  const form = state.form;
+  const summary = container.querySelector("[data-checkout-saved-address]");
+  const actions = container.querySelector("[data-checkout-address-actions]");
+  const changeButton = container.querySelector("[data-checkout-address-change]");
+  const addButton = container.querySelector("[data-checkout-address-add]");
+  changeButton?.addEventListener("click", () => openCheckoutAddressSelector(state));
+  addButton?.addEventListener("click", () => openCheckoutAddressEditor(state));
+
+  const addresses = await savedAddressesPromise;
+  if (!form?.isConnected || !Array.isArray(addresses)) return;
+  state.addresses = addresses;
+  const defaultAddress = addresses.find((address) => address.isDefault) || null;
+  if (defaultAddress && !form.dataset.checkoutAddressEdited) {
+    await selectCheckoutAddress(state, defaultAddress);
+  }
+}
+
+async function selectCheckoutAddress(state, address) {
+  if (!state.form?.isConnected || !address) return false;
+  await state.provinceListReady;
+  const province = await findProvinceByCode(address.provinceCode);
+  if (!province) return false;
+  state.provinceSelect.value = String(address.provinceCode);
+  await loadWardsByProvince(state.wardSelect, state.provinceSelect.value);
+  if (!province.wards.some((ward) => String(ward.code) === String(address.wardCode))) return false;
+
+  state.wardSelect.value = String(address.wardCode);
+  if (state.wardSearchInput) state.wardSearchInput.value = "";
+  state.form.elements.customerName.value = address.recipientName || "";
+  state.form.elements.customerPhone.value = address.phone || "";
+  state.form.elements.customerEmail.value = address.email || "";
+  state.form.elements.line1.value = address.detailAddress || "";
+  layoutState.checkoutAddress.provinceCode = String(address.provinceCode || "");
+  layoutState.checkoutAddress.wardCode = String(address.wardCode || "");
+  layoutState.checkoutAddress.detailAddress = String(address.detailAddress || "");
+  state.selectedAddress = address;
+
+  containerHideCheckoutAddressFields(state.form, true);
+  if (state.mapSection) state.mapSection.hidden = true;
+  const addressLabel = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" }[address.label] || "Địa chỉ";
+  const addressText = [address.detailAddress, address.wardName, address.provinceName, address.country || "Việt Nam"]
+    .filter(Boolean).join(", ");
+  const summary = state.form.querySelector("[data-checkout-saved-address]");
+  summary.innerHTML = `
+    <div class="customer-checkout-saved-address-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><strong>Địa chỉ giao hàng</strong><span>${escapeHtml(addressLabel)}</span>${address.isDefault ? '<b>Mặc định</b>' : ""}</div>
+    <div class="customer-checkout-saved-address-body"><strong>${escapeHtml(address.recipientName || "")}</strong><span>${escapeHtml(address.phone || "")} · ${escapeHtml(address.email || "")}</span><p>${escapeHtml(addressText)}</p></div>
+  `;
+  summary.hidden = false;
+  state.form.querySelector("[data-checkout-address-actions]").hidden = false;
+  state.form.dataset.checkoutAddressEdited = "";
+  state.form.dataset.checkoutErrors = "{}";
+  renderCheckoutFieldErrors(state.form);
+  updateMapByAddress(state.mapIframe, address.detailAddress, address.provinceCode, address.wardCode).catch(() => {});
+  return true;
+}
+
+function containerHideCheckoutAddressFields(form, hide) {
+  form.querySelectorAll("[data-checkout-address-fields]").forEach((group) => { group.hidden = hide; });
+}
+
+function openCheckoutAddressSelector(state) {
+  const modal = createProfileModal("Chọn địa chỉ giao hàng", `
+    <div class="customer-address-choice-list">
+      ${(state.addresses || []).map((address) => {
+        const addressText = [address.detailAddress, address.wardName, address.provinceName].filter(Boolean).join(", ");
+        const label = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" }[address.label] || "Địa chỉ";
+        return `<button type="button" class="customer-address-choice" data-checkout-select-address="${escapeHtml(address.id)}"><span><strong>${escapeHtml(label)}${address.isDefault ? " · Mặc định" : ""}</strong><b>${escapeHtml(address.recipientName || "")} · ${escapeHtml(address.phone || "")}</b><small>${escapeHtml(addressText)}</small></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>`;
+      }).join("")}
+      <button type="button" class="customer-button secondary" data-checkout-add-address><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm địa chỉ mới</button>
+    </div>
+  `);
+  modal.querySelectorAll("[data-checkout-select-address]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const address = state.addresses.find((item) => String(item.id) === String(button.dataset.checkoutSelectAddress));
+      if (!await selectCheckoutAddress(state, address)) {
+        notifyError("Địa chỉ này chưa có đủ thông tin tỉnh/thành và phường/xã.");
+        return;
+      }
+      closeProfileModal(modal);
+    });
+  });
+  modal.querySelector("[data-checkout-add-address]")?.addEventListener("click", () => {
+    closeProfileModal(modal);
+    openCheckoutAddressEditor(state);
+  });
+}
+
+function openCheckoutAddressEditor(state) {
+  openCustomerAddressEditor(null, {
+    isDefault: !(state.addresses || []).length,
+    onSaved: async (address) => {
+      if (!address) return;
+      state.addresses = [
+        ...(state.addresses || []).map((item) => address.isDefault ? { ...item, isDefault: false } : item),
+        address
+      ];
+      if (!await selectCheckoutAddress(state, address)) {
+        notifyError("Địa chỉ đã lưu nhưng chưa thể dùng do tỉnh/thành hoặc phường/xã không hợp lệ.");
+      }
+    }
+  });
+}
+
+function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = Promise.resolve([]) } = {}) {
   const form = container.querySelector("[data-checkout-form]");
   const submitButton = container.querySelector("[data-checkout-submit]");
   const checkoutAccountId = getCheckoutAccountId();
@@ -4219,6 +4373,7 @@ function initCheckoutForm(container, checkoutSummary) {
   const wardSelect = container.querySelector("[data-ward-select]");
   const wardSearchInput = container.querySelector("[data-ward-search]");
   const mapIframe = container.querySelector("[data-checkout-map]");
+  const mapSection = container.querySelector(".customer-checkout-map-section");
   const detailAddressInput = container.querySelector("[data-map-trigger]");
   let currentWardList = [];
 
@@ -4277,7 +4432,16 @@ function initCheckoutForm(container, checkoutSummary) {
     refreshWardOptions();
   }
 
-  loadProvinces(provinceSelect).catch(() => {});
+  const provinceListReady = loadProvinces(provinceSelect).catch(() => {});
+  const addressSelectionState = { addresses: [], selectedAddress: null, form, provinceSelect, wardSelect, wardSearchInput, mapIframe, mapSection, provinceListReady, checkoutSummary };
+  form?.querySelectorAll("[data-checkout-address-fields] input, [data-checkout-address-fields] select").forEach((field) => {
+    const markEdited = () => {
+      if (!addressSelectionState.selectedAddress) form.dataset.checkoutAddressEdited = "true";
+    };
+    field.addEventListener("input", markEdited);
+    field.addEventListener("change", markEdited);
+  });
+  void initCheckoutAddressBook(container, savedAddressesPromise, addressSelectionState);
   refreshWardOptions();
 
   // Payment method selection
@@ -4496,6 +4660,8 @@ function initCheckoutForm(container, checkoutSummary) {
         shippingAddress: {
           receiver_name: customerName,
           receiver_phone: customerPhone,
+          email: customerEmail,
+          label: addressSelectionState.selectedAddress?.label || "home",
           detail_address: line1,
           province_code: provinceCode,
           province_name: provinceName,
@@ -5313,9 +5479,10 @@ async function renderProfilePage() {
 
   try {
     const profileResponse = await customerApi("/users/profile");
-    const [socialResult, paymentResult] = await Promise.allSettled([
+    const [socialResult, paymentResult, addressResult] = await Promise.allSettled([
       customerApi("/users/profile/social-connections"),
-      customerApi("/users/profile/payment-methods")
+      customerApi("/users/profile/payment-methods"),
+      customerAddressBook.list({ refresh: true })
     ]);
     const user = profileResponse?.data?.user || customerAuth.getUser() || {};
     const socialState = socialResult.status === "fulfilled"
@@ -5324,15 +5491,19 @@ async function renderProfilePage() {
     const paymentState = paymentResult.status === "fulfilled"
       ? { paymentMethods: paymentResult.value?.data?.paymentMethods || [], error: "" }
       : { paymentMethods: [], error: paymentResult.reason?.message || "Không thể tải phương thức thanh toán." };
+    const addressState = addressResult.status === "fulfilled"
+      ? { addresses: addressResult.value || [], error: "" }
+      : { addresses: [], error: "Không thể tải sổ địa chỉ." };
     customerAuth.setUser(user);
     layoutState.profilePaymentMethods = paymentState.paymentMethods || [];
     renderHeader();
     layoutState.main.innerHTML = renderPageShell("Hồ sơ", createProfilePageHtml(
       user,
       socialState,
-      paymentState
+      paymentState,
+      addressState
     ));
-    bindProfilePage(user);
+    bindProfilePage(user, addressState);
 
     if (layoutState.pendingRouteSection === "address") {
       layoutState.pendingRouteSection = "";
@@ -5348,7 +5519,7 @@ async function renderProfilePage() {
   }
 }
 
-function createProfilePageHtml(user = {}, social = {}, paymentState = {}) {
+function createProfilePageHtml(user = {}, social = {}, paymentState = {}, addressState = {}) {
   const avatar = user.avatarUrl || user.avatar_url || user.picture || "";
   const name = user.fullName || user.name || "Khách hàng N&L";
   const addressText = formatAddress(user.address || {});
@@ -5358,6 +5529,7 @@ function createProfilePageHtml(user = {}, social = {}, paymentState = {}) {
   const socialError = social.error || "";
   const paymentError = !Array.isArray(paymentState) ? (paymentState.error || "") : "";
   const hasPassword = getUserHasPassword(user);
+  const addresses = Array.isArray(addressState.addresses) ? addressState.addresses : [];
 
   return `
     <div class="customer-profile-shell">
@@ -5379,7 +5551,18 @@ function createProfilePageHtml(user = {}, social = {}, paymentState = {}) {
       </section>
 
       <div class="customer-profile-grid">
-        <section class="customer-profile-card" id="profile-address">
+        <section class="customer-profile-card customer-profile-card-wide customer-address-book" id="profile-address">
+          <div class="customer-profile-card-title">
+            <div><h3>Địa chỉ của tôi</h3><p class="customer-profile-note">Lưu và chọn địa chỉ giao hàng cho những lần mua tiếp theo.</p></div>
+            <button class="customer-button secondary" type="button" data-address-add><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm địa chỉ</button>
+          </div>
+          ${addressState.error ? `<div class="customer-profile-inline-error">${escapeHtml(addressState.error)} <button type="button" data-profile-retry>Thử lại</button></div>` : ""}
+          <div class="customer-address-list">
+            ${addresses.length ? addresses.map(createCustomerAddressRow).join("") : '<div class="customer-profile-muted">Chưa có địa chỉ đã lưu. Thêm địa chỉ để thanh toán nhanh hơn.</div>'}
+          </div>
+        </section>
+
+        <section class="customer-profile-card" id="profile-contact">
           <h3>Thông tin liên hệ</h3>
           <div class="customer-profile-info">
             ${createProfileInfoRow("Họ tên", name)}
@@ -5415,6 +5598,28 @@ function createProfilePageHtml(user = {}, social = {}, paymentState = {}) {
 
 function createProfileInfoRow(label, value) {
   return `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value || "Chưa cập nhật")}</strong></div>`;
+}
+
+function createCustomerAddressRow(address = {}) {
+  const id = String(address.id || "");
+  const labels = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" };
+  const addressText = [address.detailAddress, address.wardName, address.provinceName, address.country || "Việt Nam"]
+    .filter(Boolean).join(", ");
+  return `
+    <article class="customer-address-row" data-customer-address="${escapeHtml(id)}">
+      <div class="customer-address-row-main">
+        <div class="customer-address-row-labels"><span class="customer-address-type">${escapeHtml(labels[address.label] || labels.home)}</span>${address.isDefault ? '<span class="customer-address-default">Mặc định</span>' : ""}</div>
+        <strong>${escapeHtml(address.recipientName || "")}</strong>
+        <span>${escapeHtml(address.phone || "")} <i aria-hidden="true">·</i> ${escapeHtml(address.email || "")}</span>
+        <p>${escapeHtml(addressText)}</p>
+      </div>
+      <div class="customer-address-row-actions">
+        ${address.isDefault ? "" : `<button type="button" data-address-default="${escapeHtml(id)}">Đặt mặc định</button>`}
+        <button type="button" data-address-edit="${escapeHtml(id)}">Chỉnh sửa</button>
+        <button type="button" data-address-delete="${escapeHtml(id)}">Xóa</button>
+      </div>
+    </article>
+  `;
 }
 
 function createSocialConnectionRow(provider, connection = {}) {
@@ -5510,12 +5715,26 @@ function setChangedField(payload, field, nextValue, currentValue) {
   }
 }
 
-function bindProfilePage(user = {}) {
+function bindProfilePage(user = {}, addressState = {}) {
   layoutState.main.querySelector("[data-profile-orders]")?.addEventListener("click", () => navigateToRoute("orders"));
   layoutState.main.querySelectorAll("[data-profile-retry]").forEach((button) => button.addEventListener("click", renderProfilePage));
   layoutState.main.querySelector("[data-profile-edit]")?.addEventListener("click", async () => openProfileEditModal(await fetchFreshProfile(user)));
   layoutState.main.querySelector("[data-profile-password]")?.addEventListener("click", async () => openPasswordModal(await fetchFreshProfile(user)));
   layoutState.main.querySelector("[data-payment-add]")?.addEventListener("click", openPaymentModal);
+  layoutState.main.querySelector("[data-address-add]")?.addEventListener("click", () => openCustomerAddressEditor(null, {
+    isDefault: !(addressState.addresses || []).length,
+    onSaved: renderProfilePage
+  }));
+  layoutState.main.querySelectorAll("[data-address-edit]").forEach((button) => {
+    const address = (addressState.addresses || []).find((item) => String(item.id) === String(button.dataset.addressEdit));
+    button.addEventListener("click", () => openCustomerAddressEditor(address, { onSaved: renderProfilePage }));
+  });
+  layoutState.main.querySelectorAll("[data-address-default]").forEach((button) => {
+    button.addEventListener("click", () => setCustomerDefaultAddress(button.dataset.addressDefault));
+  });
+  layoutState.main.querySelectorAll("[data-address-delete]").forEach((button) => {
+    button.addEventListener("click", () => deleteCustomerAddress(button.dataset.addressDelete));
+  });
   layoutState.main.querySelectorAll("[data-social-provider]").forEach((button) => {
     button.addEventListener("click", () => handleSocialAction(button.dataset.socialProvider, button.dataset.socialAction));
   });
@@ -5531,6 +5750,107 @@ function bindProfilePage(user = {}) {
   layoutState.main.querySelectorAll("[data-payment-delete]").forEach((button) => {
     button.addEventListener("click", () => deletePaymentMethod(button.dataset.paymentDelete));
   });
+}
+
+function openCustomerAddressEditor(address = null, options = {}) {
+  const isEditing = Boolean(address?.id);
+  const title = isEditing ? "Chỉnh sửa địa chỉ" : "Thêm địa chỉ mới";
+  const user = customerAuth.getUser() || {};
+  const modal = createProfileModal(title, `
+    <form class="customer-profile-form" data-customer-address-form novalidate>
+      <label>Loại địa chỉ<select name="label" required>
+        <option value="home" ${address?.label === "home" || !address?.label ? "selected" : ""}>Nhà riêng</option>
+        <option value="office" ${address?.label === "office" ? "selected" : ""}>Văn phòng</option>
+        <option value="other" ${address?.label === "other" ? "selected" : ""}>Khác</option>
+      </select></label>
+      <label>Họ tên người nhận<input name="recipientName" value="${escapeHtml(address?.recipientName || user.fullName || "")}" required maxlength="150" autocomplete="name"></label>
+      <label>Số điện thoại<input name="phone" type="tel" value="${escapeHtml(address?.phone || user.phone || "")}" required maxlength="20" autocomplete="tel"></label>
+      <label>Email<input name="email" type="email" value="${escapeHtml(address?.email || user.email || "")}" required maxlength="150" autocomplete="email"></label>
+      <label>Địa chỉ chi tiết<input name="detailAddress" value="${escapeHtml(address?.detailAddress || "")}" required maxlength="500" autocomplete="street-address"></label>
+      <div class="customer-profile-form-grid">
+        <label>Tỉnh/thành phố<select name="provinceCode" data-address-province required><option value="">Chọn tỉnh/thành</option></select></label>
+        <label>Phường/xã<select name="wardCode" data-address-ward required disabled><option value="">Chọn phường/xã</option></select></label>
+      </div>
+      <label class="customer-address-default-choice"><input type="checkbox" name="isDefault" ${address?.isDefault || options.isDefault ? "checked" : ""}> Đặt làm địa chỉ mặc định</label>
+      <div data-auth-message hidden></div>
+      <div class="customer-profile-modal-actions">
+        <button class="customer-button secondary" type="button" data-modal-close>Hủy</button>
+        <button class="customer-button" type="submit">${isEditing ? "Lưu thay đổi" : "Lưu địa chỉ"}</button>
+      </div>
+    </form>
+  `);
+  const form = modal.querySelector("[data-customer-address-form]");
+  const provinceSelect = form.elements.provinceCode;
+  const wardSelect = form.elements.wardCode;
+  loadProvinces(provinceSelect).then(async () => {
+    if (!address?.provinceCode) return;
+    provinceSelect.value = String(address.provinceCode);
+    await loadWardsByProvince(wardSelect, provinceSelect.value);
+    wardSelect.value = String(address.wardCode || "");
+  }).catch(() => {});
+  provinceSelect.addEventListener("change", () => {
+    loadWardsByProvince(wardSelect, provinceSelect.value).catch(() => {});
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    const province = await findProvinceByCode(form.elements.provinceCode.value);
+    const ward = province?.wards.find((item) => item.code === String(form.elements.wardCode.value || ""));
+    if (!province || !ward) {
+      showCustomerMessage(form, "Vui lòng chọn tỉnh/thành phố và phường/xã hợp lệ.");
+      return;
+    }
+    const payload = {
+      label: form.elements.label.value,
+      recipientName: String(form.elements.recipientName.value || "").trim(),
+      phone: normalizeRegisterPhone(form.elements.phone.value),
+      email: String(form.elements.email.value || "").trim().toLowerCase(),
+      detailAddress: String(form.elements.detailAddress.value || "").trim(),
+      provinceCode: province.code,
+      provinceName: province.name,
+      wardCode: ward.code,
+      wardName: ward.name,
+      country: "Vietnam",
+      isDefault: form.elements.isDefault.checked
+    };
+    if (!form.reportValidity()) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      const savedAddress = isEditing
+        ? await customerAddressBook.update(address.id, payload)
+        : await customerAddressBook.create(payload);
+      closeProfileModal(modal);
+      notifySuccess(isEditing ? "Đã cập nhật địa chỉ." : "Đã lưu địa chỉ.");
+      await options.onSaved?.(savedAddress);
+    } catch (error) {
+      showCustomerMessage(form, error?.message || "Không thể lưu địa chỉ.");
+    } finally {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
+  });
+}
+
+async function setCustomerDefaultAddress(addressId) {
+  try {
+    await customerAddressBook.setDefault(addressId);
+    notifySuccess("Đã cập nhật địa chỉ mặc định.");
+    await renderProfilePage();
+  } catch (error) {
+    notifyError(error?.message || "Không thể cập nhật địa chỉ mặc định.");
+  }
+}
+
+async function deleteCustomerAddress(addressId) {
+  if (!window.confirm("Bạn có chắc muốn xóa địa chỉ này?")) return;
+  try {
+    await customerAddressBook.remove(addressId);
+    notifySuccess("Đã xóa địa chỉ.");
+    await renderProfilePage();
+  } catch (error) {
+    notifyError(error?.message || "Không thể xóa địa chỉ.");
+  }
 }
 
 function openProfileEditModal(user = {}) {

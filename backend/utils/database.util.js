@@ -9,7 +9,7 @@ import { AppError } from "./app-error.util.js";
 import { logger } from "./logger.util.js";
 
 const BASE_REQUIRED_SCHEMA_TABLES = Object.freeze([
-  "users", "categories", "products", "carts", "cart_items", "orders", "order_details",
+  "users", "categories", "products", "carts", "cart_items", "orders", "order_details", "customer_addresses",
   "order_histories", "order_transactions", "payment_methods", "payment_transactions",
   "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
   "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods",

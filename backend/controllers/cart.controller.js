@@ -6,11 +6,13 @@ import { BaseController } from "./base.controller.js";
 import { CartService } from "../services/cart.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
 import { isCheckoutIdempotencyEnabled, requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { CustomerAddressService } from "../services/customer-address.service.js";
 
 export class CartController extends BaseController {
   constructor(service = new CartService(), idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
     super();
     this.service = service;
+    this.service.addressService ||= new CustomerAddressService();
     this.idempotencyEnabled = idempotencyEnabled;
   }
 
