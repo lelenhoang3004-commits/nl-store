@@ -112,12 +112,16 @@ test("checkout recovery controller scopes the lookup to the authenticated custom
   const calls = [];
   const result = { status: "confirmed", order: { id: 505, orderCode: "ORD-505" } };
   const controller = new OrderController({}, {
-    async getCheckoutAttempt(customerId, attemptId) {
-      calls.push({ customerId, attemptId });
+    async getCheckoutAttempt(customerId, attemptId, options) {
+      calls.push({ customerId, attemptId, options });
       return result;
     }
   }, false);
-  const request = { user: { id: 9 }, params: { attemptId: "12345678-1234-4234-8234-123456789012" } };
+  const request = {
+    user: { id: 9 },
+    params: { attemptId: "12345678-1234-4234-8234-123456789012" },
+    query: { recoveryVersion: "1" }
+  };
   const response = {
     statusCode: 0,
     body: null,
@@ -126,7 +130,7 @@ test("checkout recovery controller scopes the lookup to the authenticated custom
   };
 
   await controller.checkoutAttempt(request, response, assert.fail);
-  assert.deepEqual(calls, [{ customerId: 9, attemptId: request.params.attemptId }]);
+  assert.deepEqual(calls, [{ customerId: 9, attemptId: request.params.attemptId, options: { recoveryVersion: 1 } }]);
   assert.equal(response.statusCode, 200);
   assert.deepEqual(response.body.data, result);
 });

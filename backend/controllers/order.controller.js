@@ -35,7 +35,8 @@ export class OrderController extends BaseController {
   });
 
   checkoutAttempt = asyncHandler(async (request, response) => {
-    const result = await this.cartService.getCheckoutAttempt(request.user.id, request.params.attemptId);
+    const recoveryVersion = Number(request.query?.recoveryVersion) === 2 ? 2 : 1;
+    const result = await this.cartService.getCheckoutAttempt(request.user.id, request.params.attemptId, { recoveryVersion });
 
     return this.sendSuccess(response, result, "Checkout attempt status retrieved successfully.");
   });

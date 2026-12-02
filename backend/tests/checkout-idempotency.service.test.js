@@ -235,6 +235,62 @@ test("checkout recovery rejects a mismatched payload hash and never returns a di
   );
 });
 
+test("legacy checkout recovery finds its order by the durable idempotency key", async () => {
+  const order = new Order({ id: 509, order_code: "ORD-LEGACY-RANDOM", customer_id: 9, payment_method: "cod" });
+  const storedResult = { payment: { id: 611, method: "cod", status: "pending" }, paymentGuide: null, payment_guide: null };
+  const service = new CartService({
+    async findCheckoutAttempt() { return null; },
+    async findOrderById(orderId) { return Number(orderId) === order.id ? order : null; }
+  }, {}, {}, {}, {
+    async find(actorScope, key) {
+      return actorScope === "customer:9" && key === idempotencyKey
+        ? { order_id: order.id, response_json: storedResult }
+        : null;
+    }
+  }, async (callback) => callback({}), true);
+
+  const found = await service.getCheckoutAttempt(9, idempotencyKey, { recoveryVersion: 1 });
+  assert.equal(found.status, "confirmed");
+  assert.equal(found.order.orderCode, "ORD-LEGACY-RANDOM");
+  assert.equal(found.payment.id, 611);
+});
+
+test("legacy checkout recovery only unlocks when the backend can safely reuse the exact key", async () => {
+  const serviceWithIdempotency = new CartService({
+    async findCheckoutAttempt() { return null; }
+  }, {}, {}, {}, { async find() { return null; } }, async (callback) => callback({}), true);
+  const serviceWithoutIdempotency = new CartService({
+    async findCheckoutAttempt() { return null; }
+  }, {}, {}, {}, {}, async (callback) => callback({}), false);
+
+  assert.deepEqual(
+    await serviceWithIdempotency.getCheckoutAttempt(9, idempotencyKey, { recoveryVersion: 1 }),
+    { status: "retryable" }
+  );
+  assert.deepEqual(
+    await serviceWithoutIdempotency.getCheckoutAttempt(9, idempotencyKey, { recoveryVersion: 1 }),
+    { status: "not_found" }
+  );
+  assert.deepEqual(
+    await serviceWithoutIdempotency.getCheckoutAttempt(9, idempotencyKey, { recoveryVersion: 2 }),
+    { status: "retryable" }
+  );
+});
+
+test("legacy recovery can use an existing idempotency record while the optional feature is currently disabled", async () => {
+  const order = new Order({ id: 510, order_code: "ORD-LEGACY-RANDOM-2", customer_id: 9, payment_method: "cod" });
+  const service = new CartService({
+    async findCheckoutAttempt() { return null; },
+    async findOrderById() { return order; }
+  }, {}, {}, {}, {
+    async find() { return { order_id: order.id, response_json: { payment: { id: 612 } } }; }
+  }, async (callback) => callback({}), false);
+
+  const found = await service.getCheckoutAttempt(9, idempotencyKey, { recoveryVersion: 1 });
+  assert.equal(found.status, "confirmed");
+  assert.equal(found.order.orderCode, "ORD-LEGACY-RANDOM-2");
+});
+
 test("direct order creation does not require the optional idempotency table while disabled", async () => {
   const calls = { create: 0, claim: 0, complete: 0 };
   const order = { toJSON: () => ({ id: 601, orderCode: "ORD-LEGACY-601" }) };

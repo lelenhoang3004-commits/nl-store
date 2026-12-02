@@ -92,7 +92,7 @@ async function installCheckoutApiMocks(page, {
   recoveryResponse = null
 }) {
   const fixture = createCheckoutFixture(orderId, paymentMethod);
-  const calls = { checkoutPosts: 0, checkoutKeys: [], detailGets: 0, paymentGets: 0, recoveryGets: 0, recoveryAttemptIds: [], orderWrites: 0 };
+  const calls = { checkoutPosts: 0, checkoutKeys: [], detailGets: 0, paymentGets: 0, recoveryGets: 0, recoveryAttemptIds: [], recoveryVersions: [], orderWrites: 0 };
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -114,6 +114,7 @@ async function installCheckoutApiMocks(page, {
     if (/\/orders\/my\/checkout-attempts\/[^/]+$/.test(url.pathname) && request.method() === "GET") {
       calls.recoveryGets += 1;
       calls.recoveryAttemptIds.push(decodeURIComponent(url.pathname.split("/").at(-1)));
+      calls.recoveryVersions.push(url.searchParams.get("recoveryVersion"));
       const body = typeof recoveryResponse === "function" ? await recoveryResponse(route, fixture, calls) : recoveryResponse;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body || { data: { status: "not_found" } }) });
     }
@@ -903,6 +904,48 @@ test("legacy checkout recovery uses its stored key but stays locked without serv
     assert.equal(calls.checkoutPosts, 0);
     assert.equal(calls.recoveryGets, 5);
     assert.deepEqual(calls.recoveryAttemptIds, Array(5).fill(attemptId));
+  } finally {
+    await context.close();
+  }
+});
+
+test("legacy checkout unlocks only after backend proves retrying the exact key is safe", async () => {
+  const attemptId = "12345678-1234-4234-8234-123456789012";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript((key) => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+    localStorage.setItem("nl-checkout-idempotency-v1:999", key);
+    localStorage.setItem("nl-checkout-attempt-v1:999", JSON.stringify({ status: "unknown", attemptId: key, recoveryVersion: 1, updatedAt: Date.now() }));
+  }, attemptId);
+  const page = await context.newPage();
+  const { calls } = await installCheckoutApiMocks(page, {
+    orderId: 509,
+    paymentMethod: "cod",
+    recoveryResponse: { data: { status: "retryable" } }
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    const submitButton = page.locator("[data-checkout-submit]");
+    await submitButton.waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const attempt = JSON.parse(localStorage.getItem("nl-checkout-attempt-v1:999") || "null");
+      return attempt?.recoveryVersion === 2 && document.querySelector("[data-checkout-submit]")?.disabled === false;
+    });
+    assert.equal(calls.recoveryGets, 1, "an authoritative retryable result ends recovery polling");
+    assert.deepEqual(calls.recoveryVersions, ["1"]);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), attemptId, "the old exact key is retained for the safe retry");
+
+    await fillCheckoutDetails(page, "cod");
+    assert.equal(await submitButton.isEnabled(), true, "the backend-approved legacy attempt must not relock before the click");
+    const checkoutRequest = page.waitForRequest((request) => request.url().includes("/cart/checkout") && request.method() === "POST");
+    await submitButton.click();
+    const postedRequest = await checkoutRequest;
+    assert.equal(postedRequest.headers()["idempotency-key"], attemptId);
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+    assert.equal(calls.checkoutPosts, 1);
+    assert.deepEqual(calls.checkoutKeys, [attemptId]);
   } finally {
     await context.close();
   }

@@ -172,6 +172,7 @@ const activeCheckoutSubmissionAccounts = new Set();
 const activeCheckoutRecoveryAttempts = new Set();
 const confirmedCheckoutAttempts = new Set();
 const completedCheckoutRecoveryAttempts = new Map();
+const safelyRetryableCheckoutAttempts = new Set();
 const legacyCheckoutRecoveryNotices = new Set();
 const activeWishlistMutations = new Set();
 let wishlistMutationRevision = 0;
@@ -3938,6 +3939,7 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   const attempt = getCheckoutAttemptDetails(accountId);
   const recoveryKey = createCheckoutRecoveryKey(accountId, attempt?.attemptId);
   const recovering = activeCheckoutRecoveryAttempts.has(recoveryKey);
+  const retrySafe = safelyRetryableCheckoutAttempts.has(recoveryKey);
   const checkoutShell = form.closest(".customer-checkout-shell");
   const button = checkoutShell?.querySelector("[data-checkout-submit]");
 
@@ -3946,7 +3948,7 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
       || active
       || recovering
       || attempt?.status === "in_flight"
-      || Boolean(attempt && attempt.recoveryVersion < 2)
+      || Boolean(attempt && attempt.recoveryVersion < 2 && !retrySafe)
       || Boolean(attempt && !attempt.attemptId)
       || form.dataset.orderSubmitted === "true";
     if (active) button.setAttribute("aria-busy", "true");
@@ -3988,7 +3990,11 @@ function initCheckoutForm(container, checkoutSummary) {
     }
   }
   if (savedAttempt?.attemptId) {
-    void recoverCheckoutAttempt(checkoutAccountId, savedAttempt.attemptId, { form, checkoutSummary });
+    void recoverCheckoutAttempt(checkoutAccountId, savedAttempt.attemptId, {
+      form,
+      checkoutSummary,
+      recoveryVersion: savedAttempt.recoveryVersion
+    });
   }
   syncCheckoutSubmitButtonState(form, checkoutSummary);
 
@@ -4161,10 +4167,11 @@ function initCheckoutForm(container, checkoutSummary) {
     if (form.dataset.orderSubmitted === "true" || form.dataset.isSubmitting === "true") return;
     const savedAttempt = getCheckoutAttemptDetails(checkoutAccountId);
     const attemptRecoveryKey = createCheckoutRecoveryKey(checkoutAccountId, savedAttempt?.attemptId);
+    const retrySafe = safelyRetryableCheckoutAttempts.has(attemptRecoveryKey);
     if (activeCheckoutSubmissionAccounts.has(checkoutAccountId)
       || activeCheckoutRecoveryAttempts.has(attemptRecoveryKey)
       || savedAttempt?.status === "in_flight"
-      || Boolean(savedAttempt && savedAttempt.recoveryVersion < 2)
+      || Boolean(savedAttempt && savedAttempt.recoveryVersion < 2 && !retrySafe)
       || Boolean(savedAttempt && !savedAttempt.attemptId)) {
       syncCheckoutSubmitButtonState(form, checkoutSummary);
       return;
@@ -4337,7 +4344,8 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
       if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
       if (!customerAuth.isAuthenticated() || getCheckoutAccountId() !== String(accountId)) return false;
       try {
-        result = await customerCart.recoverCheckoutAttempt(attemptId);
+        const attempt = getCheckoutAttemptDetails(accountId);
+        result = await customerCart.recoverCheckoutAttempt(attemptId, context.recoveryVersion ?? attempt?.recoveryVersion);
       } catch {
         result = null;
       }
@@ -4351,6 +4359,16 @@ async function recoverCheckoutAttempt(accountId, attemptId, context = {}, { forc
           paymentMethod: result.order.paymentMethod || result.order.payment_method || context.paymentMethod
         });
         if (presented) return true;
+      }
+      if (result?.status === "retryable") {
+        const currentAttempt = getCheckoutAttemptDetails(accountId);
+        if (currentAttempt?.attemptId === attemptId) {
+          safelyRetryableCheckoutAttempts.add(key);
+          setCheckoutAttemptStatus(accountId, "unknown", globalThis.localStorage, attemptId, 2);
+          completedCheckoutRecoveryAttempts.set(key, Date.now());
+          if (context.form?.isConnected) syncCheckoutSubmitButtonState(context.form, context.checkoutSummary);
+        }
+        return false;
       }
     }
 
@@ -4382,6 +4400,7 @@ function presentConfirmedCheckout({ response, accountId, attemptId, form = null,
   if (currentAttempt?.attemptId && currentAttempt.attemptId !== attemptId) return false;
   if (currentAttempt && !currentAttempt.attemptId && getStoredCheckoutIdempotencyKey(accountId) !== attemptId) return false;
   confirmedCheckoutAttempts.add(key);
+  safelyRetryableCheckoutAttempts.delete(key);
   completedCheckoutRecoveryAttempts.delete(key);
   clearCheckoutAttemptStatus(accountId, globalThis.localStorage, currentAttempt?.attemptId ? attemptId : null);
   clearCheckoutIdempotencyKey(accountId, globalThis.localStorage, attemptId);

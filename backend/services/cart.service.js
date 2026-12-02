@@ -496,39 +496,74 @@ export class CartService extends BaseService {
     };
   }
 
-  async getCheckoutAttempt(userId, attemptId, { expectedHash = null } = {}) {
+  async getCheckoutAttempt(userId, attemptId, { expectedHash = null, recoveryVersion = 1 } = {}) {
     const checkoutAttemptId = requireIdempotencyKey(attemptId);
-    if (typeof this.repository.findCheckoutAttempt !== "function") return { status: "not_found" };
+    const actorScope = `customer:${userId}`;
+    if (typeof this.repository.findCheckoutAttempt === "function") {
+      const record = await this.repository.findCheckoutAttempt(
+        userId,
+        createCheckoutAttemptOrderCode(actorScope, checkoutAttemptId)
+      );
+      if (record?.order && record?.paymentTransaction) {
+        const metadata = record.paymentTransaction.metadata || {};
+        if (metadata.checkoutAttemptId === checkoutAttemptId) {
+          if (expectedHash && metadata.checkoutAttemptHash !== expectedHash) {
+            throw new AppError("This checkout attempt was already used with different order details.", 409, "CHECKOUT_ATTEMPT_REUSED");
+          }
 
-    const record = await this.repository.findCheckoutAttempt(
-      userId,
-      createCheckoutAttemptOrderCode(`customer:${userId}`, checkoutAttemptId)
-    );
-    if (!record?.order || !record?.paymentTransaction) return { status: "not_found" };
-
-    const metadata = record.paymentTransaction.metadata || {};
-    if (metadata.checkoutAttemptId !== checkoutAttemptId) return { status: "not_found" };
-    if (expectedHash && metadata.checkoutAttemptHash !== expectedHash) {
-      throw new AppError("This checkout attempt was already used with different order details.", 409, "CHECKOUT_ATTEMPT_REUSED");
+          const order = record.order.toJSON();
+          const transaction = record.paymentTransaction;
+          const paymentGuide = sanitizePaymentGuideForClient(metadata.paymentGuide || null, transaction.id);
+          return {
+            status: "confirmed",
+            order,
+            payment: {
+              id: transaction.id,
+              orderId: order.id,
+              method: order.paymentMethod || transaction.method,
+              status: transaction.status,
+              amount: order.grandTotal,
+              currency: transaction.currency || "VND"
+            },
+            paymentGuide,
+            payment_guide: paymentGuide
+          };
+        }
+      }
     }
 
-    const order = record.order.toJSON();
-    const transaction = record.paymentTransaction;
-    const paymentGuide = sanitizePaymentGuideForClient(metadata.paymentGuide || null, transaction.id);
-    return {
-      status: "confirmed",
-      order,
-      payment: {
-        id: transaction.id,
-        orderId: order.id,
-        method: order.paymentMethod || transaction.method,
-        status: transaction.status,
-        amount: order.grandTotal,
-        currency: transaction.currency || "VND"
-      },
-      paymentGuide,
-      payment_guide: paymentGuide
-    };
+    // Older clients used random order codes, so correlate those attempts through
+    // the durable idempotency row before declaring that an order can be retried.
+    if (typeof this.idempotencyRepository.find === "function") {
+      let previous = null;
+      try {
+        previous = await this.idempotencyRepository.find(actorScope, checkoutAttemptId);
+      } catch (error) {
+        // The table is optional while idempotency is disabled. When enabled,
+        // a failed lookup must remain an error because it cannot prove safety.
+        if (this.idempotencyEnabled) throw error;
+      }
+      if (previous) {
+        const storedResult = parseStoredIdempotencyResult(previous.response_json);
+        const order = previous.order_id && typeof this.repository.findOrderById === "function"
+          ? await this.repository.findOrderById(previous.order_id)
+          : null;
+        if (!storedResult || !order) return { status: "pending" };
+        return {
+          status: "confirmed",
+          ...storedResult,
+          order: order.toJSON()
+        };
+      }
+    }
+
+    // A version 2 attempt is protected by the deterministic order code. A
+    // legacy attempt is retryable only when the idempotency table can prove
+    // that another in-flight request with this key will serialize safely.
+    if (this.idempotencyEnabled || Number(recoveryVersion) === 2) {
+      return { status: "retryable" };
+    }
+    return { status: "not_found" };
   }
 
   normalizeCheckoutPayload(payload = {}) {

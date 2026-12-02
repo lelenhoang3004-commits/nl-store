@@ -166,8 +166,9 @@ export const customerCart = {
     return response.data;
   },
 
-  async recoverCheckoutAttempt(attemptId) {
-    const response = await customerApi(`/orders/my/checkout-attempts/${encodeURIComponent(attemptId)}`, {
+  async recoverCheckoutAttempt(attemptId, recoveryVersion = 1) {
+    const version = Number(recoveryVersion) === 2 ? 2 : 1;
+    const response = await customerApi(`/orders/my/checkout-attempts/${encodeURIComponent(attemptId)}?recoveryVersion=${version}`, {
       routeScoped: false,
       timeout: 4000
     });
