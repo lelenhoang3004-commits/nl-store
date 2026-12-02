@@ -161,6 +161,45 @@ test("customer profile can add, edit, set default, and delete account-scoped add
   }
 });
 
+test("profile shows an address load error without claiming the address book is empty", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await installAccount(context);
+  const page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  let addressReads = 0;
+
+  await page.route(`${apiBase}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/security/csrf-token")) return apiResponse(route, { csrfToken: "qa-csrf" });
+    if (path.endsWith("/users/profile/addresses")) {
+      addressReads += 1;
+      if (addressReads === 1) {
+        return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ success: false, message: "Address route is not deployed." }) });
+      }
+      return apiResponse(route, { addresses: [] });
+    }
+    if (path.endsWith("/users/profile")) return apiResponse(route, { user: account });
+    if (path.endsWith("/social-connections")) return apiResponse(route, { connections: [] });
+    if (path.endsWith("/payment-methods")) return apiResponse(route, { paymentMethods: [] });
+    if (path.endsWith("/cart")) return apiResponse(route, { cart: { items: [], totalQuantity: 0, subtotal: 0 } });
+    if (path.endsWith("/wishlist")) return apiResponse(route, { wishlist: [], total: 0 });
+    if (path.endsWith("/notifications")) return apiResponse(route, { notifications: [], unreadCount: 0 });
+    return apiResponse(route);
+  });
+
+  try {
+    await page.goto(`${frontendServer.baseUrl}/customer/#profile`, { waitUntil: "domcontentloaded" });
+    await page.locator("#profile-address [data-profile-retry]").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#profile-address .customer-profile-muted").count(), 0);
+
+    await page.locator("#profile-address [data-profile-retry]").click();
+    await page.locator("#profile-address .customer-profile-muted").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#profile-address [data-profile-retry]").count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
 test("checkout preselects the saved default and orders with a temporary address without changing the default", async () => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await installAccount(context);

@@ -5646,7 +5646,7 @@ function createProfilePageHtml(user = {}, social = {}, paymentState = {}, addres
           </div>
           ${addressState.error ? `<div class="customer-profile-inline-error">${escapeHtml(addressState.error)} <button type="button" data-profile-retry>Thử lại</button></div>` : ""}
           <div class="customer-address-list">
-            ${addresses.length ? addresses.map(createCustomerAddressRow).join("") : '<div class="customer-profile-muted">Chưa có địa chỉ đã lưu. Thêm địa chỉ để thanh toán nhanh hơn.</div>'}
+            ${addresses.length ? addresses.map(createCustomerAddressRow).join("") : addressState.error ? "" : '<div class="customer-profile-muted">Chưa có địa chỉ đã lưu. Thêm địa chỉ để thanh toán nhanh hơn.</div>'}
           </div>
         </section>
 
