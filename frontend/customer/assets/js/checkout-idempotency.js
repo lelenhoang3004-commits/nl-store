@@ -19,7 +19,7 @@ export function parseCheckoutAttemptDetails(serializedValue) {
       status: value.status,
       updatedAt: Number(value.updatedAt) || 0,
       attemptId: KEY_PATTERN.test(String(value.attemptId || "")) ? value.attemptId : null,
-      recoveryVersion: Number(value.recoveryVersion) || 1
+      recoveryVersion: Number(value.recoveryVersion) === 2 ? 2 : 1
     };
   } catch {
     return null;
@@ -66,14 +66,14 @@ export function getCheckoutAttemptStatus(userId, storage = globalThis.localStora
   return getCheckoutAttemptDetails(userId, storage)?.status || null;
 }
 
-export function setCheckoutAttemptStatus(userId, status, storage = globalThis.localStorage, attemptId = null) {
+export function setCheckoutAttemptStatus(userId, status, storage = globalThis.localStorage, attemptId = null, recoveryVersion = 2) {
   if (!ATTEMPT_STATES.has(status)) return false;
   try {
     const validAttemptId = KEY_PATTERN.test(String(attemptId || "")) ? String(attemptId) : null;
     storage?.setItem(`${ATTEMPT_PREFIX}${String(userId || "authenticated")}`, JSON.stringify({
       status,
       updatedAt: Date.now(),
-      ...(validAttemptId ? { attemptId: validAttemptId, recoveryVersion: 2 } : {})
+      ...(validAttemptId ? { attemptId: validAttemptId, recoveryVersion: Number(recoveryVersion) === 2 ? 2 : 1 } : {})
     }));
     return true;
   } catch {

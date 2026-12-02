@@ -64,3 +64,17 @@ test("ambiguous checkout attempts persist their exact recovery key per account",
   assert.equal(getCheckoutAttemptStatus(9, storage), null);
   assert.equal(setCheckoutAttemptStatus(9, "paid", storage), false);
 });
+
+test("legacy recovery metadata stays non-retriable unless the backend-correlated version is explicit", () => {
+  const storage = createStorage();
+  const key = "12345678-1234-4234-8234-123456789012";
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, key, 1), true);
+  assert.equal(getCheckoutAttemptDetails(9, storage).recoveryVersion, 1);
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, key, 1), true);
+  assert.equal(getCheckoutAttemptDetails(9, storage).recoveryVersion, 1);
+
+  assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, key, 2), true);
+  assert.equal(getCheckoutAttemptDetails(9, storage).recoveryVersion, 2);
+  storage.setItem("nl-checkout-attempt-v1:9", JSON.stringify({ status: "unknown", attemptId: key, recoveryVersion: 99 }));
+  assert.equal(getCheckoutAttemptDetails(9, storage).recoveryVersion, 1, "unknown metadata versions cannot enable retries");
+});

@@ -882,7 +882,7 @@ test("a persisted in-flight checkout is recovered after refresh without resendin
   }
 });
 
-test("legacy ambiguous checkout state recovers through its stored attempt key", async () => {
+test("legacy checkout recovery uses its stored key but stays locked without server proof", async () => {
   const attemptId = "12345678-1234-4234-8234-123456789012";
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
@@ -896,11 +896,10 @@ test("legacy ambiguous checkout state recovers through its stored attempt key", 
 
   try {
     await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => {
-      const attempt = JSON.parse(localStorage.getItem("nl-checkout-attempt-v1:999") || "null");
-      return attempt?.attemptId && document.querySelector("[data-checkout-submit]")?.disabled === false;
-    });
+    await page.locator(".toast-error").waitFor({ state: "visible" });
     assert.equal(await page.locator("[data-checkout-submit-status]").count(), 0);
+    assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
+    assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("nl-checkout-attempt-v1:999"))).recoveryVersion, 1);
     assert.equal(calls.checkoutPosts, 0);
     assert.equal(calls.recoveryGets, 5);
     assert.deepEqual(calls.recoveryAttemptIds, Array(5).fill(attemptId));
@@ -908,6 +907,60 @@ test("legacy ambiguous checkout state recovers through its stored attempt key", 
     await context.close();
   }
 });
+
+test("unidentifiable legacy checkout reports a toast without a fixed warning area", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+    localStorage.setItem("nl-checkout-attempt-v1:999", JSON.stringify({ status: "unknown", updatedAt: Date.now() }));
+  });
+  const page = await context.newPage();
+  const { calls } = await installCheckoutApiMocks(page, { orderId: 507, paymentMethod: "cod" });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator(".toast-error").waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
+    assert.equal(await page.locator("[data-checkout-submit-status]").count(), 0);
+    assert.equal(calls.recoveryGets, 0, "the old attempt has no identifier the server can check");
+    assert.equal(calls.checkoutPosts, 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test("legacy checkout recovery restores only the order returned for its stored key", async () => {
+  const attemptId = "12345678-1234-4234-8234-123456789012";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+    localStorage.setItem("nl-checkout-idempotency-v1:999", "12345678-1234-4234-8234-123456789012");
+    localStorage.setItem("nl-checkout-attempt-v1:999", JSON.stringify({ status: "unknown", updatedAt: Date.now() }));
+  });
+  const page = await context.newPage();
+  const { fixture, calls } = await installCheckoutApiMocks(page, {
+    orderId: 508,
+    paymentMethod: "cod",
+    recoveryResponse: (_route, orderFixture) => ({ data: { status: "confirmed", ...orderFixture } })
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    const modal = page.locator('[data-order-success-modal][data-modal-state="success"]');
+    await modal.waitFor({ state: "visible" });
+    assert.equal(await modal.getAttribute("data-order-id"), String(fixture.order.id));
+    assert.equal(calls.checkoutPosts, 0);
+    assert.equal(calls.recoveryGets, 1);
+    assert.equal(calls.recoveryAttemptIds[0], attemptId);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-attempt-v1:999")), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), null);
+  } finally {
+    await context.close();
+  }
+});
+
 test("another tab automatically recovers the same in-flight checkout attempt", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
@@ -1330,6 +1383,43 @@ test("unresolved recovery removes the warning area and allows a safe same-key re
     await context.close();
   }
 });
+test("a rejected MoMo payment session rolls back cleanly and a later attempt gets a fresh key", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  const { calls } = await installCheckoutApiMocks(page, {
+    orderId: 716,
+    paymentMethod: "momo",
+    checkoutResponse: (route, fixture, currentCalls) => currentCalls.checkoutPosts === 1
+      ? route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ message: "Payment session unavailable", error: { code: "MOMO_PAYMENT_GUIDE_FAILED" } }) })
+      : route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: fixture }) })
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
+    await fillCheckoutDetails(page, "momo");
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator('[data-order-success-modal][data-modal-state="error"]').waitFor({ state: "visible" });
+    const firstKey = calls.checkoutKeys[0];
+    assert.ok(firstKey);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-attempt-v1:999")), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem("nl-checkout-idempotency-v1:999")), null);
+
+    await page.locator('[data-order-success-modal][data-modal-state="error"] [data-payment-modal-close]').first().click();
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+    assert.equal(calls.checkoutPosts, 2);
+    assert.notEqual(calls.checkoutKeys[1], firstKey, "a confirmed rollback starts a fresh checkout intent");
+    assert.equal(await page.locator('[data-order-success-modal] [data-payment-qr-image]').count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("logout or account sync clears pending private checkout data", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
