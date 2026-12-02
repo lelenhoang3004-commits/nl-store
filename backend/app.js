@@ -39,6 +39,14 @@ app.use("/uploads", express.static(appConfig.uploadPath, {
     response.setHeader("Cache-Control", "public, max-age=31536000");
   }
 }));
+const livenessHandler = (request, response) => {
+  response.status(200).json({
+    success: true,
+    message: "N&L Store API is running."
+  });
+};
+app.head("/", (request, response) => response.status(200).end());
+app.get("/", livenessHandler);
 app.get("/health", async (request, response) => {
   const database = await checkDatabaseHealth();
   const statusCode = database.healthy ? 200 : 503;
