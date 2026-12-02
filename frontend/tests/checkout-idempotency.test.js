@@ -6,6 +6,7 @@ import {
   getCheckoutAttemptDetails,
   getCheckoutAttemptStatus,
   getCheckoutIdempotencyKey,
+  getStoredCheckoutIdempotencyKey,
   setCheckoutAttemptStatus
 } from "../customer/assets/js/checkout-idempotency.js";
 
@@ -25,6 +26,17 @@ test("checkout retries reuse a persisted key across reloads for the same account
   const afterReload = getCheckoutIdempotencyKey(9, storage, { randomUUID: () => "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
   assert.equal(afterReload, first);
   assert.notEqual(getCheckoutIdempotencyKey(10, storage, { randomUUID: () => "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }), first);
+});
+
+test("legacy attempt recovery reads an existing key without creating a new one", () => {
+  const storage = createStorage();
+  assert.equal(getStoredCheckoutIdempotencyKey(9, storage), null);
+  assert.equal(storage.getItem("nl-checkout-idempotency-v1:9"), null);
+
+  const key = "12345678-1234-4234-8234-123456789012";
+  storage.setItem("nl-checkout-idempotency-v1:9", key);
+  assert.equal(getStoredCheckoutIdempotencyKey(9, storage), key);
+  assert.equal(getStoredCheckoutIdempotencyKey(10, storage), null);
 });
 
 test("a completed checkout clears its key so a new order gets a fresh one", () => {

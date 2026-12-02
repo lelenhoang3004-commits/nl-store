@@ -105,6 +105,7 @@ async function installCheckoutApiMocks(page, {
         if (checkoutFailureStatus === "abort") return route.abort("failed");
         return route.fulfill({ status: checkoutFailureStatus, contentType: "application/json", body: JSON.stringify({ message: "Mock checkout response was lost" }) });
       }
+      if (typeof checkoutResponse === "function") return checkoutResponse(route, fixture, calls);
       const body = checkoutResponse || { data: { order: fixture.order, payment: fixture.payment, paymentGuide: fixture.paymentGuide, payment_guide: fixture.paymentGuide } };
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(body) });
     }
@@ -881,7 +882,8 @@ test("a persisted in-flight checkout is recovered after refresh without resendin
   }
 });
 
-test("legacy ambiguous checkout state stays safely blocked when it has no recoverable attempt id", async () => {
+test("legacy ambiguous checkout state recovers through its stored attempt key", async () => {
+  const attemptId = "12345678-1234-4234-8234-123456789012";
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
     localStorage.setItem("fashion-customer-access-token", "qa-token");
@@ -894,17 +896,18 @@ test("legacy ambiguous checkout state stays safely blocked when it has no recove
 
   try {
     await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
-    await page.locator("[data-checkout-submit-status]").waitFor({ state: "visible" });
-    assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
+    await page.waitForFunction(() => {
+      const attempt = JSON.parse(localStorage.getItem("nl-checkout-attempt-v1:999") || "null");
+      return attempt?.attemptId && document.querySelector("[data-checkout-submit]")?.disabled === false;
+    });
+    assert.equal(await page.locator("[data-checkout-submit-status]").count(), 0);
     assert.equal(calls.checkoutPosts, 0);
-    assert.equal(calls.recoveryGets, 0, "an old key cannot identify an order created before recovery metadata existed");
-    assert.equal(await page.locator("[data-checkout-confirm-no-order]").count(), 0);
-    assert.equal(await page.locator("[data-checkout-safe-orders]").isVisible(), true);
+    assert.equal(calls.recoveryGets, 5);
+    assert.deepEqual(calls.recoveryAttemptIds, Array(5).fill(attemptId));
   } finally {
     await context.close();
   }
 });
-
 test("another tab automatically recovers the same in-flight checkout attempt", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
@@ -1286,7 +1289,7 @@ test("Xem đơn hàng and backdrop dismissal use only the confirmed order id", a
   }
 });
 
-test("unresolved recovery keeps checkout blocked and removes unsafe manual unlock controls", async () => {
+test("unresolved recovery removes the warning area and allows a safe same-key retry", async () => {
   const orderId = 715;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
@@ -1297,7 +1300,9 @@ test("unresolved recovery keeps checkout blocked and removes unsafe manual unloc
   const { calls } = await installCheckoutApiMocks(page, {
     orderId,
     paymentMethod: "cod",
-    checkoutResponse: { data: { order: { orderCode: "ORD-QA-MISSING-ID", status: "pending", paymentMethod: "cod", paymentStatus: "unpaid" }, payment: { method: "cod", status: "pending" }, paymentGuide: null } }
+    checkoutResponse: (route, fixture, currentCalls) => currentCalls.checkoutPosts === 1
+      ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: { order: { orderCode: "ORD-QA-MISSING-ID", status: "pending", paymentMethod: "cod", paymentStatus: "unpaid" }, payment: { method: "cod", status: "pending" }, paymentGuide: null } }) })
+      : route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: fixture }) })
   });
 
   try {
@@ -1306,22 +1311,25 @@ test("unresolved recovery keeps checkout blocked and removes unsafe manual unloc
     await page.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false);
     await fillCheckoutDetails(page, "cod");
     await page.locator("[data-checkout-submit]").click();
-    await page.locator("[data-checkout-submit-status]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => {
+      const attempt = JSON.parse(localStorage.getItem("nl-checkout-attempt-v1:999") || "null");
+      return attempt?.status === "unknown" && document.querySelector("[data-checkout-submit]")?.disabled === false;
+    });
     assert.equal(page.url().split("#")[1], "checkout");
     assert.equal(calls.checkoutPosts, 1);
     assert.equal(calls.recoveryGets, 5, "automatic order lookup has a fixed bound");
-    assert.equal(await page.locator("[data-checkout-submit]").isDisabled(), true);
-    assert.equal(await page.locator("[data-checkout-confirm-no-order]").count(), 0);
-    assert.equal(await page.locator("[data-checkout-review-orders]").count(), 0);
-    assert.equal(await page.locator("[data-checkout-safe-orders]").isVisible(), true, "only a safe route to the customer's order page is offered");
-    assert.match(await page.locator("[data-checkout-submit-status]").textContent(), /nút đặt hàng đang khóa để tránh tạo trùng/i);
+    assert.equal(await page.locator("[data-checkout-submit-status]").count(), 0);
     assert.equal(calls.detailGets, 0);
     assert.equal(await page.locator("[data-order-success-modal]").count(), 0, "an unconfirmed result must never be reported as success");
+
+    await page.locator("[data-checkout-submit]").click();
+    await page.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+    assert.equal(calls.checkoutPosts, 2);
+    assert.equal(calls.checkoutKeys[1], calls.checkoutKeys[0], "an unresolved attempt retries with the same server-enforced unique order key");
   } finally {
     await context.close();
   }
 });
-
 test("logout or account sync clears pending private checkout data", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {

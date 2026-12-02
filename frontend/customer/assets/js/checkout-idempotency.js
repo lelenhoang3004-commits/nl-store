@@ -30,6 +30,15 @@ export function getCheckoutAttemptStorageKey(userId) {
   return `${ATTEMPT_PREFIX}${String(userId || "authenticated")}`;
 }
 
+export function getStoredCheckoutIdempotencyKey(userId, storage = globalThis.localStorage) {
+  try {
+    const key = storage?.getItem(`${STORAGE_PREFIX}${String(userId || "authenticated")}`) || "";
+    return KEY_PATTERN.test(key) ? key : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStorage, cryptoProvider = globalThis.crypto) {
   const storageKey = `${STORAGE_PREFIX}${String(userId || "authenticated")}`;
   try {

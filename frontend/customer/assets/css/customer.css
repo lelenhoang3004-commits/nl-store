@@ -958,29 +958,6 @@
   box-shadow: none;
 }
 
-.customer-checkout-submit-status {
-  margin: 8px 0 0;
-  color: #475569;
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-
-.customer-checkout-submit-status[data-state="unknown"] {
-  color: #b45309;
-}
-
-.customer-checkout-submit-status[hidden] {
-  display: none;
-}
-
-.customer-checkout-submit-status a {
-  display: inline-block;
-  margin-inline-start: 4px;
-  color: #1d4ed8;
-  font-weight: 700;
-  text-decoration: underline;
-}
-
 .customer-button-spinner {
   display: inline-block;
   width: 16px;
