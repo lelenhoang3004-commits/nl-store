@@ -196,6 +196,9 @@ export class CartService extends BaseService {
 
 
       const lockedProducts = new Map();
+      const requestedProductQuantities = new Map();
+      const requestedVariantQuantities = new Map();
+      const lockedVariants = new Map();
       const lockOrder = [...selectedItems].sort((left, right) => (
         Number(left.productId) - Number(right.productId)
         || Number(left.variantId || 0) - Number(right.variantId || 0)
@@ -244,11 +247,29 @@ export class CartService extends BaseService {
                 ? allVariantsById.get(Number(item.variantId))
                 : null
               : null;
-          if (variant) this.ensureVariantCanBeAdded(variant, item.quantity); else this.ensureProductCanBeAdded(product, item.quantity);
+          if (!product || product.status !== "active") {
+            throw new AppError("Product is not available.", 404, "PRODUCT_NOT_AVAILABLE");
+          }
+          if (variant) {
+            this.ensureVariantCanBeAdded(variant, item.quantity);
+            const variantId = Number(variant.id);
+            lockedVariants.set(variantId, variant);
+            requestedVariantQuantities.set(variantId, Number(requestedVariantQuantities.get(variantId) || 0) + Number(item.quantity || 0));
+          } else {
+            this.ensureProductCanBeAdded(product, item.quantity);
+          }
+          requestedProductQuantities.set(productId, Number(requestedProductQuantities.get(productId) || 0) + Number(item.quantity || 0));
           item._product = product;
           item._variant = variant;
         }
         offset = end;
+      }
+
+      for (const [productId, requestedQuantity] of requestedProductQuantities) {
+        this.ensureProductCanBeAdded(lockedProducts.get(productId), requestedQuantity);
+      }
+      for (const [variantId, requestedQuantity] of requestedVariantQuantities) {
+        this.ensureVariantCanBeAdded(lockedVariants.get(variantId), requestedQuantity);
       }
 
       const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
@@ -368,31 +389,41 @@ export class CartService extends BaseService {
         await this.voucherService.markVoucherUsed(voucherResult.code, connection);
       }
 
-      const productQuantities = new Map();
-      const variantQuantities = new Map();
-      for (const item of selectedItems) {
-        if (item._variant) {
-          const variantId = Number(item._variant.id);
-          variantQuantities.set(variantId, Number(variantQuantities.get(variantId) || 0) + Number(item.quantity || 0));
-        }
-        const productId = Number(item.productId);
-        productQuantities.set(productId, Number(productQuantities.get(productId) || 0) + Number(item.quantity || 0));
-      }
-
-      const variantInventoryUpdates = [...variantQuantities]
+      const variantInventoryUpdates = [...requestedVariantQuantities]
         .sort(([left], [right]) => left - right)
         .map(([id, quantity]) => ({ id, quantity }));
       if (variantInventoryUpdates.length) {
         if (!await this.variantRepository.updateInventories(variantInventoryUpdates, connection)) {
-          throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED");
+          const { id, quantity } = variantInventoryUpdates[0];
+          const variant = lockedVariants.get(id);
+          throw new AppError("Requested quantity exceeds variant stock.", 409, "CART_VARIANT_STOCK_EXCEEDED", {
+            productId: Number(variant?.productId || 0),
+            productName: selectedItems.find((item) => Number(item.variantId) === id)?.productName || "",
+            variantId: id,
+            variantSku: variant?.sku || "",
+            size: variant?.size || "",
+            color: variant?.color || "",
+            stock: Number(variant?.stock || 0),
+            availableStock: Number(variant?.stock || 0),
+            requestedQuantity: quantity
+          });
         }
       }
 
-      const productInventoryUpdates = [...productQuantities]
+      const productInventoryUpdates = [...requestedProductQuantities]
         .sort(([left], [right]) => left - right)
         .map(([productId, quantity]) => ({ productId, quantity }));
       if (!await this.repository.updateProductInventories(productInventoryUpdates, connection)) {
-        throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED");
+        const failedUpdate = productInventoryUpdates.find(({ productId, quantity }) => Number(lockedProducts.get(productId)?.stock || 0) < quantity)
+          || productInventoryUpdates[0];
+        const product = lockedProducts.get(failedUpdate?.productId);
+        throw new AppError("Requested quantity exceeds available product stock.", 409, "CART_STOCK_EXCEEDED", {
+          productId: Number(failedUpdate?.productId || 0),
+          productName: product?.name || "",
+          stock: Number(product?.stock || 0),
+          availableStock: Number(product?.stock || 0),
+          requestedQuantity: Number(failedUpdate?.quantity || 0)
+        });
       }
 
       for (const { productId, quantity } of productInventoryUpdates) {
@@ -728,7 +759,10 @@ export class CartService extends BaseService {
 
     if (requestedQuantity > Number(product.stock || 0)) {
       throw new AppError("Requested quantity exceeds available stock.", 422, "CART_STOCK_EXCEEDED", {
-        stock: product.stock,
+        productId: Number(product.id || 0),
+        productName: product.name || "",
+        stock: Number(product.stock || 0),
+        availableStock: Number(product.stock || 0),
         requestedQuantity
       });
     }
@@ -746,7 +780,16 @@ export class CartService extends BaseService {
   ensureVariantCanBeAdded(variant, requestedQuantity) {
     if (!variant || variant.status !== "active") throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
     if (Number(variant.stock) <= 0) throw new AppError("Product variant is out of stock.", 409, "VARIANT_OUT_OF_STOCK");
-    if (requestedQuantity > Number(variant.stock)) throw new AppError("Requested quantity exceeds variant stock.", 422, "CART_VARIANT_STOCK_EXCEEDED", { stock: variant.stock, requestedQuantity });
+    if (requestedQuantity > Number(variant.stock)) throw new AppError("Requested quantity exceeds variant stock.", 422, "CART_VARIANT_STOCK_EXCEEDED", {
+      productId: Number(variant.productId || 0),
+      variantId: Number(variant.id || 0),
+      variantSku: variant.sku || "",
+      size: variant.size || "",
+      color: variant.color || "",
+      stock: Number(variant.stock || 0),
+      availableStock: Number(variant.stock || 0),
+      requestedQuantity
+    });
   }
 
   async getCurrentVariant(variantId, connection = null, forUpdate = false) {
@@ -789,13 +832,8 @@ function normalizeRequiredString(value, message, code) {
   return normalizedValue;
 }
 
-function createVariantKey(payload) {
-  if (!payload.variantId) {
-    const imageKey = payload.selectedImageUrl
-      ? `|image:${crypto.createHash("sha256").update(payload.selectedImageUrl).digest("hex").slice(0, 24)}`
-      : "";
-    return `${payload.productId}|base${imageKey}`;
-  }
+export function createVariantKey(payload) {
+  if (!payload.variantId) return `${payload.productId}|base`;
   return [
     payload.productId,
     payload.variantId,

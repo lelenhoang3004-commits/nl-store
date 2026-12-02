@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CartRepository } from "../repositories/cart.repository.js";
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
-import { CartService } from "../services/cart.service.js";
+import { CartService, createVariantKey } from "../services/cart.service.js";
 
 test("product and variant inventory changes use conditional batched statements", async () => {
   const calls = [];
@@ -241,4 +241,56 @@ test("checkout locks shared products once in stable order and decrements aggrega
   assert.deepEqual(lockCalls, ["product:10", "product:20", "variant:201", "variant:202"]);
   assert.deepEqual(variantUpdates, [[201, 2], [202, 1]]);
   assert.deepEqual(productUpdates, [[10, 3], [20, 2]]);
+});
+
+test("checkout validates the combined quantity across duplicate base-product cart lines before creating an order", async () => {
+  const product = { id: 10, name: "Dây chuyền", status: "active", stock: 4, price: 9999000, salePrice: null, sku: "CHAIN-10", thumbnailUrl: "/chain.webp", galleryUrls: [] };
+  const selectedItems = [
+    { id: 1, productId: 10, variantId: null, variantKey: "10|base|image:first", quantity: 1, unitPrice: 9999000, totalPrice: 9999000, isSelected: true, productName: product.name, productSku: product.sku, productImageUrl: "/chain-front.webp" },
+    { id: 2, productId: 10, variantId: null, variantKey: "10|base|image:second", quantity: 4, unitPrice: 9999000, totalPrice: 39996000, isSelected: true, productName: product.name, productSku: product.sku, productImageUrl: "/chain-side.webp" }
+  ];
+  const calls = [];
+  const repository = {
+    async createActiveCart() { return 33; },
+    async findSelectedItemsByCartId() { return selectedItems; },
+    async findProductsForUpdate() { return new Map([[10, product]]); },
+    async createOrder() { calls.push("order"); throw new Error("order must not be created"); },
+    async updateProductInventories() { calls.push("inventory"); return true; }
+  };
+  const service = new CartService(
+    repository,
+    {},
+    { async validateVoucher() { return null; } },
+    {},
+    {},
+    async (callback) => callback({}),
+    false
+  );
+
+  await assert.rejects(service.checkout(9, {
+    checkoutMode: "cart",
+    customerName: "QA shopper",
+    customerEmail: "qa@example.invalid",
+    customerPhone: "0900000000",
+    shippingAddress: { detail_address: "QA address", province_name: "QA city", ward_name: "QA ward", full_address: "QA address" },
+    paymentMethod: "cod"
+  }), (error) => {
+    assert.equal(error.code, "CART_STOCK_EXCEEDED");
+    assert.equal(error.statusCode, 422);
+    assert.deepEqual(error.details, {
+      productId: 10,
+      productName: "Dây chuyền",
+      stock: 4,
+      availableStock: 4,
+      requestedQuantity: 5
+    });
+    return true;
+  });
+  assert.deepEqual(calls, [], "stock is checked before order or inventory writes");
+});
+
+test("base products use one cart line key regardless of the selected gallery image", () => {
+  assert.equal(createVariantKey({ productId: 10, selectedImageUrl: "/chain-front.webp" }), "10|base");
+  assert.equal(createVariantKey({ productId: 10, selectedImageUrl: "/chain-side.webp" }), "10|base");
+  assert.notEqual(createVariantKey({ productId: 10, variantId: 101, size: "M", color: "Black" }), "10|base");
 });
