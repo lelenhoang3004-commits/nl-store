@@ -3757,12 +3757,34 @@ function focusFirstCheckoutError(form, errors) {
   control?.focus?.({ preventScroll: true });
 }
 
+function getProfileAddressValues(user = {}) {
+  let address = user.address || user.address_json || {};
+  if (typeof address === "string") {
+    try { address = JSON.parse(address); } catch { address = { line1: address }; }
+  }
+  if (!address || typeof address !== "object" || Array.isArray(address)) address = {};
+  return {
+    detailAddress: String(address.detailAddress || address.detail_address || address.line1 || "").trim(),
+    provinceCode: String(address.provinceCode || address.province_code || "").trim(),
+    provinceName: String(address.provinceName || address.province_name || address.province || "").trim(),
+    wardCode: String(address.wardCode || address.ward_code || "").trim(),
+    wardName: String(address.wardName || address.ward_name || address.ward || "").trim()
+  };
+}
+
 async function renderCheckoutPage() {
-  const savedAddressesPromise = customerAddressBook.list().catch(() => []);
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Thanh toán", `<div class="customer-cart-empty-state"><div class="customer-cart-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để tiếp tục thanh toán.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
     return;
   }
+
+  const user = customerAuth.getUser() || {};
+  const savedAddressesPromise = customerAddressBook.list()
+    .then((addresses) => ({ addresses, error: null }))
+    .catch((error) => ({ addresses: [], error }));
+  const checkoutProfilePromise = customerApi("/users/profile")
+    .then((response) => response?.data?.user || null)
+    .catch(() => user);
 
   layoutState.main.innerHTML = renderPageShell("Thanh toán", renderCheckoutSkeleton());
 
@@ -3824,8 +3846,6 @@ async function renderCheckoutPage() {
       return;
     }
 
-    const user = customerAuth.getUser();
-
     layoutState.main.innerHTML = renderPageShell("Thanh toán", `
       <div class="customer-checkout-shell">
         <header class="customer-checkout-hero">
@@ -3850,14 +3870,18 @@ async function renderCheckoutPage() {
             <div class="customer-checkout-section-title">Thông tin giao hàng</div>
             <form data-checkout-form class="customer-checkout-form" novalidate>
               <section class="customer-checkout-saved-address" data-checkout-saved-address hidden></section>
-              <div class="customer-checkout-address-actions" data-checkout-address-actions hidden>
-                <button class="customer-button secondary" type="button" data-checkout-address-change>Thay đổi</button>
+              <section class="customer-checkout-empty-address" data-checkout-empty-address hidden>
+                <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+                <div><strong data-checkout-empty-address-title>Chưa có địa chỉ mặc định</strong><p data-checkout-empty-address-message>Thêm địa chỉ giao hàng để lưu và dùng nhanh cho lần mua sau.</p></div>
+              </section>
+              <div class="customer-checkout-address-actions" data-checkout-address-actions>
+                <button class="customer-button secondary" type="button" data-checkout-address-change hidden>Thay đổi</button>
                 <button class="customer-button secondary" type="button" data-checkout-address-add>Thêm địa chỉ mới</button>
               </div>
               <div class="customer-checkout-grid" data-checkout-address-fields>
                 <label class="customer-checkout-field">
                   <span>Họ tên người nhận <b class="checkout-required-mark" aria-hidden="true">*</b></span>
-                  <input type="text" name="customerName" required autocomplete="name" placeholder="Nguyễn Văn A" value="${escapeHtml(user?.fullName || "")}">
+                  <input type="text" name="customerName" required autocomplete="name" placeholder="Nguyễn Văn A" value="${escapeHtml(user?.fullName || user?.full_name || user?.name || "")}">
                   <small data-field-error="customerName"></small>
                 </label>
                 <label class="customer-checkout-field">
@@ -3874,7 +3898,7 @@ async function renderCheckoutPage() {
                 </label>
                 <label class="customer-checkout-field">
                   <span>Địa chỉ chi tiết <b class="checkout-required-mark" aria-hidden="true">*</b></span>
-                  <input type="text" name="line1" required autocomplete="street-address" placeholder="123 Nguyễn Huệ, hẻm 1" data-map-trigger>
+                  <input type="text" name="line1" required autocomplete="street-address" placeholder="123 Nguyễn Huệ, hẻm 1" data-map-trigger value="${escapeHtml(getProfileAddressValues(user).detailAddress)}">
                   <small data-field-error="line1"></small>
                 </label>
               </div>
@@ -3970,7 +3994,7 @@ async function renderCheckoutPage() {
       </div>
     `);
 
-    initCheckoutForm(layoutState.main, checkoutSummary, { savedAddressesPromise });
+    initCheckoutForm(layoutState.main, checkoutSummary, { savedAddressesPromise, checkoutProfilePromise });
     if (isBuyNow && buyNowValidation) {
       const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
       const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
@@ -4261,59 +4285,119 @@ function setCheckoutVerificationBusy(form, button, isBusy) {
 
 async function initCheckoutAddressBook(container, savedAddressesPromise, state) {
   const form = state.form;
-  const summary = container.querySelector("[data-checkout-saved-address]");
   const actions = container.querySelector("[data-checkout-address-actions]");
+  const emptyAddress = container.querySelector("[data-checkout-empty-address]");
+  const emptyTitle = container.querySelector("[data-checkout-empty-address-title]");
+  const emptyMessage = container.querySelector("[data-checkout-empty-address-message]");
   const changeButton = container.querySelector("[data-checkout-address-change]");
   const addButton = container.querySelector("[data-checkout-address-add]");
   changeButton?.addEventListener("click", () => openCheckoutAddressSelector(state));
   addButton?.addEventListener("click", () => openCheckoutAddressEditor(state));
 
-  const addresses = await savedAddressesPromise;
-  if (!form?.isConnected || !Array.isArray(addresses)) return;
+  const result = await savedAddressesPromise;
+  const addresses = Array.isArray(result) ? result : (Array.isArray(result?.addresses) ? result.addresses : []);
+  if (!form?.isConnected) return;
   state.addresses = addresses;
+  actions.hidden = false;
+  changeButton.hidden = addresses.length === 0;
+  if (result?.error) {
+    emptyTitle.textContent = "Chưa tải được sổ địa chỉ";
+    emptyMessage.textContent = "Bạn vẫn có thể nhập thông tin giao hàng bên dưới.";
+    emptyAddress.hidden = false;
+  } else if (!addresses.length) {
+    emptyTitle.textContent = "Chưa có địa chỉ mặc định";
+    emptyMessage.textContent = "Thêm địa chỉ giao hàng để lưu và dùng nhanh cho lần mua sau.";
+    emptyAddress.hidden = false;
+  }
   const defaultAddress = addresses.find((address) => address.isDefault) || null;
   if (defaultAddress && !form.dataset.checkoutAddressEdited) {
-    await selectCheckoutAddress(state, defaultAddress);
+    if (await selectCheckoutAddress(state, defaultAddress)) return;
+  }
+  if (addresses.length && !defaultAddress) {
+    emptyTitle.textContent = "Chọn địa chỉ giao hàng";
+    emptyMessage.textContent = "Bạn có thể dùng địa chỉ đã lưu hoặc thêm địa chỉ mới cho đơn hàng này.";
+    emptyAddress.hidden = false;
+    changeButton.textContent = "Chọn địa chỉ đã lưu";
+  } else if (addresses.length && defaultAddress) {
+    emptyAddress.hidden = false;
+    emptyTitle.textContent = "Không thể dùng địa chỉ mặc định";
+    emptyMessage.textContent = "Kiểm tra lại tỉnh/thành phố và phường/xã trong sổ địa chỉ.";
   }
 }
 
 async function selectCheckoutAddress(state, address) {
   if (!state.form?.isConnected || !address) return false;
+  state.addressSelectionPending = true;
+  try {
+    await state.provinceListReady;
+    const province = await findProvinceByCode(address.provinceCode);
+    if (!province) return false;
+    state.provinceSelect.value = String(address.provinceCode);
+    await loadWardsByProvince(state.wardSelect, state.provinceSelect.value);
+    if (!province.wards.some((ward) => String(ward.code) === String(address.wardCode))) return false;
+
+    state.wardSelect.value = String(address.wardCode);
+    if (state.wardSearchInput) state.wardSearchInput.value = "";
+    state.form.elements.customerName.value = address.recipientName || "";
+    state.form.elements.customerPhone.value = address.phone || "";
+    state.form.elements.customerEmail.value = address.email || "";
+    state.form.elements.line1.value = address.detailAddress || "";
+    layoutState.checkoutAddress.provinceCode = String(address.provinceCode || "");
+    layoutState.checkoutAddress.wardCode = String(address.wardCode || "");
+    layoutState.checkoutAddress.detailAddress = String(address.detailAddress || "");
+    state.selectedAddress = address;
+
+    containerHideCheckoutAddressFields(state.form, true);
+    if (state.mapSection) state.mapSection.hidden = true;
+    const addressLabel = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" }[address.label] || "Địa chỉ";
+    const addressText = [address.detailAddress, address.wardName, address.provinceName, address.country || "Việt Nam"]
+      .filter(Boolean).join(", ");
+    const summary = state.form.querySelector("[data-checkout-saved-address]");
+    summary.innerHTML = `
+      <div class="customer-checkout-saved-address-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><strong>Địa chỉ giao hàng</strong><span>${escapeHtml(addressLabel)}</span>${address.isDefault ? '<b>Mặc định</b>' : ""}</div>
+      <div class="customer-checkout-saved-address-body"><strong>${escapeHtml(address.recipientName || "")}</strong><span>${escapeHtml(address.phone || "")} · ${escapeHtml(address.email || "")}</span><p>${escapeHtml(addressText)}</p></div>
+    `;
+    summary.hidden = false;
+    state.form.querySelector("[data-checkout-empty-address]").hidden = true;
+    state.form.querySelector("[data-checkout-address-actions]").hidden = false;
+    state.form.querySelector("[data-checkout-address-change]").hidden = false;
+    state.form.dataset.checkoutAddressEdited = "";
+    state.form.dataset.checkoutErrors = "{}";
+    renderCheckoutFieldErrors(state.form);
+    updateMapByAddress(state.mapIframe, address.detailAddress, address.provinceCode, address.wardCode).catch(() => {});
+    return true;
+  } finally {
+    state.addressSelectionPending = false;
+  }
+}
+
+async function hydrateCheckoutProfile(state, profilePromise) {
+  const profile = await profilePromise;
+  const form = state.form;
+  if (!profile || !form?.isConnected || state.selectedAddress || state.addressSelectionPending || form.dataset.checkoutAddressEdited) return;
+  const authUser = customerAuth.getUser() || {};
+  if (profile.id != null && authUser.id != null && String(profile.id) !== String(authUser.id)) return;
+
+  const name = profile.fullName || profile.full_name || profile.name || authUser.fullName || authUser.full_name || authUser.name;
+  if (name) form.elements.customerName.value = name;
+  if (profile.phone) form.elements.customerPhone.value = profile.phone;
+  if (profile.email) form.elements.customerEmail.value = profile.email;
+
+  const address = getProfileAddressValues(profile);
+  if (address.detailAddress) form.elements.line1.value = address.detailAddress;
+  if (!address.provinceCode || !address.wardCode) return;
   await state.provinceListReady;
+  if (!form.isConnected || state.selectedAddress || state.addressSelectionPending || form.dataset.checkoutAddressEdited) return;
   const province = await findProvinceByCode(address.provinceCode);
-  if (!province) return false;
-  state.provinceSelect.value = String(address.provinceCode);
-  await loadWardsByProvince(state.wardSelect, state.provinceSelect.value);
-  if (!province.wards.some((ward) => String(ward.code) === String(address.wardCode))) return false;
-
-  state.wardSelect.value = String(address.wardCode);
-  if (state.wardSearchInput) state.wardSearchInput.value = "";
-  state.form.elements.customerName.value = address.recipientName || "";
-  state.form.elements.customerPhone.value = address.phone || "";
-  state.form.elements.customerEmail.value = address.email || "";
-  state.form.elements.line1.value = address.detailAddress || "";
-  layoutState.checkoutAddress.provinceCode = String(address.provinceCode || "");
-  layoutState.checkoutAddress.wardCode = String(address.wardCode || "");
-  layoutState.checkoutAddress.detailAddress = String(address.detailAddress || "");
-  state.selectedAddress = address;
-
-  containerHideCheckoutAddressFields(state.form, true);
-  if (state.mapSection) state.mapSection.hidden = true;
-  const addressLabel = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" }[address.label] || "Địa chỉ";
-  const addressText = [address.detailAddress, address.wardName, address.provinceName, address.country || "Việt Nam"]
-    .filter(Boolean).join(", ");
-  const summary = state.form.querySelector("[data-checkout-saved-address]");
-  summary.innerHTML = `
-    <div class="customer-checkout-saved-address-heading"><i class="fa-solid fa-location-dot" aria-hidden="true"></i><strong>Địa chỉ giao hàng</strong><span>${escapeHtml(addressLabel)}</span>${address.isDefault ? '<b>Mặc định</b>' : ""}</div>
-    <div class="customer-checkout-saved-address-body"><strong>${escapeHtml(address.recipientName || "")}</strong><span>${escapeHtml(address.phone || "")} · ${escapeHtml(address.email || "")}</span><p>${escapeHtml(addressText)}</p></div>
-  `;
-  summary.hidden = false;
-  state.form.querySelector("[data-checkout-address-actions]").hidden = false;
-  state.form.dataset.checkoutAddressEdited = "";
-  state.form.dataset.checkoutErrors = "{}";
-  renderCheckoutFieldErrors(state.form);
+  if (!province || !province.wards.some((ward) => String(ward.code) === address.wardCode)) return;
+  state.provinceSelect.value = address.provinceCode;
+  await loadWardsByProvince(state.wardSelect, address.provinceCode);
+  if (!form.isConnected || state.selectedAddress || state.addressSelectionPending || form.dataset.checkoutAddressEdited) return;
+  state.wardSelect.value = address.wardCode;
+  layoutState.checkoutAddress.provinceCode = address.provinceCode;
+  layoutState.checkoutAddress.wardCode = address.wardCode;
+  layoutState.checkoutAddress.detailAddress = address.detailAddress;
   updateMapByAddress(state.mapIframe, address.detailAddress, address.provinceCode, address.wardCode).catch(() => {});
-  return true;
 }
 
 function containerHideCheckoutAddressFields(form, hide) {
@@ -4363,7 +4447,7 @@ function openCheckoutAddressEditor(state) {
   });
 }
 
-function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = Promise.resolve([]) } = {}) {
+function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = Promise.resolve([]), checkoutProfilePromise = Promise.resolve(null) } = {}) {
   const form = container.querySelector("[data-checkout-form]");
   const submitButton = container.querySelector("[data-checkout-submit]");
   const checkoutAccountId = getCheckoutAccountId();
@@ -4433,7 +4517,7 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
   }
 
   const provinceListReady = loadProvinces(provinceSelect).catch(() => {});
-  const addressSelectionState = { addresses: [], selectedAddress: null, form, provinceSelect, wardSelect, wardSearchInput, mapIframe, mapSection, provinceListReady, checkoutSummary };
+  const addressSelectionState = { addresses: [], selectedAddress: null, addressSelectionPending: false, form, provinceSelect, wardSelect, wardSearchInput, mapIframe, mapSection, provinceListReady, checkoutSummary };
   form?.querySelectorAll("[data-checkout-address-fields] input, [data-checkout-address-fields] select").forEach((field) => {
     const markEdited = () => {
       if (!addressSelectionState.selectedAddress) form.dataset.checkoutAddressEdited = "true";
@@ -4442,6 +4526,7 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
     field.addEventListener("change", markEdited);
   });
   void initCheckoutAddressBook(container, savedAddressesPromise, addressSelectionState);
+  void hydrateCheckoutProfile(addressSelectionState, checkoutProfilePromise);
   refreshWardOptions();
 
   // Payment method selection
@@ -5763,7 +5848,7 @@ function openCustomerAddressEditor(address = null, options = {}) {
         <option value="office" ${address?.label === "office" ? "selected" : ""}>Văn phòng</option>
         <option value="other" ${address?.label === "other" ? "selected" : ""}>Khác</option>
       </select></label>
-      <label>Họ tên người nhận<input name="recipientName" value="${escapeHtml(address?.recipientName || user.fullName || "")}" required maxlength="150" autocomplete="name"></label>
+      <label>Họ tên người nhận<input name="recipientName" value="${escapeHtml(address?.recipientName || user.fullName || user.full_name || user.name || "")}" required maxlength="150" autocomplete="name"></label>
       <label>Số điện thoại<input name="phone" type="tel" value="${escapeHtml(address?.phone || user.phone || "")}" required maxlength="20" autocomplete="tel"></label>
       <label>Email<input name="email" type="email" value="${escapeHtml(address?.email || user.email || "")}" required maxlength="150" autocomplete="email"></label>
       <label>Địa chỉ chi tiết<input name="detailAddress" value="${escapeHtml(address?.detailAddress || "")}" required maxlength="500" autocomplete="street-address"></label>

@@ -52,11 +52,11 @@ after(async () => {
   try { await browser?.close(); } finally { await frontendServer?.close(); }
 });
 
-async function installAccount(context) {
+async function installAccount(context, user = account) {
   await context.addInitScript((user) => {
     localStorage.setItem("fashion-customer-access-token", "qa-token");
     localStorage.setItem("fashion-customer-user", JSON.stringify(user));
-  }, account);
+  }, user);
 }
 
 function apiResponse(route, data = {}, status = 200) {
@@ -226,6 +226,75 @@ test("checkout preselects the saved default and orders with a temporary address 
     assert.equal(checkoutBody.shippingAddress.detail_address, "88 Tran Hung Dao");
     assert.equal(checkoutBody.shippingAddress.receiver_name, "Checkout recipient");
     assert.equal(addresses.find((item) => item.isDefault).id, firstAddress.id, "using another address for one order does not replace the saved default");
+  } finally {
+    await context.close();
+  }
+});
+
+test("empty checkout address book shows add action and hydrates name and profile address", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const authUser = { id: account.id, name: "Auth shopper", email: account.email, phone: account.phone };
+  await installAccount(context, authUser);
+  const page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  const saved = [];
+
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/security/csrf-token")) return apiResponse(route, { csrfToken: "qa-csrf" });
+    if (path.endsWith("/users/profile/addresses")) {
+      if (request.method() === "POST") {
+        const address = { ...request.postDataJSON(), id: 103, isDefault: saved.length === 0 || request.postDataJSON().isDefault };
+        saved.push(address);
+        return apiResponse(route, { address }, 201);
+      }
+      return apiResponse(route, { addresses: saved });
+    }
+    if (path.endsWith("/users/profile")) return apiResponse(route, {
+      user: {
+        id: account.id,
+        fullName: "QA shopper",
+        email: account.email,
+        phone: account.phone,
+        address: {
+          line1: "12 Nguyen Hue",
+          provinceCode: "79",
+          provinceName: "Ho Chi Minh",
+          wardCode: "26732",
+          wardName: "Con Dao"
+        }
+      }
+    });
+    if (path.endsWith("/cart") && request.method() === "GET") return apiResponse(route, { cart });
+    if (path.endsWith("/products")) return apiResponse(route, { products: [], pagination: { page: 1, totalPages: 0, total: 0 } });
+    if (path.endsWith("/wishlist")) return apiResponse(route, { wishlist: [], total: 0 });
+    if (path.endsWith("/notifications")) return apiResponse(route, { notifications: [], unreadCount: 0 });
+    return apiResponse(route);
+  });
+
+  try {
+    await page.goto(`${frontendServer.baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-empty-address]").waitFor({ state: "visible" });
+    await page.locator("[data-checkout-address-add]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[name='customerName']")?.value === "QA shopper"
+      && document.querySelector("[name='line1']")?.value === "12 Nguyen Hue"
+      && document.querySelector("[data-province-select]")?.value === "79"
+      && document.querySelector("[data-ward-select]")?.value === "26732");
+
+    await page.locator("[data-checkout-address-add]").click();
+    const form = page.locator("[data-customer-address-form]");
+    assert.equal(await form.locator("[name='recipientName']").inputValue(), "Auth shopper");
+    await form.locator("[name='detailAddress']").fill("88 Tran Hung Dao");
+    await form.locator("[name='provinceCode']").selectOption("79");
+    await form.locator("[name='wardCode']").selectOption("26732");
+    await form.locator("[type='submit']").click();
+
+    await page.locator("[data-checkout-saved-address]").getByText("Auth shopper").waitFor({ state: "visible" });
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].isDefault, true);
+    assert.equal(saved[0].detailAddress, "88 Tran Hung Dao");
+    assert.equal(await page.locator("[data-checkout-address-fields]").first().isHidden(), true);
   } finally {
     await context.close();
   }
