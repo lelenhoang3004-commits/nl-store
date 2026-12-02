@@ -5,7 +5,7 @@ import { createProductGrid, initProductGrid } from "../../components/product-gri
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261201-scroll-stability";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20260717-cloudflare-pages";
 import { getCachedPublicJson } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-checkout-recovery-v2";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
