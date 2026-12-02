@@ -1,8 +1,8 @@
 # N&L Store — Báo cáo audit và hoàn thiện website
 
-**Ngày:** 02-12-2026  
-**Commit phát hành:** `08d9b8175cf36b0505a4a1b313d5810da165172b` — `Fix checkout CSRF client integration`  
-**Commit checkout trước đó:** `b7fea32991384cee108667de2fda8bba6f0e15f5` — `Fix checkout recovery per purchase intent`  
+**Ngày:** 02-12-2026
+**Commit phát hành:** `08d9b8175cf36b0505a4a1b313d5810da165172b` — `Fix checkout CSRF client integration`
+**Commit checkout trước đó:** `b7fea32991384cee108667de2fda8bba6f0e15f5` — `Fix checkout recovery per purchase intent`
 **Phạm vi:** rà soát source và production; sửa lỗi có bằng chứng; kiểm thử bằng mock; production chỉ dùng GET. Không tạo đơn, thanh toán, ghi dữ liệu, chạy DDL/migration hay tạo dịch vụ QA.
 
 ## Kết luận
