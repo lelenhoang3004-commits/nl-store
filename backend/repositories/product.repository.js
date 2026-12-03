@@ -19,6 +19,8 @@ const SORT_COLUMNS = Object.freeze({
   updatedAt: "p.updated_at"
 });
 
+const REVIEW_SUMMARY_JOIN = "  LEFT JOIN (SELECT product_id, ROUND(AVG(rating), 2) AS rating_average, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'published' GROUP BY product_id) review_summary ON review_summary.product_id = p.id\n";
+
 const PRODUCT_SELECT = `
   SELECT
     p.id,
@@ -34,8 +36,8 @@ const PRODUCT_SELECT = `
     p.sale_price,
     p.stock,
     p.sold,
-    p.rating_average,
-    p.rating_count,
+    review_summary.rating_average AS rating_average,
+    review_summary.rating_count AS rating_count,
     p.status,
     p.thumbnail_url,
     p.gallery_urls,
@@ -45,6 +47,7 @@ const PRODUCT_SELECT = `
     p.updated_at
   FROM products p
   LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+${REVIEW_SUMMARY_JOIN.trimEnd()}
 `;
 
 const PRODUCT_CARD_SELECT = `
@@ -59,20 +62,24 @@ const PRODUCT_CARD_SELECT = `
     p.sale_price,
     p.stock,
     p.sold,
-    p.rating_average,
+    review_summary.rating_average AS rating_average,
+    review_summary.rating_count AS rating_count,
     p.status,
     p.thumbnail_url
   FROM products p
   LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+${REVIEW_SUMMARY_JOIN.trimEnd()}
 `;
 
-const PRODUCT_CARD_SELECT_WITHOUT_RATING = PRODUCT_CARD_SELECT
-  .replace("    p.rating_average,", "    4.8 AS rating_average,");
-const PRODUCT_SELECT_WITHOUT_RATING_COUNT = PRODUCT_SELECT
-  .replace("    p.rating_count,", "    0 AS rating_count,");
-
-const LEGACY_PRODUCT_SELECT = PRODUCT_SELECT_WITHOUT_RATING_COUNT
-  .replace("    p.rating_average,", "    4.8 AS rating_average,")
+const PRODUCT_CARD_SELECT_WITHOUT_REVIEWS = PRODUCT_CARD_SELECT
+  .replace("    review_summary.rating_average AS rating_average,\n    review_summary.rating_count AS rating_count,", "    NULL AS rating_average,\n    0 AS rating_count,")
+  .replace(REVIEW_SUMMARY_JOIN, "");
+const PRODUCT_SELECT_WITHOUT_REVIEWS = PRODUCT_SELECT
+  .replace("    review_summary.rating_average AS rating_average,\n    review_summary.rating_count AS rating_count,", "    NULL AS rating_average,\n    0 AS rating_count,")
+  .replace(REVIEW_SUMMARY_JOIN, "");
+const PRODUCT_SELECT_WITHOUT_REVIEW_COUNT = PRODUCT_SELECT
+  .replace("    review_summary.rating_count AS rating_count,", "    0 AS rating_count,");
+const LEGACY_PRODUCT_SELECT = PRODUCT_SELECT
   .replace("    p.product_attributes,", "    NULL AS product_attributes,");
 
 const normalizePagination = (pagination = {}) => {
@@ -177,13 +184,14 @@ export class ProductRepository extends BaseRepository {
     try {
       [rows] = await this.execute(`${PRODUCT_CARD_SELECT}\n${suffixSql}`, params);
     } catch (error) {
-      if (!isMissingColumnError(error, "rating_average")) throw error;
-      logger.warn("Products schema is missing rating_average; using card projection rating default.", {
-        repository: "ProductRepository",
-        code: error.code,
-        sqlMessage: error.sqlMessage
-      });
-      [rows] = await this.execute(`${PRODUCT_CARD_SELECT_WITHOUT_RATING}\n${suffixSql}`, params);
+      if (isMissingProductReviewsTable(error)) {
+        logger.warn("Product review tables are not installed; returning products without review scores.", { repository: "ProductRepository", code: error.code });
+        [rows] = await this.execute(`${PRODUCT_CARD_SELECT_WITHOUT_REVIEWS}\n${suffixSql}`, params);
+      } else if (isMissingColumnError(error, "rating_average")) {
+        [rows] = await this.execute(`${PRODUCT_CARD_SELECT_WITHOUT_REVIEWS}\n${suffixSql}`, params);
+      } else {
+        throw error;
+      }
     }
 
     logger.sql("Product card projection query executed.", {
@@ -203,7 +211,8 @@ export class ProductRepository extends BaseRepository {
       salePrice: row.sale_price === null || row.sale_price === undefined ? null : Number(row.sale_price),
       stock: Number(row.stock || 0),
       sold: Number(row.sold || 0),
-      ratingAverage: row.rating_average === null || row.rating_average === undefined ? null : Number(row.rating_average),
+      ratingAverage: Number(row.rating_count || 0) ? Number(row.rating_average) : null,
+      ratingCount: Number(row.rating_count || 0),
       status: row.status,
       thumbnailUrl: row.thumbnail_url || null
     }));
@@ -224,6 +233,11 @@ export class ProductRepository extends BaseRepository {
       });
 
       if (!isMissingColumnError(error, "rating_count")) {
+        if (isMissingProductReviewsTable(error)) {
+          logger.warn("Product review tables are not installed; returning product details without review scores.", { repository: "ProductRepository", code: error.code });
+          const [rows] = await this.execute(`${PRODUCT_SELECT_WITHOUT_REVIEWS}\n${suffixSql}`, params, connection);
+          return rows;
+        }
         if (error?.code !== "ER_BAD_FIELD_ERROR") {
           throw error;
         }
@@ -243,7 +257,7 @@ export class ProductRepository extends BaseRepository {
         sqlMessage: error.sqlMessage
       });
       try {
-        const [rows] = await this.execute(`${PRODUCT_SELECT_WITHOUT_RATING_COUNT}\n${suffixSql}`, params, connection);
+        const [rows] = await this.execute(`${PRODUCT_SELECT_WITHOUT_REVIEW_COUNT}\n${suffixSql}`, params, connection);
         return rows;
       } catch (fallbackError) {
         logger.error("Product select fallback failed.", {
@@ -351,10 +365,10 @@ export class ProductRepository extends BaseRepository {
     const startedAt = Date.now();
     const sql = `INSERT INTO products
         (name, slug, sku, category_id, brand, short_description, description, price, sale_price, stock, sold, rating_average, rating_count, status, thumbnail_url, gallery_urls, tags, product_attributes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?)`;
     const sqlWithoutRatingCount = `INSERT INTO products
         (name, slug, sku, category_id, brand, short_description, description, price, sale_price, stock, sold, rating_average, status, thumbnail_url, gallery_urls, tags, product_attributes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`;
     const legacySql = `INSERT INTO products
         (name, slug, sku, category_id, brand, short_description, description, price, sale_price, stock, sold, status, thumbnail_url, gallery_urls, tags, product_attributes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
@@ -383,7 +397,6 @@ export class ProductRepository extends BaseRepository {
       ["sale_price", payload.salePrice],
       ["stock", payload.stock],
       ["sold", payload.sold],
-      ["rating_average", payload.ratingAverage],
       ["status", payload.status],
       ["thumbnail_url", payload.thumbnailUrl],
       ["gallery_urls", JSON.stringify(payload.galleryUrls || [])],
@@ -391,9 +404,6 @@ export class ProductRepository extends BaseRepository {
       ["product_attributes", JSON.stringify(payload.productAttributes || {})]
     ];
 
-    if (payload.ratingCountProvided) {
-      fields.splice(12, 0, ["rating_count", payload.ratingCount]);
-    }
 
     const setSql = fields.map(([column]) => `${column} = ?`).join(",\n        ");
     const params = [...fields.map(([, value]) => value), id];
@@ -623,8 +633,6 @@ export class ProductRepository extends BaseRepository {
       payload.salePrice,
       payload.stock,
       payload.sold,
-      payload.ratingAverage,
-      payload.ratingCount,
       payload.status,
       payload.thumbnailUrl,
       JSON.stringify(payload.galleryUrls || []),
@@ -645,7 +653,6 @@ export class ProductRepository extends BaseRepository {
       payload.salePrice,
       payload.stock,
       payload.sold,
-      payload.ratingAverage,
       payload.status,
       payload.thumbnailUrl,
       JSON.stringify(payload.galleryUrls || []),
@@ -683,4 +690,9 @@ function isMissingColumnError(error, columnName) {
 
 function isMissingRatingColumnError(error) {
   return isMissingColumnError(error, "rating_average") || isMissingColumnError(error, "rating_count");
+}
+
+function isMissingProductReviewsTable(error) {
+  return ["ER_NO_SUCH_TABLE", "ER_BAD_TABLE_ERROR"].includes(error?.code)
+    && String(error?.sqlMessage || error?.message || "").toLowerCase().includes("product_reviews");
 }

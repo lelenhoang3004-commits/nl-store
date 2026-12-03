@@ -28,7 +28,6 @@ export class AdminProductController extends BaseController {
     try {
       logger.info("Admin product update received.", {
         productId: request.params.id,
-        rating_average: request.body?.rating_average,
         ratingAverage: request.body?.ratingAverage,
         bodyKeys: Object.keys(request.body || {})
       });

@@ -16,6 +16,7 @@ export const AUTH_PERMISSIONS = Object.freeze({
   PRODUCT_UPDATE: "product:update",
   PRODUCT_DELETE: "product:delete",
   PRODUCT_MANAGE: "product:manage",
+  REVIEW_MANAGE: "review:manage",
   CATEGORY_VIEW: "category:view",
   CATEGORY_CREATE: "category:create",
   CATEGORY_UPDATE: "category:update",

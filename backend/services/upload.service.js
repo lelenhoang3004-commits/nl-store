@@ -5,7 +5,7 @@
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import path from "node:path";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import { appConfig } from "../config/app.config.js";
 import { BaseService } from "./base.service.js";
@@ -73,6 +73,38 @@ export class UploadService extends BaseService {
       uploaded.push(await this.createUploadedImagePayload(file));
     }
     return uploaded;
+  }
+
+  async createReviewMediaPayload(file, mediaType) {
+    if (!this.s3Client || !isR2Configured()) {
+      throw new AppError("Cloudflare R2 upload storage is not configured.", 503, "UPLOAD_STORAGE_NOT_CONFIGURED");
+    }
+    const isImage = mediaType === "image";
+    const extension = isImage ? ".webp" : (file.mimetype === "video/webm" ? ".webm" : ".mp4");
+    const root = String(appConfig.r2Folder || "products").replace(/^\/+|\/+$/g, "") || "products";
+    const objectKey = `${root}/reviews/${Date.now()}-${crypto.randomUUID()}${extension}`;
+    let body = file.buffer;
+    const mimeType = isImage ? "image/webp" : file.mimetype;
+    if (isImage) {
+      body = await sharp(file.buffer, { failOn: "error" })
+        .rotate()
+        .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 80, effort: 4 })
+        .toBuffer();
+    }
+    await this.uploadR2Object(objectKey, body, mimeType);
+    const url = createR2PublicUrl(objectKey);
+    if (!isHttpsUrl(url)) {
+      await this.deleteReviewMedia(objectKey);
+      throw new AppError("Upload failed because storage did not return a valid HTTPS URL.", 502, "UPLOAD_STORAGE_URL_INVALID");
+    }
+    return { mediaType, url, objectKey, mimeType, sizeBytes: body.length };
+  }
+
+  async deleteReviewMedia(objectKey) {
+    if (!this.s3Client || !isR2Configured() || !String(objectKey).includes("/reviews/")) return false;
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: appConfig.r2BucketName, Key: objectKey }));
+    return true;
   }
 
   async uploadR2Object(objectKey, body, contentType) {

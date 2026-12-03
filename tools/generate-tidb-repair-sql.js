@@ -13,7 +13,9 @@ if (!fs.existsSync(dumpPath)) {
 
 const sources = [
   { name: "n_l_shop.sql", sql: fs.readFileSync(dumpPath, "utf8") },
-  ...fs.readdirSync(migrationDir).filter((name) => name.endsWith(".sql")).sort().map((name) => ({
+  // This migration also resets the old, unverified rating summary cache. Keep it
+  // on its own reviewed release path instead of folding part of it into db:repair.
+  ...fs.readdirSync(migrationDir).filter((name) => name.endsWith(".sql") && name !== "20261203_product_reviews.sql").sort().map((name) => ({
     name,
     sql: fs.readFileSync(path.join(migrationDir, name), "utf8")
   }))

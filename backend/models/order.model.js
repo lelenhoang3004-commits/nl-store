@@ -71,6 +71,8 @@ export class OrderDetail extends BaseModel {
     this.variantId = attributes.variantId || attributes.variant_id || null;
     this.size = attributes.size || null;
     this.color = attributes.color || null;
+    this.size = attributes.size || null;
+    this.color = attributes.color || null;
     this.quantity = Number(attributes.quantity || 0);
     this.unitPrice = Number(attributes.unitPrice || attributes.unit_price || 0);
     this.discountAmount = Number(attributes.discountAmount || attributes.discount_amount || 0);

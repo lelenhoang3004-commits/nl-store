@@ -671,7 +671,7 @@ ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `product_attributes` longtext CH
 ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `created_at` datetime DEFAULT current_timestamp();
 ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp();
 ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `deleted_at` datetime DEFAULT NULL;
-ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `rating_average` DECIMAL(2,1) NOT NULL DEFAULT 4.8;
+ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `rating_average` DECIMAL(3,2) NULL DEFAULT NULL;
 ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `rating_count` INT NOT NULL DEFAULT 0;
 
 -- IF MISSING: user_payment_methods.id is an AUTO_INCREMENT/primary-key column; review and create it manually for populated tables.

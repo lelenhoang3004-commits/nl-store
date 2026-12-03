@@ -13,7 +13,7 @@ const BASE_REQUIRED_SCHEMA_TABLES = Object.freeze([
   "order_histories", "order_transactions", "payment_methods", "payment_transactions",
   "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
   "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods",
-  "password_reset_tokens"
+  "password_reset_tokens", "product_reviews", "product_review_media"
 ]);
 
 export class DatabaseClient {
@@ -77,6 +77,25 @@ export class DatabaseClient {
           healthy: false,
           message: "Database schema is incomplete.",
           missingTables
+        };
+      }
+
+      const [ratingColumns] = await withTimeout(
+        this.getPool().execute(
+          `SELECT LOWER(column_name) AS column_name, is_nullable FROM information_schema.columns
+           WHERE table_schema = ? AND table_name = 'products' AND column_name IN ('rating_average', 'rating_count')`,
+          [this.config.database]
+        ),
+        this.config.healthCheckTimeout,
+        "Timed out while checking product review schema."
+      );
+      const missingColumns = findMissingProductRatingColumns(ratingColumns);
+      if (missingColumns.length) {
+        return {
+          healthy: false,
+          message: "Product review schema is incomplete.",
+          missingTables: [],
+          missingColumns
         };
       }
 
@@ -148,6 +167,15 @@ export function getRequiredSchemaTables(checkoutIdempotencyEnabled = process.env
 export function findMissingRequiredTables(rows, requiredTables = getRequiredSchemaTables()) {
   const presentTables = new Set(rows.map((row) => String(row.table_name).toLowerCase()));
   return requiredTables.filter((table) => !presentTables.has(table));
+}
+
+export function findMissingProductRatingColumns(rows) {
+  const columns = new Map(rows.map((row) => [String(row.column_name).toLowerCase(), String(row.is_nullable || "NO").toUpperCase()]));
+  const missing = [];
+  if (!columns.has("rating_average")) missing.push("products.rating_average");
+  else if (columns.get("rating_average") !== "YES") missing.push("products.rating_average (must be nullable)");
+  if (!columns.has("rating_count")) missing.push("products.rating_count");
+  return missing;
 }
 
 function withTimeout(promise, timeout, timeoutMessage) {

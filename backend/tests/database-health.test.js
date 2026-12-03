@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findMissingRequiredTables, getRequiredSchemaTables } from "../utils/database.util.js";
+import { findMissingProductRatingColumns, findMissingRequiredTables, getRequiredSchemaTables } from "../utils/database.util.js";
 
 test("schema health check reports missing business tables and clears present ones", () => {
   const missing = findMissingRequiredTables([{ table_name: "users" }, { table_name: "products" }]);
@@ -12,4 +12,15 @@ test("schema health check reports missing business tables and clears present one
   assert.equal(missing.includes("checkout_idempotency"), false);
   assert.equal(missing.includes("payment_methods"), true);
   assert.equal(findMissingRequiredTables([], getRequiredSchemaTables(true)).includes("checkout_idempotency"), true);
+});
+
+test("review schema health requires the product rating cache to be nullable", () => {
+  assert.deepEqual(findMissingProductRatingColumns([
+    { column_name: "rating_average", is_nullable: "YES" },
+    { column_name: "rating_count", is_nullable: "NO" }
+  ]), []);
+  assert.deepEqual(findMissingProductRatingColumns([
+    { column_name: "rating_average", is_nullable: "NO" },
+    { column_name: "rating_count", is_nullable: "NO" }
+  ]), ["products.rating_average (must be nullable)"]);
 });
