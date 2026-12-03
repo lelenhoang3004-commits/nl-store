@@ -1,0 +1,26 @@
+<section class="inventory-page" aria-labelledby="inventory-title">
+  <header class="inventory-hero">
+    <div><p class="inventory-eyebrow">N&amp;L STORE · OPERATIONS</p><h1 id="inventory-title">Quản lý kho hàng</h1><p>Kiểm soát tồn kho theo SKU, size và màu sắc trong một nguồn dữ liệu thống nhất.</p></div>
+    <button class="inventory-primary" type="button" data-inventory-new><i class="fa-solid fa-arrow-right-arrow-left"></i> Tạo phiếu kho</button>
+  </header>
+  <section class="inventory-stat-grid" data-inventory-stats aria-label="Thống kê kho">
+    <article><span class="inventory-stat-icon is-blue"><i class="fa-solid fa-shirt"></i></span><div><small>Tổng sản phẩm</small><strong data-stat="totalProducts">—</strong><span>Sản phẩm đang quản lý</span></div></article>
+    <article><span class="inventory-stat-icon is-violet"><i class="fa-solid fa-boxes-stacked"></i></span><div><small>Tổng tồn kho</small><strong data-stat="totalStock">—</strong><span>Đơn vị sản phẩm</span></div></article>
+    <article><span class="inventory-stat-icon is-amber"><i class="fa-solid fa-triangle-exclamation"></i></span><div><small>Sắp hết hàng</small><strong data-stat="lowStock">—</strong><span>Còn từ 1 đến 5 sản phẩm</span></div></article>
+    <article><span class="inventory-stat-icon is-rose"><i class="fa-solid fa-circle-xmark"></i></span><div><small>Đã hết hàng</small><strong data-stat="outOfStock">—</strong><span>SKU cần bổ sung</span></div></article>
+  </section>
+  <section class="inventory-overview-grid">
+    <article class="inventory-card inventory-chart-card"><div class="inventory-card-heading"><div><h2>Nhập và xuất kho</h2><p>Chỉ hiển thị biến động được ghi nhận từ khi bật sổ kho.</p></div><select data-chart-days aria-label="Khoảng thời gian biểu đồ"><option value="7">7 ngày</option><option value="14" selected>14 ngày</option><option value="30">30 ngày</option></select></div><div class="inventory-chart-legend"><span><i class="is-in"></i> Nhập kho</span><span><i class="is-out"></i> Xuất kho</span></div><div class="inventory-chart" data-inventory-chart></div></article>
+    <article class="inventory-card inventory-alert-card"><div class="inventory-card-heading"><div><h2>Cần chú ý</h2><p>Ưu tiên xử lý SKU sắp hết và đã hết.</p></div><span class="inventory-alert-count" data-alert-count>0</span></div><div class="inventory-alerts" data-inventory-alerts></div></article>
+  </section>
+  <section class="inventory-card inventory-list-card">
+    <div class="inventory-tabs" role="tablist"><button type="button" class="is-active" data-inventory-tab="items" role="tab" aria-selected="true">Tồn kho</button><button type="button" data-inventory-tab="movements" role="tab" aria-selected="false">Lịch sử nhập xuất</button></div>
+    <div class="inventory-list-toolbar"><div><h2 data-list-title>Tồn kho theo SKU</h2><p data-list-subtitle>Tra cứu nhanh, nhập hàng, xuất hàng và kiểm kê.</p></div><div class="inventory-toolbar-actions"><button type="button" class="inventory-secondary" data-inventory-export><i class="fa-regular fa-file-excel"></i> Xuất Excel</button></div></div>
+    <form class="inventory-filters" data-inventory-filters><label class="inventory-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" name="search" placeholder="Tìm tên sản phẩm, SKU, size, màu..." maxlength="150"></label><label><span>Tình trạng</span><select name="status"><option value="all">Tất cả tồn kho</option><option value="low">Sắp hết hàng</option><option value="out">Đã hết hàng</option><option value="available">Còn hàng</option></select></label><button class="inventory-filter-button" type="submit">Lọc kết quả</button></form>
+    <div class="inventory-table-scroll" data-inventory-items-panel><table class="inventory-table"><thead><tr><th>Sản phẩm / SKU</th><th>Biến thể</th><th>Danh mục</th><th>Tồn kho</th><th>Đã bán</th><th>Cập nhật</th><th></th></tr></thead><tbody data-inventory-items><tr><td colspan="7" class="inventory-empty">Đang đồng bộ số tồn…</td></tr></tbody></table></div>
+    <div class="inventory-table-scroll" data-inventory-movements-panel hidden><table class="inventory-table"><thead><tr><th>Thời gian</th><th>Sản phẩm / SKU</th><th>Loại</th><th>Biến động</th><th>Tồn trước → sau</th><th>Lý do / đơn hàng</th><th>Người thực hiện</th></tr></thead><tbody data-inventory-movements><tr><td colspan="7" class="inventory-empty">Đang tải lịch sử…</td></tr></tbody></table></div>
+    <nav class="inventory-pagination" data-inventory-pagination aria-label="Phân trang kho"></nav>
+    <p class="inventory-history-note" data-history-note hidden>Lịch sử kho bắt đầu từ thời điểm hệ thống được bật. Số dư cũ được giữ nguyên và không được tạo giao dịch hồi tố.</p>
+  </section>
+  <div class="inventory-modal-host" data-inventory-modal-host></div>
+</section>

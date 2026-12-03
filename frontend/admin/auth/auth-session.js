@@ -42,7 +42,7 @@ export async function loginAdminAccount({ email, password, remember }) {
   let payload;
   try {
     const csrfToken = await getCsrfToken();
-    const headers = { "Content-Type": "application/json", Accept: "application/json" };
+    const headers = { "Content-Type": "application/json", Accept: "application/json", "X-Auth-Audience": "admin" };
     if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
     const response = await fetch(`${API_BASE_URL}/auth/login`, {
       method: "POST",

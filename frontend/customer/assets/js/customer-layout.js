@@ -5437,6 +5437,14 @@ async function renderOrderDetailPage(orderId, options = {}) {
               </ul>
             </section>
 
+            <section class="customer-order-panel customer-shipment-panel">
+              <div class="customer-shipment-heading">
+                <div><span class="customer-shipment-icon"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i></span><div><p>VẬN CHUYỂN</p><h3>Tiến trình giao hàng</h3></div></div>
+                ${order.shipment ? createStatusBadge(shipmentStatusLabel(order.shipment.status), shipmentStatusVariant(order.shipment.status)) : ""}
+              </div>
+              ${renderCustomerShipment(order.shipment)}
+            </section>
+
             <section class="customer-order-panel">
               <div class="customer-order-panel-title">Sản phẩm đã đặt</div>
               ${items.length ? items.map((item) => `
@@ -5526,6 +5534,43 @@ async function renderOrderDetailPage(orderId, options = {}) {
 
 function canCustomerConfirmReceived(order = {}) {
   return String(order.status || "").trim().toLowerCase() === "shipping";
+}
+
+function renderCustomerShipment(shipment) {
+  if (!shipment) {
+    return `<div class="customer-shipment-waiting"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong>Đơn hàng đang được chuẩn bị</strong><p>Thông tin nhân viên giao hàng sẽ xuất hiện tại đây sau khi cửa hàng phân công.</p></div></div>`;
+  }
+
+  const events = (Array.isArray(shipment.events) ? shipment.events : []).filter((event) => (
+    event.to && (event.from !== event.to || ["assigned", "reassigned"].includes(event.type))
+  ));
+  const shipper = shipment.shipper;
+  const status = String(shipment.status || "").toLowerCase();
+  const statusCopy = {
+    unassigned: "Đang chờ phân công nhân viên giao hàng.",
+    assigned: "Nhân viên giao hàng đã được phân công cho đơn này.",
+    accepted: "Nhân viên giao hàng đã nhận chuyến.",
+    picked_up: "Đơn hàng đã được lấy khỏi cửa hàng.",
+    in_transit: "Đơn hàng đang trên đường đến bạn.",
+    delivered: "Đơn hàng đã được giao thành công.",
+    failed: "Chuyến giao chưa thành công. Cửa hàng đang phối hợp xử lý.",
+    returned: "Cửa hàng đã nhận lại hàng hoàn."
+  };
+
+  return `<div class="customer-shipment-summary"><p>${escapeHtml(statusCopy[status] || "Thông tin vận chuyển đang được cập nhật.")}</p>
+    ${shipper ? `<div class="customer-shipment-shipper"><span class="customer-shipment-avatar"><i class="fa-solid fa-user" aria-hidden="true"></i></span><div><small>NHÂN VIÊN GIAO HÀNG</small><strong>${escapeHtml(shipper.name || "Nhân viên giao hàng")}</strong>${shipper.vehicleType ? `<span>${escapeHtml(shipper.vehicleType)}</span>` : ""}</div>${shipper.phone ? `<a href="tel:${escapeHtml(shipper.phone)}" aria-label="Gọi nhân viên giao hàng"><i class="fa-solid fa-phone" aria-hidden="true"></i><span>Gọi</span></a>` : ""}</div>` : ""}
+    ${status === "failed" && shipment.failureReason ? `<div class="customer-shipment-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>${escapeHtml(shipment.failureReason)}</div>` : ""}
+    ${events.length ? `<ol class="customer-shipment-timeline">${events.map((event, index) => `<li class="${index === events.length - 1 ? "is-current" : ""}"><span class="customer-shipment-dot"></span><div><strong>${escapeHtml(shipmentStatusLabel(event.to))}</strong><time>${escapeHtml(formatDate(event.createdAt))}</time></div></li>`).join("")}</ol>` : `<div class="customer-shipment-waiting"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong>Đang chờ cập nhật tiến trình</strong><p>Trạng thái mới sẽ hiển thị tại đây.</p></div></div>`}
+    <small class="customer-shipment-updated">Cập nhật gần nhất: ${escapeHtml(formatDate(shipment.updatedAt))}</small>
+  </div>`;
+}
+
+function shipmentStatusLabel(status) {
+  return ({ unassigned: "Chờ phân công", assigned: "Đã phân công", accepted: "Shipper đã nhận đơn", picked_up: "Đã nhận hàng", in_transit: "Đang giao", delivered: "Giao thành công", failed: "Giao chưa thành công", returned: "Đã nhận hàng hoàn" })[String(status || "").toLowerCase()] || "Đang cập nhật";
+}
+
+function shipmentStatusVariant(status) {
+  return ({ delivered: "success", failed: "warning", returned: "neutral", in_transit: "info" })[String(status || "").toLowerCase()] || "info";
 }
 
 function canCustomerCancelOrder(order = {}) {

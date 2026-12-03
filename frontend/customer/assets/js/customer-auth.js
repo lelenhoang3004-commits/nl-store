@@ -74,6 +74,7 @@ export const customerAuth = {
     const response = await customerApi("/auth/login", {
       method: "POST",
       body: { email, password, remember: Boolean(remember) },
+      headers: { "X-Auth-Audience": "customer" },
       auth: false,
       refreshOnUnauthorized: false
     });

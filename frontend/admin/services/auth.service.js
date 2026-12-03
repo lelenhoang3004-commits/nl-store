@@ -5,6 +5,7 @@ class AuthService {
   login(credentials, options = {}) {
     return apiClient.post("/auth/login", credentials, {
       ...options,
+      headers: { "X-Auth-Audience": "admin", ...(options.headers || {}) },
       useRefreshToken: false
     }).then((response) => {
       this.storeTokens(response.data);

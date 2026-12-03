@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#102654">
+  <title>N&amp;L Delivery · Shipper</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="./shipper.css?v=20261203-shipping-v1">
+  <script src="../assets/js/app-config.js"></script>
+</head>
+<body>
+  <div class="shipper-app" data-shipper-app>
+    <section class="shipper-login" data-shipper-login hidden>
+      <div class="shipper-login-brand"><span><i class="fa-solid fa-truck-fast"></i></span><div><strong>N&amp;L DELIVERY</strong><small>Shipper workspace</small></div></div>
+      <div class="shipper-login-card"><p class="shipper-eyebrow">SECURE DELIVERY PORTAL</p><h1>Chào mừng trở lại</h1><p>Đăng nhập để nhận và cập nhật các đơn hàng được phân công.</p>
+        <form data-login-form><label>Email hoặc số điện thoại<input name="identifier" required autocomplete="username" placeholder="shipper@nlstore.vn"></label><label>Mật khẩu<span class="shipper-password-field"><input name="password" type="password" required autocomplete="current-password" placeholder="••••••••"><button type="button" data-password-toggle aria-label="Hiện mật khẩu"><i class="fa-regular fa-eye"></i></button></span></label><p class="shipper-form-error" data-login-error></p><button class="shipper-button is-primary" type="submit"><i class="fa-solid fa-arrow-right-to-bracket"></i> Đăng nhập</button></form>
+        <small class="shipper-login-note"><i class="fa-solid fa-lock"></i> Phiên làm việc tách biệt khỏi tài khoản khách hàng và quản trị.</small>
+      </div>
+    </section>
+    <main class="shipper-workspace" data-shipper-workspace hidden>
+      <header class="shipper-topbar"><a class="shipper-brand" href="/shipper/"><span><i class="fa-solid fa-truck-fast"></i></span><strong>N&amp;L<span> DELIVERY</span></strong></a><div class="shipper-user-menu"><span class="shipper-avatar" data-user-avatar>NL</span><div><strong data-user-name>Shipper</strong><small>Đối tác giao hàng</small></div><button type="button" data-logout aria-label="Đăng xuất"><i class="fa-solid fa-arrow-right-from-bracket"></i></button></div></header>
+      <div class="shipper-content"><section class="shipper-welcome"><div><p class="shipper-eyebrow">YOUR DELIVERY DESK</p><h1>Chào, <span data-welcome-name>Shipper</span></h1><p>Chúc bạn một ngày giao hàng an toàn và thuận lợi.</p></div><span class="shipper-welcome-art"><i class="fa-solid fa-location-dot"></i><i class="fa-solid fa-route"></i></span></section>
+        <section class="shipper-stats" data-shipper-stats><article><small>Đơn đang xử lý</small><strong data-shipper-stat="active">—</strong><span><i class="fa-solid fa-truck-fast"></i> Chuyến cần hoàn tất</span></article><article><small>Đã giao thành công</small><strong data-shipper-stat="delivered">—</strong><span><i class="fa-solid fa-circle-check"></i> Tổng lượt giao</span></article><article><small>COD chờ đối soát</small><strong data-shipper-stat="codPendingAmount">—</strong><span data-shipper-cod-count><i class="fa-solid fa-wallet"></i> — khoản cần bàn giao</span></article></section>
+        <section class="shipper-deliveries"><header class="shipper-section-heading"><div><p class="shipper-eyebrow">MY ROUTE</p><h2>Đơn hàng được giao</h2><p>Chỉ bạn mới có thể xem và cập nhật những đơn này.</p></div><button type="button" class="shipper-icon-button" data-refresh aria-label="Làm mới danh sách"><i class="fa-solid fa-rotate"></i></button></header><div class="shipper-list-filter"><button type="button" class="is-active" data-job-filter="all">Tất cả <b data-job-count="all">0</b></button><button type="button" data-job-filter="active">Đang xử lý <b data-job-count="active">0</b></button><button type="button" data-job-filter="done">Lịch sử <b data-job-count="done">0</b></button></div><div class="shipper-jobs" data-shipper-jobs><article class="shipper-list-empty">Đang đồng bộ danh sách chuyến giao…</article></div></section>
+        <footer class="shipper-footer"><span><i class="fa-solid fa-shield-heart"></i> N&amp;L Store Delivery Operations</span><small>Thông tin khách hàng chỉ dùng cho việc giao đơn được phân công.</small></footer>
+      </div>
+    </main>
+    <div class="shipper-toast" data-shipper-toast role="status" aria-live="polite"></div>
+  </div>
+  <script type="module" src="./shipper.js?v=20261203-shipping-v1"></script>
+</body>
+</html>

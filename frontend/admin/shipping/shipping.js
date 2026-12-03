@@ -1,0 +1,158 @@
+import { loadTemplate } from "../router/template-cache.js";
+import { apiClient } from "../services/api/index.js";
+import { hasPermission } from "../permissions/access-control.js";
+import { PERMISSIONS } from "../permissions/permissions.js";
+import { notifyError, notifySuccess } from "../../assets/js/notify.js";
+
+const state = { tab: "orders", orders: [], shippers: [], pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
+const canManage = () => hasPermission(PERMISSIONS.SHIPPING_MANAGE);
+const canManageShippers = () => hasPermission(PERMISSIONS.SHIPPER_MANAGE);
+
+export async function createShippingPage() { return loadTemplate(new URL("./index.html", import.meta.url)); }
+
+export function initShippingPage(root) {
+  state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
+  bindEvents(root); void loadDashboard(root); void loadShippers(root); void loadOrders(root);
+  return () => closeModal(root);
+}
+
+function bindEvents(root) {
+  root.querySelectorAll("[data-shipping-tab]").forEach((tab) => tab.addEventListener("click", () => setTab(root, tab.dataset.shippingTab)));
+  root.querySelector("[data-open-shippers]")?.addEventListener("click", (event) => { event.preventDefault(); setTab(root, "shippers"); });
+  root.querySelector("[data-shipping-filters]")?.addEventListener("submit", (event) => {
+    event.preventDefault(); const data = new FormData(event.currentTarget);
+    state.query = { ...state.query, page: 1, search: String(data.get("search") || "").trim(), status: state.tab === "orders" ? String(data.get("status") || "all") : "all" };
+    if (state.tab === "orders") void loadOrders(root); else void loadShippers(root);
+  });
+  root.querySelector("[data-shipping-pagination]")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-page]"); if (!button || button.disabled) return;
+    state.query.page = Number(button.dataset.page); if (state.tab === "orders") void loadOrders(root); else void loadShippers(root);
+  });
+  root.querySelector("[data-shipper-create]")?.addEventListener("click", () => canManageShippers() ? openShipperForm(root) : notifyError("Bạn chưa có quyền quản lý tài khoản shipper."));
+  root.querySelector("[data-shipping-orders]")?.addEventListener("click", (event) => handleOrderAction(root, event));
+  root.querySelector("[data-shipping-shippers]")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-shipper-edit]"); if (!button) return;
+    const shipper = state.shippers.find((item) => String(item.id) === button.dataset.shipperEdit); if (shipper && canManageShippers()) openShipperForm(root, shipper);
+  });
+}
+
+async function loadDashboard(root) {
+  try {
+    const response = await apiClient.get("/admin/shipping/dashboard", { showLoading: false, showErrorToast: false });
+    const stats = response.data || {};
+    for (const [key, value] of Object.entries({ active: stats.active, delivered: stats.delivered, successRate: `${Number(stats.successRate || 0)}%`, codPendingAmount: formatCurrency(stats.codPendingAmount) })) root.querySelector(`[data-shipping-stat="${key}"]`).textContent = key === "successRate" || key === "codPendingAmount" ? value : formatNumber(value || 0);
+    const codCount = `${formatNumber(stats.codPendingCount || 0)} khoản cần kiểm tra`;
+    root.querySelector("[data-shipping-cod-count]").textContent = codCount; root.querySelector("[data-shipping-cod-count2]").textContent = formatNumber(stats.codPendingCount || 0);
+    root.querySelector("[data-shipping-cod-collected]").textContent = formatCurrency(stats.codCollectedAmount || 0);
+    root.querySelector("[data-shipping-performance]").innerHTML = stats.shippers?.length ? stats.shippers.slice(0, 6).map((item, index) => `<div class="shipping-performance-row"><span class="shipping-performance-rank">${String(index + 1).padStart(2,"0")}</span><span><strong>${escapeHtml(item.name)}</strong><small>${formatNumber(item.delivered)} giao thành công · ${formatNumber(item.failed)} thất bại</small></span><b>${Number(item.successRate)}%</b><i style="--performance:${Number(item.successRate)}%"></i></div>`).join("") : '<div class="shipping-admin-empty">Chưa có dữ liệu hiệu suất.</div>';
+  } catch (error) { root.querySelector("[data-shipping-performance]").innerHTML = `<div class="shipping-admin-empty is-error">${escapeHtml(error.message || "Không thể tải thống kê.")}</div>`; }
+}
+
+async function loadShippers(root) {
+  try {
+    const response = await apiClient.get("/admin/shipping/shippers", { params: { page: state.query.page, limit: 20, search: state.tab === "shippers" ? state.query.search : "" }, showLoading: false, showErrorToast: false });
+    state.shippers = response.data?.items || [];
+    renderShippers(root);
+    if (state.tab === "shippers") { state.pagination = response.data?.pagination || response.meta?.pagination; renderPagination(root); }
+  } catch (error) { root.querySelector("[data-shipping-shippers]").innerHTML = `<tr><td colspan="8" class="shipping-admin-empty">${escapeHtml(error.message || "Không thể tải danh sách shipper.")}</td></tr>`; }
+}
+
+async function loadOrders(root) {
+  if (state.busy) return; state.busy = true;
+  try {
+    const response = await apiClient.get("/admin/shipping/orders", { params: state.query, showLoading: false, showErrorToast: false });
+    if (!root.isConnected) return;
+    state.orders = response.data?.items || []; state.pagination = response.data?.pagination || response.meta?.pagination;
+    renderOrders(root); renderPagination(root);
+  } catch (error) { if (root.isConnected) root.querySelector("[data-shipping-orders]").innerHTML = `<tr><td colspan="7" class="shipping-admin-empty is-error">${escapeHtml(error.message || "Không thể tải đơn vận chuyển.")}</td></tr>`; }
+  finally { state.busy = false; }
+}
+
+function renderOrders(root) {
+  const target = root.querySelector("[data-shipping-orders]");
+  if (!state.orders.length) { target.innerHTML = '<tr><td colspan="7" class="shipping-admin-empty">Không tìm thấy đơn vận chuyển.</td></tr>'; return; }
+  target.innerHTML = state.orders.map((order) => `<tr><td><a class="shipping-order-code" href="#orders/${order.orderId}" data-page="orders/${order.orderId}">${escapeHtml(order.orderCode)}</a><strong>${escapeHtml(order.customerName || "Khách hàng")}</strong><small>${escapeHtml(order.customerPhone || "—")} · ${escapeHtml(order.orderStatus || "")}</small></td><td><span class="shipping-address-cell">${escapeHtml(addressText(order.shippingAddress))}</span></td><td>${order.shipperName ? `<strong>${escapeHtml(order.shipperName)}</strong><small>${escapeHtml(order.shipperPhone || "")}</small>` : '<span class="shipping-unassigned">Chưa phân công</span>'}</td><td>${shipmentBadge(order.status)}${order.failureReason ? `<small class="shipping-failure-reason">${escapeHtml(order.failureReason)}</small>` : ""}</td><td>${Number(order.codExpected) > 0 ? `<strong>${formatCurrency(order.codExpected)}</strong><small class="shipping-cod-status is-${escapeHtml(order.codStatus || "pending")}">${codLabel(order.codStatus)}</small>` : '<span class="shipping-no-cod">Không thu COD</span>'}</td><td>${formatDate(order.updatedAt || order.createdAt)}</td><td><div class="shipping-row-actions">${order.status === "unassigned" || order.status === "assigned" || order.status === "accepted" ? `<button type="button" data-assign-order="${order.orderId}">${order.shipperId ? "Đổi shipper" : "Phân công"}</button>` : ""}${order.shipmentId ? `<button type="button" class="is-quiet" data-shipment-detail="${order.shipmentId}">Chi tiết</button>` : ""}${order.codStatus === "collected" ? `<button type="button" class="is-green" data-cod-reconcile="${order.shipmentId}">Đối soát COD</button>` : ""}${order.status === "failed" ? `<button type="button" class="is-amber" data-receive-return="${order.shipmentId}">Nhận hàng hoàn</button>` : ""}</div></td></tr>`).join("");
+}
+
+function renderShippers(root) {
+  const target = root.querySelector("[data-shipping-shippers]");
+  if (!state.shippers.length) { target.innerHTML = '<tr><td colspan="8" class="shipping-admin-empty">Chưa có tài khoản shipper. Tạo tài khoản đầu tiên để bắt đầu phân công.</td></tr>'; return; }
+  target.innerHTML = state.shippers.map((shipper) => `<tr><td><div class="shipping-shipper-cell"><span><i class="fa-solid fa-user"></i></span><div><strong>${escapeHtml(shipper.fullName)}</strong><small>${escapeHtml(shipper.email)}</small></div></div></td><td>${escapeHtml(shipper.phone || "—")}</td><td>${escapeHtml([shipper.vehicleType, shipper.vehiclePlate].filter(Boolean).join(" · ") || "Chưa khai báo")}</td><td>${formatNumber(shipper.activeShipments)}</td><td>${formatNumber(shipper.delivered)}</td><td><strong>${Number(shipper.successRate)}%</strong></td><td><span class="shipping-account-status ${shipper.status === "active" ? "is-active" : "is-inactive"}">${shipper.status === "active" ? "Đang hoạt động" : "Đã khóa"}</span></td><td>${canManageShippers() ? `<button type="button" class="shipping-edit-button" data-shipper-edit="${shipper.id}"><i class="fa-regular fa-pen-to-square"></i> Quản lý</button>` : ""}</td></tr>`).join("");
+}
+
+function renderPagination(root) {
+  const host = root.querySelector("[data-shipping-pagination]"); const p = state.pagination;
+  if (!p) { host.innerHTML = ""; return; }
+  if (p.totalPages <= 1) { host.innerHTML = `<span>${formatNumber(p.totalItems)} kết quả</span>`; return; }
+  host.innerHTML = `<span>${formatNumber(p.totalItems)} kết quả</span><div><button type="button" data-page="${p.page - 1}" ${p.page <= 1 ? "disabled" : ""}>Trước</button><strong>${p.page} / ${p.totalPages}</strong><button type="button" data-page="${p.page + 1}" ${p.page >= p.totalPages ? "disabled" : ""}>Sau</button></div>`;
+}
+
+function setTab(root, tab) {
+  state.tab = tab; state.query.page = 1;
+  root.querySelectorAll("[data-shipping-tab]").forEach((button) => { const active = button.dataset.shippingTab === tab; button.classList.toggle("is-active", active); button.setAttribute("aria-selected", String(active)); });
+  root.querySelector("[data-shipping-orders-panel]").hidden = tab !== "orders"; root.querySelector("[data-shipping-shippers-panel]").hidden = tab !== "shippers";
+  root.querySelector("[data-shipment-filter]").hidden = tab !== "orders"; root.querySelector("[data-shipper-create]").hidden = tab !== "shippers" || !canManageShippers();
+  root.querySelector("[data-shipping-list-title]").textContent = tab === "orders" ? "Danh sách đơn" : "Tài khoản shipper";
+  root.querySelector("[data-shipping-list-subtitle]").textContent = tab === "orders" ? "Phân công, theo dõi tiến trình, thu và đối soát COD." : "Tài khoản đăng nhập riêng, thông tin liên hệ và hiệu suất giao hàng.";
+  void (tab === "orders" ? loadOrders(root) : loadShippers(root));
+}
+
+async function handleOrderAction(root, event) {
+  const assign = event.target.closest("[data-assign-order]");
+  if (assign) { openAssignModal(root, Number(assign.dataset.assignOrder)); return; }
+  const detail = event.target.closest("[data-shipment-detail]");
+  if (detail) { await openShipmentDetail(root, Number(detail.dataset.shipmentDetail)); return; }
+  const reconcile = event.target.closest("[data-cod-reconcile]");
+  if (reconcile) { await mutateAdmin(root, `/admin/shipping/shipments/${reconcile.dataset.codReconcile}/reconcile-cod`, "Đã đối soát khoản COD."); return; }
+  const receive = event.target.closest("[data-receive-return]");
+  if (receive) { openReturnConfirm(root, Number(receive.dataset.receiveReturn)); }
+}
+
+function openAssignModal(root, orderId) {
+  if (!state.shippers.length) { notifyError("Cần tạo tài khoản shipper trước khi phân công."); setTab(root, "shippers"); return; }
+  const order = state.orders.find((item) => Number(item.orderId) === orderId);
+  const host = root.querySelector("[data-shipping-modal]");
+  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">ASSIGN DELIVERY</p><h2>Phân công shipper</h2><small>Đơn ${escapeHtml(order?.orderCode || orderId)}</small></div><button type="button" data-modal-close>×</button></header><form data-assign-form><input type="hidden" name="orderId" value="${orderId}"><label><span>Nhân viên giao hàng</span><select name="shipperId" required>${state.shippers.filter((person) => person.status === "active").map((person) => `<option value="${person.id}" ${Number(person.id) === Number(order?.shipperId) ? "selected" : ""}>${escapeHtml(person.fullName)}${person.activeShipments ? ` · ${person.activeShipments} đơn đang giao` : ""}</option>`).join("")}</select></label><label><span>Ghi chú điều phối</span><textarea name="note" rows="3" maxlength="500" placeholder="Ghi chú cho nhân viên giao hàng (không bắt buộc)"></textarea></label><p data-modal-error></p><footer><button type="button" class="shipping-admin-secondary" data-modal-close>Đóng</button><button class="shipping-admin-primary" type="submit">Xác nhận phân công</button></footer></form></section></div>`;
+  bindModalClose(root); host.querySelector("[data-assign-form]").addEventListener("submit", async (event) => {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const button = form.querySelector('[type="submit"]'); button.disabled = true;
+    try { await apiClient.post(`/admin/shipping/orders/${orderId}/assign`, { shipperId: Number(data.get("shipperId")), note: String(data.get("note") || "") }, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess("Đã phân công shipper cho đơn hàng."); await Promise.all([loadOrders(root), loadDashboard(root)]); }
+    catch (error) { form.querySelector("[data-modal-error]").textContent = error.message || "Không thể phân công shipper."; button.disabled = false; }
+  });
+}
+
+function openShipperForm(root, shipper = null) {
+  const editing = Boolean(shipper); const host = root.querySelector("[data-shipping-modal]");
+  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><span class="shipping-modal-icon"><i class="fa-solid fa-user-shield"></i></span><div><p class="shipping-eyebrow">SHIPPER ACCESS</p><h2>${editing ? "Quản lý tài khoản" : "Tạo tài khoản shipper"}</h2><small>Quyền truy cập chỉ giới hạn trong ứng dụng giao hàng.</small></div><button type="button" data-modal-close>×</button></header><form data-shipper-form><label><span>Họ và tên</span><input name="fullName" required maxlength="150" value="${escapeHtml(shipper?.fullName || "")}" placeholder="Tên nhân viên"></label><label><span>Email đăng nhập</span><input name="email" type="email" required value="${escapeHtml(shipper?.email || "")}" placeholder="shipper@nlstore.vn" ${editing ? "readonly" : ""}></label><label><span>Số điện thoại</span><input name="phone" value="${escapeHtml(shipper?.phone || "")}" placeholder="090..." autocomplete="tel"></label><label><span>Loại phương tiện</span><input name="vehicleType" value="${escapeHtml(shipper?.vehicleType || "")}" placeholder="Xe máy, xe tải..."></label><label><span>Biển số xe</span><input name="vehiclePlate" value="${escapeHtml(shipper?.vehiclePlate || "")}" placeholder="51A-123.45"></label><label><span>${editing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu tạm thời"}</span><input name="password" type="password" minlength="8" ${editing ? "" : "required"} autocomplete="new-password"></label>${editing ? `<label class="shipping-toggle"><input name="status" type="checkbox" ${shipper.status === "active" ? "checked" : ""}><span>Tài khoản đang hoạt động</span></label>` : ""}<p data-modal-error></p><footer><button class="shipping-admin-secondary" type="button" data-modal-close>Hủy</button><button class="shipping-admin-primary" type="submit">${editing ? "Lưu thay đổi" : "Tạo tài khoản"}</button></footer></form></section></div>`;
+  bindModalClose(root); host.querySelector("[data-shipper-form]").addEventListener("submit", async (event) => {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const payload = { fullName: data.get("fullName"), email: data.get("email"), phone: data.get("phone"), vehicleType: data.get("vehicleType"), vehiclePlate: data.get("vehiclePlate"), password: data.get("password") };
+    if (editing) payload.status = form.elements.status.checked ? "active" : "inactive";
+    const button = form.querySelector('[type="submit"]'); button.disabled = true;
+    try { if (editing) await apiClient.patch(`/admin/shipping/shippers/${shipper.id}`, payload, { showLoading: false, showErrorToast: false }); else await apiClient.post("/admin/shipping/shippers", payload, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess(editing ? "Đã cập nhật tài khoản shipper." : "Đã tạo tài khoản shipper."); await Promise.all([loadShippers(root), loadDashboard(root)]); }
+    catch (error) { form.querySelector("[data-modal-error]").textContent = error.message || "Không thể lưu tài khoản shipper."; button.disabled = false; }
+  });
+}
+
+async function openShipmentDetail(root, shipmentId) {
+  try {
+    const response = await apiClient.get(`/admin/shipping/shipments/${shipmentId}`, { showLoading: false, showErrorToast: false }); const data = response.data || {}; const shipment = data.shipment; const host = root.querySelector("[data-shipping-modal]");
+    host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal shipping-detail-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">TRACKING TIMELINE</p><h2>Tiến trình giao hàng</h2><small>${escapeHtml(shipment.order_code || "")}</small></div><button type="button" data-modal-close>×</button></header><div class="shipping-detail-summary">${shipmentBadge(shipment.status)}<span>${escapeHtml(shipment.customer_name || "")} · ${escapeHtml(shipment.customer_phone || "")}</span><span>${escapeHtml(addressText(shipment.shipping_address))}</span></div><ol class="shipping-event-timeline">${(data.events || []).map((event) => `<li><i></i><div><strong>${escapeHtml(eventLabel(event.event_type, event.next_status))}</strong><p>${escapeHtml(event.note || "Cập nhật trạng thái giao hàng")}</p><small>${escapeHtml(event.actor_name || "Hệ thống")} · ${formatDate(event.createdAt, true)}</small></div></li>`).join("") || "<li>Chưa có lịch sử.</li>"}</ol><footer><button type="button" class="shipping-admin-secondary" data-modal-close>Đóng</button></footer></section></div>`; bindModalClose(root);
+  } catch (error) { notifyError(error.message || "Không thể tải tiến trình giao hàng."); }
+}
+
+function openReturnConfirm(root, shipmentId) {
+  const host = root.querySelector("[data-shipping-modal]"); host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">WAREHOUSE RETURN</p><h2>Xác nhận đã nhận hàng hoàn?</h2></div><button type="button" data-modal-close>×</button></header><p class="shipping-return-warning"><i class="fa-solid fa-box-open"></i> Chỉ xác nhận sau khi kiện hàng đã được kiểm tra và thực sự về kho. Hệ thống sẽ cộng tồn đúng một lần.</p><p data-modal-error></p><footer><button class="shipping-admin-secondary" type="button" data-modal-close>Chưa nhận hàng</button><button class="shipping-admin-primary" type="button" data-return-confirm="${shipmentId}">Đã nhận đủ hàng</button></footer></section></div>`; bindModalClose(root);
+  host.querySelector("[data-return-confirm]").addEventListener("click", async (event) => { const button = event.currentTarget; button.disabled = true; try { await apiClient.post(`/admin/shipping/shipments/${shipmentId}/receive-return`, {}, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess("Đã nhận hàng hoàn và ghi biến động kho."); await Promise.all([loadOrders(root), loadDashboard(root)]); } catch (error) { host.querySelector("[data-modal-error]").textContent = error.message || "Không thể nhận hàng hoàn."; button.disabled = false; } });
+}
+
+async function mutateAdmin(root, path, message) { try { await apiClient.post(path, {}, { showLoading: false, showErrorToast: false }); notifySuccess(message); await Promise.all([loadOrders(root), loadDashboard(root)]); } catch (error) { notifyError(error.message || "Không thể hoàn tất thao tác."); } }
+function bindModalClose(root) { const host = root.querySelector("[data-shipping-modal]"); host.querySelectorAll("[data-modal-close], [data-modal-backdrop]").forEach((node) => node.addEventListener("click", (event) => { if (event.target === node || node.hasAttribute("data-modal-close")) closeModal(root); })); }
+function closeModal(root) { const host = root?.querySelector("[data-shipping-modal]"); if (host) host.innerHTML = ""; }
+function shipmentBadge(status) { const map = { unassigned: ["Chưa phân công","neutral"], assigned: ["Đã phân công","blue"], accepted: ["Đã nhận đơn","blue"], picked_up: ["Đã lấy hàng","violet"], in_transit: ["Đang giao","cyan"], delivered: ["Đã giao","green"], failed: ["Giao thất bại","red"], returned: ["Đã nhận hàng hoàn","amber"] }; const [label,tone] = map[status] || [status || "Chưa phân công","neutral"]; return `<span class="shipping-status-badge is-${tone}"><i></i>${label}</span>`; }
+function codLabel(status) { return ({ pending: "Chờ thu", collected: "Đã thu · chờ đối soát", reconciled: "Đã đối soát", void: "Không phát sinh", not_required: "Không cần thu" })[status] || "Chờ thu"; }
+function eventLabel(type, status) { return ({ assigned: "Đã phân công shipper", reassigned: "Đã đổi shipper", accepted: "Shipper nhận đơn", picked_up: "Đã lấy hàng", in_transit: "Đang giao", delivered: "Giao thành công", failed: "Giao thất bại", cod_collected: "Đã xác nhận thu COD", cod_reconciled: "Đã đối soát COD", return_received: "Kho xác nhận nhận hàng hoàn" })[type] || status || type; }
+function addressText(value) { const address = typeof value === "string" ? safeJson(value) : value || {}; return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
+function safeJson(value) { try { return JSON.parse(value); } catch { return {}; } }
+function formatNumber(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
+function formatCurrency(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value || 0)); }
+function formatDate(value, time = false) { const date = new Date(value); return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("vi-VN", time ? { dateStyle: "short", timeStyle: "short" } : { day: "2-digit", month: "short", year: "numeric" }).format(date); }
+function escapeHtml(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }

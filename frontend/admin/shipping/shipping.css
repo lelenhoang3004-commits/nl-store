@@ -1,0 +1,83 @@
+.shipping-admin-page { display:grid; gap:20px; color:var(--color-text); }
+.shipping-admin-hero { display:flex; align-items:center; justify-content:space-between; gap:22px; padding:26px 28px; border:1px solid color-mix(in srgb,var(--color-border) 75%,#bfdbfe); border-radius:22px; background:radial-gradient(circle at 88% 0%,rgba(96,165,250,.2),transparent 35%),linear-gradient(115deg,color-mix(in srgb,var(--color-card) 95%,#eff6ff),var(--color-card)); box-shadow:0 16px 42px rgba(15,23,42,.06); }
+.shipping-eyebrow { margin:0 0 7px; color:#2563eb; font-size:.68rem; font-weight:850; letter-spacing:.13em; }
+.shipping-admin-hero h1 { margin:0; font-size:clamp(1.5rem,2.4vw,2rem); letter-spacing:-.035em; }
+.shipping-admin-hero p:last-child { margin:8px 0 0; color:var(--color-muted); font-size:.88rem; }
+.shipping-admin-primary,.shipping-admin-secondary,.shipping-admin-filter-button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; padding:0 14px; border:1px solid transparent; border-radius:11px; font:inherit; font-size:.76rem; font-weight:780; cursor:pointer; transition:transform .18s,box-shadow .18s; }
+.shipping-admin-primary { color:#fff; background:linear-gradient(135deg,#1d4ed8,#2563eb 70%,#3b82f6); box-shadow:0 9px 22px rgba(37,99,235,.23); }
+.shipping-admin-primary:hover { transform:translateY(-1px); box-shadow:0 13px 26px rgba(37,99,235,.3); }
+.shipping-admin-primary:disabled { opacity:.62; cursor:wait; }
+.shipping-admin-secondary { border-color:var(--color-border); color:var(--color-text); background:var(--color-card); }
+.shipping-admin-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; }
+.shipping-admin-stats article { display:flex; align-items:center; gap:13px; min-height:108px; padding:16px; border:1px solid color-mix(in srgb,var(--color-border) 82%,#dbeafe); border-radius:17px; background:var(--color-card); box-shadow:0 12px 30px rgba(15,23,42,.05); }
+.shipping-admin-stats article > span { display:grid; place-items:center; flex:0 0 auto; width:43px; height:43px; border-radius:14px; color:#2563eb; background:#eff6ff; }
+.shipping-admin-stats article > span.is-green { color:#059669; background:#ecfdf5; }
+.shipping-admin-stats article > span.is-amber { color:#d97706; background:#fffbeb; }
+.shipping-admin-stats article > span.is-violet { color:#7c3aed; background:#f5f3ff; }
+.shipping-admin-stats article > div { display:grid; min-width:0; gap:3px; }
+.shipping-admin-stats small { color:var(--color-muted); font-size:.72rem; }
+.shipping-admin-stats strong { overflow:hidden; color:var(--color-text); font-size:1.32rem; font-variant-numeric:tabular-nums; text-overflow:ellipsis; white-space:nowrap; }
+.shipping-admin-stats em { color:var(--color-muted); font-size:.63rem; font-style:normal; }
+.shipping-admin-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(270px,.8fr); gap:15px; }
+.shipping-admin-card { min-width:0; border:1px solid color-mix(in srgb,var(--color-border) 82%,#dbeafe); border-radius:18px; background:var(--color-card); box-shadow:0 12px 34px rgba(15,23,42,.055); }
+.shipping-admin-performance,.shipping-admin-cod { min-height:238px; padding:19px; }
+.shipping-admin-card-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.shipping-admin-card-heading h2,.shipping-admin-toolbar h2 { margin:0; font-size:.98rem; }
+.shipping-admin-card-heading p,.shipping-admin-toolbar p { margin:5px 0 0; color:var(--color-muted); font-size:.7rem; }
+.shipping-admin-card-heading > a { color:#2563eb; font-size:.7rem; font-weight:780; text-decoration:none; }
+.shipping-admin-card-heading > i { display:grid; place-items:center; width:35px; height:35px; border-radius:11px; color:#7c3aed; background:#f5f3ff; }
+.shipping-performance-row { position:relative; display:grid; grid-template-columns:29px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:48px; border-top:1px solid color-mix(in srgb,var(--color-border) 72%,transparent); }
+.shipping-performance-rank { color:#94a3b8; font-size:.67rem; font-weight:800; }
+.shipping-performance-row > span:nth-child(2) { display:grid; min-width:0; gap:3px; }
+.shipping-performance-row strong { overflow:hidden; color:var(--color-text); font-size:.75rem; text-overflow:ellipsis; white-space:nowrap; }
+.shipping-performance-row small { color:var(--color-muted); font-size:.64rem; }
+.shipping-performance-row > b { color:#1d4ed8; font-size:.78rem; }
+.shipping-performance-row > i { position:absolute; bottom:0; left:39px; width:calc(var(--performance,0%) - 60px); max-width:65%; height:2px; border-radius:2px; background:linear-gradient(90deg,#60a5fa,#2563eb); opacity:.65; }
+.shipping-admin-cod > strong { display:block; margin-top:24px; color:#6d28d9; font-size:1.55rem; font-variant-numeric:tabular-nums; }
+.shipping-admin-cod > small { display:block; margin-top:4px; color:var(--color-muted); font-size:.7rem; }
+.shipping-cod-caption { display:flex; gap:4px; margin-top:19px; padding:11px 12px; border:1px solid #ede9fe; border-radius:10px; color:#6d28d9; background:#faf5ff; font-size:.7rem; }
+.shipping-cod-caption > span:first-child { font-weight:850; }
+.shipping-admin-workspace { overflow:hidden; }
+.shipping-admin-tabs { display:flex; gap:6px; padding:9px 18px 0; border-bottom:1px solid var(--color-border); }
+.shipping-admin-tabs button { position:relative; display:inline-flex; align-items:center; gap:8px; min-height:45px; padding:0 13px; border:0; color:var(--color-muted); background:transparent; font:inherit; font-size:.76rem; font-weight:760; cursor:pointer; }
+.shipping-admin-tabs button.is-active { color:#1d4ed8; }
+.shipping-admin-tabs button.is-active::after { position:absolute; right:8px; bottom:-1px; left:8px; height:3px; border-radius:4px 4px 0 0; background:#2563eb; content:""; }
+.shipping-admin-toolbar { padding:17px 19px 12px; }
+.shipping-admin-filters { display:grid; grid-template-columns:minmax(220px,1fr) minmax(170px,225px) auto; align-items:end; gap:9px; padding:0 19px 15px; }
+.shipping-admin-filters label { display:grid; gap:5px; color:var(--color-muted); font-size:.68rem; font-weight:720; }
+.shipping-admin-filters input,.shipping-admin-filters select,.shipping-modal input:not([type="checkbox"]),.shipping-modal select,.shipping-modal textarea { width:100%; min-height:39px; padding:9px 11px; border:1px solid var(--color-border); border-radius:10px; outline:0; color:var(--color-text); background:var(--color-card); font:inherit; font-size:.75rem; }
+.shipping-admin-filters input:focus,.shipping-admin-filters select:focus,.shipping-modal input:focus,.shipping-modal select:focus,.shipping-modal textarea:focus { border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59,130,246,.12); }
+.shipping-admin-search { position:relative; }
+.shipping-admin-search i { position:absolute; top:32px; left:12px; color:#94a3b8; }
+.shipping-admin-search input { padding-left:34px !important; }
+.shipping-admin-filter-button { min-height:39px; color:#fff; background:#1e40af; }
+.shipping-admin-table-wrap { width:100%; overflow-x:auto; border-top:1px solid var(--color-border); }
+.shipping-admin-table { width:100%; min-width:1040px; border-collapse:collapse; text-align:left; }
+.shipping-admin-table th { padding:11px 12px; color:var(--color-muted); background:color-mix(in srgb,var(--color-card) 93%,#f1f5f9); font-size:.62rem; font-weight:850; letter-spacing:.045em; white-space:nowrap; }
+.shipping-admin-table td { max-width:270px; padding:11px 12px; border-top:1px solid color-mix(in srgb,var(--color-border) 74%,transparent); color:var(--color-text-soft); font-size:.68rem; vertical-align:middle; }
+.shipping-admin-table tbody tr:hover { background:color-mix(in srgb,var(--color-card) 95%,#eff6ff); }
+.shipping-admin-table td:first-child { min-width:160px; }
+.shipping-admin-table td:first-child > strong,.shipping-admin-table td:first-child > small,.shipping-admin-table td:nth-child(3) > small,.shipping-admin-table td:nth-child(5) > small { display:block; margin-top:4px; }
+.shipping-admin-table td:first-child > strong { color:var(--color-text); font-size:.73rem; }
+.shipping-admin-table td:first-child > small,.shipping-admin-table td:nth-child(3) > small { color:var(--color-muted); font-size:.63rem; }
+.shipping-order-code { color:#2563eb; font-size:.7rem; font-weight:850; text-decoration:none; }
+.shipping-address-cell { display:-webkit-box; max-width:210px; overflow:hidden; color:var(--color-muted); font-size:.66rem; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.shipping-unassigned { color:#d97706; font-size:.66rem; font-weight:760; }
+.shipping-status-badge { display:inline-flex; align-items:center; gap:6px; padding:5px 8px; border-radius:7px; color:#475569; background:#f1f5f9; font-size:.63rem; font-weight:780; white-space:nowrap; }
+.shipping-status-badge > i { width:6px; height:6px; border-radius:50%; background:currentColor; }
+.shipping-status-badge.is-blue { color:#1d4ed8; background:#eff6ff; }.shipping-status-badge.is-violet { color:#7c3aed; background:#f5f3ff; }.shipping-status-badge.is-cyan { color:#0e7490; background:#ecfeff; }.shipping-status-badge.is-green { color:#047857; background:#ecfdf5; }.shipping-status-badge.is-red { color:#be123c; background:#fff1f2; }.shipping-status-badge.is-amber { color:#b45309; background:#fffbeb; }
+.shipping-failure-reason { display:block; max-width:180px; margin-top:5px; color:#be123c; font-size:.61rem; }
+.shipping-cod-status { display:block; margin-top:4px; color:#b45309; font-size:.61rem; }.shipping-cod-status.is-collected { color:#7c3aed; }.shipping-cod-status.is-reconciled { color:#059669; }.shipping-no-cod { color:var(--color-muted); font-size:.65rem; }
+.shipping-row-actions { display:flex; flex-wrap:wrap; gap:4px; min-width:124px; }
+.shipping-row-actions button,.shipping-edit-button { min-height:28px; padding:0 8px; border:1px solid #bfdbfe; border-radius:7px; color:#1d4ed8; background:#eff6ff; font:inherit; font-size:.61rem; font-weight:780; cursor:pointer; white-space:nowrap; }
+.shipping-row-actions button.is-quiet { border-color:var(--color-border); color:var(--color-text-soft); background:var(--color-card); }.shipping-row-actions button.is-green { border-color:#a7f3d0; color:#047857; background:#ecfdf5; }.shipping-row-actions button.is-amber { border-color:#fde68a; color:#b45309; background:#fffbeb; }
+.shipping-shipper-cell { display:flex; align-items:center; gap:8px; min-width:180px; }.shipping-shipper-cell > span { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; color:#2563eb; background:#eff6ff; }.shipping-shipper-cell > div { display:grid; gap:3px; }.shipping-shipper-cell strong { color:var(--color-text); font-size:.71rem; }.shipping-shipper-cell small { color:var(--color-muted); font-size:.62rem; }
+.shipping-account-status { display:inline-flex; padding:5px 7px; border-radius:7px; color:#047857; background:#ecfdf5; font-size:.62rem; font-weight:760; white-space:nowrap; }.shipping-account-status.is-inactive { color:#be123c; background:#fff1f2; }
+.shipping-edit-button { border-color:var(--color-border); color:var(--color-text-soft); background:var(--color-card); }
+.shipping-admin-empty { padding:28px 15px !important; color:var(--color-muted) !important; text-align:center; }.shipping-admin-empty.is-error { color:#be123c !important; }
+.shipping-admin-pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:13px 19px; color:var(--color-muted); font-size:.7rem; }.shipping-admin-pagination > div { display:flex; align-items:center; gap:8px; }.shipping-admin-pagination button { min-height:31px; padding:0 9px; border:1px solid var(--color-border); border-radius:8px; color:var(--color-text); background:var(--color-card); font:inherit; cursor:pointer; }.shipping-admin-pagination button:disabled { opacity:.45; }.shipping-admin-pagination strong { color:var(--color-text); }
+.shipping-modal-backdrop { position:fixed; z-index:1000; inset:0; display:grid; place-items:center; padding:18px; background:rgba(15,23,42,.56); backdrop-filter:blur(5px); }.shipping-modal { width:min(100%,485px); max-height:min(92vh,820px); overflow:auto; padding:22px; border:1px solid rgba(255,255,255,.5); border-radius:21px; background:var(--color-card); box-shadow:0 28px 85px rgba(15,23,42,.3); }.shipping-modal > header { display:flex; align-items:center; gap:12px; margin-bottom:17px; }.shipping-modal header h2 { margin:0; font-size:1.05rem; }.shipping-modal header small { display:block; margin-top:4px; color:var(--color-muted); font-size:.7rem; }.shipping-modal header [data-modal-close] { margin-left:auto; width:34px; height:34px; border:0; border-radius:10px; color:var(--color-muted); background:#f1f5f9; font-size:1.4rem; cursor:pointer; }.shipping-modal-icon { display:grid; place-items:center; flex:0 0 auto; width:43px; height:43px; border-radius:14px; color:#2563eb; background:#eff6ff; }
+.shipping-modal form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }.shipping-modal form > label { display:grid; gap:5px; color:var(--color-text-soft); font-size:.69rem; font-weight:760; }.shipping-modal form > label:nth-child(1),.shipping-modal form > label:nth-child(2),.shipping-modal form > label:nth-child(6) { grid-column:1/-1; }.shipping-modal input[readonly] { color:var(--color-muted); background:#f8fafc; }.shipping-modal textarea { resize:vertical; }.shipping-modal form > p { grid-column:1/-1; min-height:16px; margin:0; color:#be123c; font-size:.7rem; }.shipping-modal form footer,.shipping-modal > footer { grid-column:1/-1; display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }.shipping-toggle { grid-column:1/-1; display:flex !important; align-items:center; gap:8px !important; }.shipping-toggle input { accent-color:#2563eb; }.shipping-return-warning { display:flex; gap:10px; padding:13px; border:1px solid #fde68a; border-radius:12px; color:#92400e; background:#fffbeb; font-size:.77rem; line-height:1.55; }.shipping-return-warning i { margin-top:2px; }
+.shipping-detail-modal { max-width:570px; }.shipping-detail-summary { display:grid; justify-items:start; gap:8px; padding:13px; border:1px solid var(--color-border); border-radius:12px; color:var(--color-muted); font-size:.71rem; }.shipping-event-timeline { display:grid; gap:0; margin:18px 0 15px; padding:0; list-style:none; }.shipping-event-timeline li { position:relative; display:flex; gap:12px; padding:0 0 17px; }.shipping-event-timeline li:not(:last-child)::before { position:absolute; top:10px; bottom:0; left:4px; width:1px; background:#dbeafe; content:""; }.shipping-event-timeline li > i { z-index:1; flex:0 0 auto; width:9px; height:9px; margin-top:3px; border:2px solid white; border-radius:50%; background:#3b82f6; box-shadow:0 0 0 2px #bfdbfe; }.shipping-event-timeline li strong { color:var(--color-text); font-size:.76rem; }.shipping-event-timeline li p { margin:4px 0; color:var(--color-text-soft); font-size:.7rem; }.shipping-event-timeline li small { color:var(--color-muted); font-size:.64rem; }
+@media(max-width:1050px) { .shipping-admin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }.shipping-admin-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:680px) { .shipping-admin-page { gap:14px; }.shipping-admin-hero { align-items:stretch; flex-direction:column; padding:20px; border-radius:18px; }.shipping-admin-hero .shipping-admin-primary { width:100%; }.shipping-admin-stats { gap:8px; }.shipping-admin-stats article { min-height:94px; gap:9px; padding:11px; border-radius:14px; }.shipping-admin-stats article > span { width:36px; height:36px; border-radius:11px; }.shipping-admin-stats strong { font-size:1.07rem; }.shipping-admin-stats em { font-size:.58rem; }.shipping-admin-performance,.shipping-admin-cod { padding:15px; }.shipping-admin-tabs { padding-inline:7px; }.shipping-admin-tabs button { flex:1; justify-content:center; gap:5px; padding-inline:3px; font-size:.67rem; }.shipping-admin-toolbar { padding:15px; }.shipping-admin-filters { grid-template-columns:minmax(0,1fr) auto; padding:0 15px 13px; }.shipping-admin-search { grid-column:1/-1; }.shipping-admin-modal-host { padding:0; }.shipping-modal { padding:18px; border-radius:18px; }.shipping-modal form { grid-template-columns:minmax(0,1fr); }.shipping-modal form > label { grid-column:1/-1; } }

@@ -42,6 +42,11 @@ export const adminMenuItems = [
   { page: "settings", icon: "fa-gear", label: "C\u00e0i \u0111\u1eb7t", permissions: [PERMISSIONS.SETTING_VIEW] }
 ];
 
+const productMenuIndex = adminMenuItems.findIndex((item) => item.page === "products");
+if (productMenuIndex >= 0) adminMenuItems.splice(productMenuIndex + 1, 0, { page: "inventory", icon: "fa-warehouse", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] });
+const orderMenuIndex = adminMenuItems.findIndex((item) => item.page === "orders");
+if (orderMenuIndex >= 0) adminMenuItems.splice(orderMenuIndex + 1, 0, { page: "shipping", icon: "fa-truck-fast", label: "Quản lý vận chuyển", permissions: [PERMISSIONS.SHIPPING_VIEW] });
+
 let sidebarCounts = {};
 let refreshTimer = null;
 let refreshInFlight = null;

@@ -47,6 +47,8 @@ const pages = {
   auditLog: lazyRoute(() => import("../audit-log/audit-log.js"), "createAuditLogPage", "initAuditLogPage"),
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
+  inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v1"), "createInventoryPage", "initInventoryPage"),
+  shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261203-shipping-v1"), "createShippingPage", "initShippingPage"),
   orders: lazyRoute(() => import("../orders/orders.js"), "createOrdersPage", "initOrdersPage"),
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
@@ -152,6 +154,16 @@ export const adminRoutes = [
     init: pages.products.init
   },
   {
+    path: "inventory",
+    title: "Quản lý kho hàng",
+    breadcrumb: "Quản lý kho hàng",
+    menuKey: "inventory",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.INVENTORY_VIEW],
+    render: pages.inventory.render,
+    init: pages.inventory.init
+  },
+  {
     path: "reviews",
     title: "Quản lý đánh giá",
     breadcrumb: "Quản lý đánh giá",
@@ -192,6 +204,16 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.ORDER_VIEW],
     render: pages.orders.render,
     init: pages.orders.init
+  },
+  {
+    path: "shipping",
+    title: "Quản lý vận chuyển",
+    breadcrumb: "Quản lý vận chuyển",
+    menuKey: "shipping",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.SHIPPING_VIEW],
+    render: pages.shipping.render,
+    init: pages.shipping.init
   },
   {
     path: "orders/:id",

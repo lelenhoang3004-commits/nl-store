@@ -1724,6 +1724,44 @@
   transform: translateX(-50%) scale(1.05);
 }
 
+.customer-shipment-panel { overflow: hidden; }
+.customer-shipment-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.customer-shipment-heading > div { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.customer-shipment-heading h3 { margin: 0; color: #20334f; font-size: 15px; }
+.customer-shipment-heading p { margin: 0 0 4px; color: #8a98ae; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.customer-shipment-icon { width: 38px; height: 38px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid #dce7ff; border-radius: 12px; color: #2864de; background: #eff4ff; }
+.customer-shipment-summary > p { margin: 14px 0; color: #687893; font-size: 12px; line-height: 1.65; }
+.customer-shipment-shipper { display: flex; align-items: center; gap: 10px; margin: 0 0 15px; padding: 12px; border: 1px solid #e8edf5; border-radius: 14px; background: linear-gradient(110deg, #f8faff, #fff); }
+.customer-shipment-avatar { width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 12px; color: #3165c4; background: #e9f1ff; }
+.customer-shipment-shipper > div { min-width: 0; flex: 1; }
+.customer-shipment-shipper > div small, .customer-shipment-shipper > div strong, .customer-shipment-shipper > div span { display: block; }
+.customer-shipment-shipper > div small { margin-bottom: 3px; color: #98a4b7; font-size: 8px; font-weight: 800; letter-spacing: .08em; }
+.customer-shipment-shipper > div strong { color: #2e405e; font-size: 11px; }
+.customer-shipment-shipper > div span { margin-top: 3px; color: #8793a7; font-size: 9px; }
+.customer-shipment-shipper > a { min-width: 54px; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid #d9eddf; border-radius: 10px; color: #208056; background: #f4fbf6; font-size: 10px; font-weight: 800; }
+.customer-shipment-shipper > a:hover { background: #eaf8ef; }
+.customer-shipment-note { display: flex; gap: 8px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid #f3e4c8; border-radius: 11px; color: #866127; background: #fffaf1; font-size: 10px; line-height: 1.6; }
+.customer-shipment-timeline { display: grid; gap: 0; margin: 14px 0 0; padding: 0; list-style: none; }
+.customer-shipment-timeline li { position: relative; display: grid; grid-template-columns: 17px 1fr; gap: 9px; min-height: 51px; }
+.customer-shipment-timeline li:not(:last-child)::before { position: absolute; top: 13px; bottom: -2px; left: 5px; width: 1px; background: #dfe6f1; content: ""; }
+.customer-shipment-dot { position: relative; z-index: 1; width: 11px; height: 11px; margin-top: 3px; border: 2px solid #c9d4e5; border-radius: 50%; background: #fff; }
+.customer-shipment-timeline li.is-current .customer-shipment-dot { border-color: #2864de; background: #2864de; box-shadow: 0 0 0 4px #edf3ff; }
+.customer-shipment-timeline li > div { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 13px; }
+.customer-shipment-timeline li strong { color: #66758e; font-size: 10px; font-weight: 600; }
+.customer-shipment-timeline li.is-current strong { color: #294c8a; font-weight: 800; }
+.customer-shipment-timeline li time { flex: 0 0 auto; color: #9aa6b8; font-size: 9px; white-space: nowrap; }
+.customer-shipment-updated { display: block; margin-top: 3px; color: #9aa5b6; font-size: 9px; }
+.customer-shipment-waiting { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px; border: 1px dashed #dce4f1; border-radius: 13px; color: #8b98ad; background: #fbfcff; }
+.customer-shipment-waiting > i { margin-top: 2px; color: #6284c6; }
+.customer-shipment-waiting strong { color: #4d5e7a; font-size: 10px; }
+.customer-shipment-waiting p { margin: 4px 0 0; font-size: 9px; line-height: 1.55; }
+
+@media (max-width: 600px) {
+  .customer-shipment-heading h3 { font-size: 13px; }
+  .customer-shipment-timeline li > div { flex-direction: column; gap: 3px; }
+  .customer-shipment-timeline li time { white-space: normal; }
+}
+
 .customer-order-progress-panel .customer-order-timeline-item::after {
   left: calc(50% + 9px);
   right: calc(-50% + 9px);
