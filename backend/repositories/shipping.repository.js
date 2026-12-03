@@ -2,14 +2,14 @@ import { BaseRepository } from "./base.repository.js";
 import { AppError } from "../utils/app-error.util.js";
 
 export class ShippingRepository extends BaseRepository {
-  async createShipperAccount({ email, fullName, phone, passwordHash, vehicleType, vehiclePlate }, connection) {
+  async createShipperAccount({ email, fullName, phone, passwordHash, vehicleType, vehiclePlate, serviceArea }, connection) {
     const [userResult] = await connection.execute(
       `INSERT INTO users (email, full_name, phone, password_hash, role, permissions, status)
        VALUES (?, ?, ?, ?, 'SHIPPER', JSON_ARRAY(), 'active')`, [email, fullName, phone, passwordHash]
     );
     const id = Number(userResult.insertId);
     await connection.execute(
-      `INSERT INTO shipper_profiles (user_id, vehicle_type, vehicle_plate, is_available) VALUES (?, ?, ?, 1)`, [id, vehicleType, vehiclePlate]
+      `INSERT INTO shipper_profiles (user_id, vehicle_type, vehicle_plate, service_area, is_available) VALUES (?, ?, ?, ?, 1)`, [id, vehicleType, vehiclePlate, serviceArea]
     );
     return id;
   }
@@ -18,8 +18,8 @@ export class ShippingRepository extends BaseRepository {
     const conditions = ["u.role = 'SHIPPER'", "u.deleted_at IS NULL"];
     const params = [];
     if (search) {
-      conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR sp.vehicle_plate LIKE ?)");
-      const term = `%${search}%`; params.push(term, term, term, term);
+      conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR sp.vehicle_plate LIKE ? OR sp.service_area LIKE ?)");
+      const term = `%${search}%`; params.push(term, term, term, term, term);
     }
     if (status === "active") conditions.push("u.status = 'active'");
     if (status === "inactive") conditions.push("u.status <> 'active'");
@@ -28,7 +28,7 @@ export class ShippingRepository extends BaseRepository {
     const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const safePage = Math.max(Number(page) || 1, 1);
     const [rows] = await this.client.getPool().execute(
-      `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.is_available,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.service_area, sp.is_available,
          (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed')) AS active_shipments,
          (SELECT COUNT(*) FROM shipment_events e WHERE e.actor_id = u.id AND e.next_status = 'delivered') AS delivered_count,
          (SELECT COUNT(*) FROM shipment_events e WHERE e.actor_id = u.id AND e.next_status = 'failed') AS failed_count
@@ -42,7 +42,7 @@ export class ShippingRepository extends BaseRepository {
   async findShipperById(id, connection = null, forUpdate = false) {
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(
-      `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.is_available,
+      `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.service_area, sp.is_available,
         (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed')) AS active_shipments
        FROM users u LEFT JOIN shipper_profiles sp ON sp.user_id = u.id
        WHERE u.id = ? AND u.role = 'SHIPPER' AND u.deleted_at IS NULL LIMIT 1 ${forUpdate ? "FOR UPDATE" : ""}`, [id]
@@ -69,8 +69,8 @@ export class ShippingRepository extends BaseRepository {
     );
     if (Number(result.affectedRows || 0) !== 1) return false;
     await connection.execute(
-      `UPDATE shipper_profiles SET vehicle_type = ?, vehicle_plate = ?, is_available = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`,
-      [payload.vehicleType, payload.vehiclePlate, payload.isAvailable ? 1 : 0, id]
+      `UPDATE shipper_profiles SET vehicle_type = ?, vehicle_plate = ?, service_area = IF(?, ?, service_area), is_available = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`,
+      [payload.vehicleType, payload.vehiclePlate, payload.serviceAreaProvided ? 1 : 0, payload.serviceArea, payload.isAvailable ? 1 : 0, id]
     );
     return true;
   }
@@ -362,7 +362,7 @@ export class ShippingRepository extends BaseRepository {
 
 function mapShipper(row) {
   const delivered = Number(row.delivered_count || 0); const failed = Number(row.failed_count || 0);
-  return { id: Number(row.id), fullName: row.full_name, email: row.email, phone: row.phone, status: row.status, vehicleType: row.vehicle_type, vehiclePlate: row.vehicle_plate, isAvailable: Boolean(row.is_available), activeShipments: Number(row.active_shipments || 0), delivered, failed, successRate: delivered + failed ? Math.round(delivered * 1000 / (delivered + failed)) / 10 : 0 };
+  return { id: Number(row.id), fullName: row.full_name, email: row.email, phone: row.phone, status: row.status, vehicleType: row.vehicle_type, vehiclePlate: row.vehicle_plate, serviceArea: row.service_area, isAvailable: Boolean(row.is_available), activeShipments: Number(row.active_shipments || 0), delivered, failed, successRate: delivered + failed ? Math.round(delivered * 1000 / (delivered + failed)) / 10 : 0 };
 }
 
 function mapAdminShipment(row) {

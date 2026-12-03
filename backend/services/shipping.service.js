@@ -288,12 +288,15 @@ function normalizeShipper(payload, creating) {
   const password = String(payload.password || "");
   const vehicleType = String(payload.vehicleType || payload.vehicle_type || "").trim() || null;
   const vehiclePlate = String(payload.vehiclePlate || payload.vehicle_plate || "").trim().toUpperCase() || null;
+  const serviceAreaProvided = Object.prototype.hasOwnProperty.call(payload, "serviceArea") || Object.prototype.hasOwnProperty.call(payload, "service_area");
+  const serviceArea = serviceAreaProvided ? String(payload.serviceArea ?? payload.service_area ?? "").trim() || null : null;
   const status = payload.status === "inactive" ? "inactive" : "active";
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new AppError("Email shipper không hợp lệ.", 422, "INVALID_SHIPPER_EMAIL");
   if (!fullName || fullName.length > 150) throw new AppError("Họ tên shipper là bắt buộc.", 422, "INVALID_SHIPPER_NAME");
   if (phone && !/^\+?[0-9\s().-]{8,20}$/.test(phone)) throw new AppError("Số điện thoại shipper không hợp lệ.", 422, "INVALID_SHIPPER_PHONE");
+  if (serviceArea && serviceArea.length > 255) throw new AppError("Khu vực phụ trách không được vượt quá 255 ký tự.", 422, "INVALID_SHIPPER_SERVICE_AREA");
   if (creating && password.length < 8 || password && password.length < 8) throw new AppError("Mật khẩu cần tối thiểu 8 ký tự.", 422, "INVALID_SHIPPER_PASSWORD");
-  return { email, fullName, phone: phone || null, password, vehicleType, vehiclePlate, status, isAvailable: payload.isAvailable !== false && status === "active" };
+  return { email, fullName, phone: phone || null, password, vehicleType, vehiclePlate, serviceArea, serviceAreaProvided, status, isAvailable: payload.isAvailable !== false && status === "active" };
 }
 function normalizeProofUrl(value) {
   const url = String(value || "").trim();

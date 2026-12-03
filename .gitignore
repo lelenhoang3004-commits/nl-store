@@ -60,3 +60,4 @@ ROOT_CAUSE_ANALYSIS_COMPLETE.md
 ROOT_CAUSE_SUMMARY.md
 
 test-results/
+!database/migrations/20261204_shipper_service_area.sql

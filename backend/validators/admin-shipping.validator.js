@@ -35,6 +35,7 @@ function validateShipperPayload(body, creating) {
   if (!/^\S+@\S+\.\S+$/.test(String(body.email || "").trim())) errors.push(error("email", "A valid email is required."));
   if (!String(body.fullName || body.full_name || "").trim()) errors.push(error("fullName", "Full name is required."));
   if (creating && String(body.password || "").length < 8 || body.password && String(body.password).length < 8) errors.push(error("password", "Password must contain at least 8 characters."));
+  if (body.serviceArea !== undefined && String(body.serviceArea).trim().length > 255) errors.push(error("serviceArea", "Service area is too long."));
   if (!creating && body.status && !["active", "inactive"].includes(String(body.status))) errors.push(error("status", "Status is invalid."));
   return createValidationResult(errors);
 }
