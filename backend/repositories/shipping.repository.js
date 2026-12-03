@@ -186,7 +186,7 @@ export class ShippingRepository extends BaseRepository {
     const [rows] = await this.client.getPool().execute(
       `SELECT sh.id AS shipment_id, sh.order_id, sh.status AS shipment_status, sh.failure_reason,
         sh.updated_at, sh.delivered_at, s.full_name AS shipper_name, s.phone AS shipper_phone,
-        sp.vehicle_type
+        sp.vehicle_type, sp.vehicle_plate
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
        LEFT JOIN users s ON s.id = sh.shipper_id AND s.role = 'SHIPPER'
        LEFT JOIN shipper_profiles sp ON sp.user_id = s.id
@@ -203,7 +203,7 @@ export class ShippingRepository extends BaseRepository {
       id: Number(row.shipment_id), orderId: Number(row.order_id), status: row.shipment_status,
       failureReason: row.shipment_status === "failed" ? row.failure_reason : null,
       updatedAt: row.updated_at, deliveredAt: row.delivered_at,
-      shipper: row.shipper_name ? { name: row.shipper_name, phone: row.shipper_phone, vehicleType: row.vehicle_type || null } : null,
+      shipper: row.shipper_name ? { name: row.shipper_name, phone: row.shipper_phone, vehicleType: row.vehicle_type || null, vehiclePlate: row.vehicle_plate || null } : null,
       events: events.map((event) => ({ type: event.event_type, from: event.previous_status, to: event.next_status, createdAt: event.created_at }))
     };
   }
