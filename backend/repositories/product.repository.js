@@ -19,7 +19,7 @@ const SORT_COLUMNS = Object.freeze({
   updatedAt: "p.updated_at"
 });
 
-const REVIEW_SUMMARY_JOIN = "  LEFT JOIN (SELECT product_id, ROUND(AVG(rating), 2) AS rating_average, COUNT(*) AS rating_count FROM product_reviews WHERE status = 'published' GROUP BY product_id) review_summary ON review_summary.product_id = p.id\n";
+const REVIEW_SUMMARY_JOIN = "  LEFT JOIN (SELECT product_id, ROUND(AVG(rating), 2) AS rating_average, COUNT(rating) AS rating_count FROM product_reviews WHERE status = 'published' AND rating BETWEEN 1 AND 5 GROUP BY product_id) review_summary ON review_summary.product_id = p.id\n";
 
 const PRODUCT_SELECT = `
   SELECT

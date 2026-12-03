@@ -99,6 +99,25 @@ export class DatabaseClient {
         };
       }
 
+      const [reviewColumns] = await withTimeout(
+        this.getPool().execute(
+          `SELECT LOWER(column_name) AS column_name, is_nullable FROM information_schema.columns
+           WHERE table_schema = ? AND table_name = 'product_reviews' AND column_name IN ('rating', 'review_status')`,
+          [this.config.database]
+        ),
+        this.config.healthCheckTimeout,
+        "Timed out while checking split product rating and review schema."
+      );
+      const missingReviewColumns = findMissingSplitReviewColumns(reviewColumns);
+      if (missingReviewColumns.length) {
+        return {
+          healthy: false,
+          message: "Split product rating and review schema is incomplete.",
+          missingTables: [],
+          missingColumns: missingReviewColumns
+        };
+      }
+
       return {
         healthy: true,
         message: "MySQL connection pool is healthy."
@@ -175,6 +194,15 @@ export function findMissingProductRatingColumns(rows) {
   if (!columns.has("rating_average")) missing.push("products.rating_average");
   else if (columns.get("rating_average") !== "YES") missing.push("products.rating_average (must be nullable)");
   if (!columns.has("rating_count")) missing.push("products.rating_count");
+  return missing;
+}
+
+export function findMissingSplitReviewColumns(rows) {
+  const columns = new Map(rows.map((row) => [String(row.column_name).toLowerCase(), String(row.is_nullable || "NO").toUpperCase()]));
+  const missing = [];
+  if (!columns.has("rating")) missing.push("product_reviews.rating");
+  else if (columns.get("rating") !== "YES") missing.push("product_reviews.rating (must be nullable)");
+  if (!columns.has("review_status")) missing.push("product_reviews.review_status");
   return missing;
 }
 

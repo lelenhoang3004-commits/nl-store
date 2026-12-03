@@ -9,33 +9,42 @@ export class ProductReviewService {
   listRecent(limit) { return this.repository.listRecent(limit); }
   adminList(query) { return this.repository.adminList(query); }
   adminStats() { return this.repository.adminStats(); }
+
   async eligibility(detailId, customerId) {
     const item = await this.repository.eligibility(detailId, customerId);
     if (!item) throw new AppError("Không tìm thấy dòng sản phẩm trong đơn hàng của bạn.", 404, "REVIEW_ORDER_ITEM_NOT_FOUND");
     return item;
   }
+
   eligibleForProduct(productId, customerId) { return this.repository.eligibleForProduct(productId, customerId); }
-  async create(customerId, payload, files = []) {
-    const normalized = normalizeReview(payload);
-    const eligible = await this.repository.eligibility(normalized.orderDetailId, customerId);
-    if (!eligible) throw new AppError("Không tìm thấy dòng sản phẩm trong đơn hàng của bạn.", 404, "REVIEW_ORDER_ITEM_NOT_FOUND");
-    if (eligible.eligible !== true) throw new AppError(eligible.reviewId ? "Bạn đã đánh giá sản phẩm này." : "Chỉ có thể đánh giá sau khi đơn hàng đã hoàn tất.", 409, "REVIEW_NOT_ELIGIBLE");
-    const uploaded = await this.uploadFiles(files);
-    try {
-      await databaseClient.withTransaction(async (connection) => {
-        const reviewId = await this.repository.create(customerId, normalized.orderDetailId, normalized, connection);
-        if (!reviewId) throw new AppError("Đơn hàng chưa đủ điều kiện đánh giá.", 409, "REVIEW_NOT_ELIGIBLE");
-        await this.repository.insertMedia(reviewId, uploaded, connection);
-      });
-    } catch (error) { await this.deleteUploaded(uploaded); if (error?.code === "ER_DUP_ENTRY") throw new AppError("Dòng sản phẩm này đã có đánh giá.", 409, "REVIEW_ALREADY_EXISTS"); throw error; }
-    return this.repository.eligibility(normalized.orderDetailId, customerId);
+
+  async rate(customerId, payload) {
+    const detailId = normalizeOrderDetailId(payload);
+    const rating = normalizeRating(payload.rating);
+    return this.submitLane(customerId, detailId, { rating }, "rating");
   }
+
+  async review(customerId, payload, files = []) {
+    const detailId = normalizeOrderDetailId(payload);
+    const comment = normalizeComment(payload.comment);
+    if (!comment && !files.length) throw new AppError("Hãy viết nhận xét hoặc đính kèm hình ảnh, video.", 422, "EMPTY_PRODUCT_REVIEW");
+    return this.submitLane(customerId, detailId, { comment }, "review", files);
+  }
+
+  // Kept for existing clients while the customer site cache rolls forward.
+  async create(customerId, payload, files = []) {
+    const normalized = normalizeInteraction(payload, true);
+    if (normalized.rating == null && !normalized.comment && !files.length) throw new AppError("Hãy chọn sao hoặc thêm nhận xét, hình ảnh hay video.", 422, "EMPTY_PRODUCT_REVIEW");
+    return this.submitCombined(customerId, normalized, files);
+  }
+
   async update(customerId, reviewId, payload, files = []) {
-    const normalized = normalizeReview(payload, false);
+    const normalized = normalizeInteraction(payload, false);
+    if (normalized.rating == null && !Object.hasOwn(normalized, "comment") && !files.length) throw new AppError("Không có nội dung thay đổi.", 422, "EMPTY_PRODUCT_REVIEW");
     const owned = await this.repository.getOwn(reviewId, customerId);
     if (!owned) throw new AppError("Không tìm thấy đánh giá của bạn.", 404, "REVIEW_NOT_FOUND");
+    const oldMedia = files.length ? await this.repository.media(reviewId) : [];
     const uploaded = files.length ? await this.uploadFiles(files) : null;
-    const oldMedia = uploaded ? await this.repository.media(reviewId) : [];
     try {
       await databaseClient.withTransaction(async (connection) => {
         const updated = await this.repository.updateOwn(reviewId, customerId, normalized, connection);
@@ -44,42 +53,156 @@ export class ProductReviewService {
       });
     } catch (error) { if (uploaded) await this.deleteUploaded(uploaded); throw error; }
     if (uploaded) await this.deleteUploaded(oldMedia);
-    return { id: Number(reviewId), updated: true };
+    return this.repository.eligibility(owned.order_detail_id, customerId);
   }
-  async delete(customerId, reviewId) {
+
+  async updateRating(customerId, reviewId, payload) {
+    const rating = normalizeRating(payload.rating);
+    if (!await this.repository.getOwn(reviewId, customerId)) throw new AppError("Không tìm thấy lượt chấm sao của bạn.", 404, "REVIEW_NOT_FOUND");
+    await this.repository.updateRating(reviewId, customerId, rating);
+    return { id: Number(reviewId), rating };
+  }
+
+  async updateComment(customerId, reviewId, payload, files = []) {
+    const comment = normalizeComment(payload.comment);
     const owned = await this.repository.getOwn(reviewId, customerId);
-    if (!owned) throw new AppError("Không tìm thấy đánh giá của bạn.", 404, "REVIEW_NOT_FOUND");
-    const media = await this.repository.media(reviewId);
-    await databaseClient.withTransaction(async (connection) => this.repository.deleteOwn(reviewId, customerId, connection));
-    await this.deleteUploaded(media);
-    return { id: Number(reviewId), deleted: true };
+    if (!owned) throw new AppError("Không tìm thấy nhận xét của bạn.", 404, "REVIEW_NOT_FOUND");
+    const oldMedia = await this.repository.media(reviewId);
+    const uploaded = files.length ? await this.uploadFiles(files) : null;
+    if (!comment && !(uploaded?.length || (!uploaded && oldMedia.length))) {
+      throw new AppError("Hãy viết nhận xét hoặc đính kèm hình ảnh, video.", 422, "EMPTY_PRODUCT_REVIEW");
+    }
+    try {
+      await databaseClient.withTransaction(async (connection) => {
+        if (!await this.repository.updateComment(reviewId, customerId, comment, connection)) throw new AppError("Không tìm thấy nhận xét của bạn.", 404, "REVIEW_NOT_FOUND");
+        if (uploaded) await this.repository.replaceMedia(reviewId, uploaded, connection);
+      });
+    } catch (error) { if (uploaded) await this.deleteUploaded(uploaded); throw error; }
+    if (uploaded) await this.deleteUploaded(oldMedia);
+    return { id: Number(reviewId), comment, updated: true };
   }
+
+  async deleteComment(customerId, reviewId) {
+    const owned = await this.repository.getOwn(reviewId, customerId);
+    if (!owned) throw new AppError("Không tìm thấy nhận xét của bạn.", 404, "REVIEW_NOT_FOUND");
+    const media = await this.repository.media(reviewId);
+    await databaseClient.withTransaction(async (connection) => {
+      if (!await this.repository.deleteComment(reviewId, customerId, connection)) throw new AppError("Không tìm thấy nhận xét của bạn.", 404, "REVIEW_NOT_FOUND");
+    });
+    await this.deleteUploaded(media);
+    return { id: Number(reviewId), deleted: true, ratingPreserved: owned.rating != null };
+  }
+
+  delete(customerId, reviewId) { return this.deleteComment(customerId, reviewId); }
+
+  async submitLane(customerId, detailId, payload, lane, files = []) {
+    const eligible = await this.eligibility(detailId, customerId);
+    if (!eligible.canRate || !eligible.canReview) throw new AppError("Chỉ có thể đánh giá sau khi đơn hàng đã hoàn tất.", 409, "REVIEW_NOT_ELIGIBLE");
+    let reviewId = eligible.reviewId;
+    let oldMedia = lane === "review" && files.length && reviewId ? await this.repository.media(reviewId) : [];
+    const uploaded = lane === "review" ? await this.uploadFiles(files) : [];
+    try {
+      await databaseClient.withTransaction(async (connection) => {
+        if (reviewId) {
+          if (lane === "rating") await this.repository.updateRating(reviewId, customerId, payload.rating, connection);
+          else {
+            await this.repository.updateComment(reviewId, customerId, payload.comment, connection);
+            if (uploaded.length) await this.repository.replaceMedia(reviewId, uploaded, connection);
+          }
+          return;
+        }
+        reviewId = await this.repository.create(customerId, detailId, { rating: payload.rating ?? null, comment: payload.comment ?? null }, connection);
+        if (!reviewId) throw new AppError("Đơn hàng chưa đủ điều kiện đánh giá.", 409, "REVIEW_NOT_ELIGIBLE");
+        if (uploaded.length) await this.repository.insertMedia(reviewId, uploaded, connection);
+      });
+    } catch (error) {
+      if (error?.code !== "ER_DUP_ENTRY") { await this.deleteUploaded(uploaded); throw error; }
+      try {
+        const latest = await this.repository.eligibility(detailId, customerId);
+        if (!latest?.reviewId) throw new AppError("Dòng sản phẩm này vừa được cập nhật. Hãy tải lại trang.", 409, "REVIEW_ALREADY_EXISTS");
+        reviewId = latest.reviewId;
+        if (uploaded.length && !oldMedia.length) oldMedia = await this.repository.media(reviewId);
+        await databaseClient.withTransaction(async (connection) => {
+          if (lane === "rating") await this.repository.updateRating(reviewId, customerId, payload.rating, connection);
+          else {
+            await this.repository.updateComment(reviewId, customerId, payload.comment, connection);
+            if (uploaded.length) await this.repository.replaceMedia(reviewId, uploaded, connection);
+          }
+        });
+      } catch (retryError) { await this.deleteUploaded(uploaded); throw retryError; }
+    }
+    if (uploaded.length) await this.deleteUploaded(oldMedia);
+    return this.repository.eligibility(detailId, customerId);
+  }
+
+  async submitCombined(customerId, normalized, files) {
+    const eligible = await this.eligibility(normalized.orderDetailId, customerId);
+    if (!eligible.canRate || !eligible.canReview) throw new AppError("Chỉ có thể đánh giá sau khi đơn hàng đã hoàn tất.", 409, "REVIEW_NOT_ELIGIBLE");
+    const oldMedia = eligible.reviewId && files.length ? await this.repository.media(eligible.reviewId) : [];
+    const uploaded = files.length ? await this.uploadFiles(files) : [];
+    if (eligible.reviewId) {
+      try {
+        await databaseClient.withTransaction(async (connection) => {
+          await this.repository.updateOwn(eligible.reviewId, customerId, normalized, connection);
+          if (uploaded.length) await this.repository.replaceMedia(eligible.reviewId, uploaded, connection);
+        });
+      } catch (error) { await this.deleteUploaded(uploaded); throw error; }
+      if (uploaded.length) await this.deleteUploaded(oldMedia);
+      return this.repository.eligibility(normalized.orderDetailId, customerId);
+    }
+    try {
+      await databaseClient.withTransaction(async (connection) => {
+        const id = await this.repository.create(customerId, normalized.orderDetailId, normalized, connection);
+        if (!id) throw new AppError("Đơn hàng chưa đủ điều kiện đánh giá.", 409, "REVIEW_NOT_ELIGIBLE");
+        if (uploaded.length) await this.repository.insertMedia(id, uploaded, connection);
+      });
+    } catch (error) { await this.deleteUploaded(uploaded); if (error?.code === "ER_DUP_ENTRY") throw new AppError("Dòng sản phẩm này vừa được cập nhật. Hãy tải lại trang.", 409, "REVIEW_ALREADY_EXISTS"); throw error; }
+    return this.repository.eligibility(normalized.orderDetailId, customerId);
+  }
+
   async uploadFiles(files) {
     validateReviewFiles(files);
     const uploads = [];
     try { for (const file of files) uploads.push(await this.uploadService.createReviewMediaPayload(file, classifyMedia(file))); return uploads; }
     catch (error) { await this.deleteUploaded(uploads); throw error; }
   }
+
   async deleteUploaded(media = []) { for (const item of media) { const objectKey = item.objectKey || item.object_key; if (objectKey) { try { await this.uploadService.deleteReviewMedia(objectKey); } catch { /* orphan cleanup can be retried from storage inventory */ } } } }
-  async reply(id, payload) { const reply = String(payload.reply ?? "").trim(); if (reply.length > 2000) throw new AppError("Phản hồi tối đa 2000 ký tự.", 422, "REVIEW_REPLY_TOO_LONG"); if (!await this.repository.adminReply(id, reply || null)) throw new AppError("Không tìm thấy đánh giá.", 404, "REVIEW_NOT_FOUND"); return { id: Number(id), storeReply: reply || null }; }
-  async moderate(id, status) { if (!["published", "hidden"].includes(status)) throw new AppError("Trạng thái kiểm duyệt không hợp lệ.", 422, "INVALID_REVIEW_STATUS"); if (!await this.repository.adminModerate(id, status)) throw new AppError("Không tìm thấy đánh giá.", 404, "REVIEW_NOT_FOUND"); return { id: Number(id), status }; }
+  async reply(id, payload) { const reply = String(payload.reply ?? "").trim(); if (reply.length > 2000) throw new AppError("Phản hồi tối đa 2000 ký tự.", 422, "REVIEW_REPLY_TOO_LONG"); if (!await this.repository.adminReply(id, reply || null)) throw new AppError("Không tìm thấy nhận xét.", 404, "REVIEW_NOT_FOUND"); return { id: Number(id), storeReply: reply || null }; }
+  async moderate(id, status, kind = "both") { if (!["published", "hidden"].includes(status)) throw new AppError("Trạng thái kiểm duyệt không hợp lệ.", 422, "INVALID_REVIEW_STATUS"); if (!["rating", "review", "both"].includes(kind)) throw new AppError("Loại nội dung kiểm duyệt không hợp lệ.", 422, "INVALID_REVIEW_KIND"); if (!await this.repository.adminModerate(id, status, kind)) throw new AppError("Không tìm thấy nội dung đánh giá.", 404, "REVIEW_NOT_FOUND"); return { id: Number(id), status, kind }; }
 }
 
-function normalizeReview(payload, includeOrderDetailId = true) {
-  const rating = Number(payload.rating);
-  const comment = String(payload.comment ?? "").trim();
+function normalizeOrderDetailId(payload) {
   const orderDetailId = Number(payload.orderDetailId ?? payload.order_detail_id);
+  if (!Number.isSafeInteger(orderDetailId) || orderDetailId < 1) throw new AppError("Dòng sản phẩm đơn hàng không hợp lệ.", 422, "INVALID_ORDER_DETAIL_ID");
+  return orderDetailId;
+}
+
+function normalizeRating(value) {
+  const rating = Number(value);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new AppError("Điểm đánh giá phải từ 1 đến 5 sao.", 422, "INVALID_REVIEW_RATING");
-  if (comment.length > 3000) throw new AppError("Nội dung đánh giá tối đa 3000 ký tự.", 422, "REVIEW_COMMENT_TOO_LONG");
-  if (includeOrderDetailId && (!Number.isSafeInteger(orderDetailId) || orderDetailId < 1)) throw new AppError("Dòng sản phẩm đơn hàng không hợp lệ.", 422, "INVALID_ORDER_DETAIL_ID");
-  return { rating, comment: comment || null, orderDetailId };
+  return rating;
+}
+
+function normalizeComment(value) {
+  const comment = String(value ?? "").trim();
+  if (comment.length > 3000) throw new AppError("Nội dung nhận xét tối đa 3000 ký tự.", 422, "REVIEW_COMMENT_TOO_LONG");
+  return comment || null;
+}
+
+function normalizeInteraction(payload, includeOrderDetailId = true) {
+  const normalized = {};
+  if (payload.rating !== undefined && payload.rating !== null && payload.rating !== "") normalized.rating = normalizeRating(payload.rating);
+  if (payload.comment !== undefined) normalized.comment = normalizeComment(payload.comment);
+  if (includeOrderDetailId) normalized.orderDetailId = normalizeOrderDetailId(payload);
+  return normalized;
 }
 
 function validateReviewFiles(files) {
   if (!files.length) return;
   const images = files.filter((file) => classifyMedia(file) === "image");
   const videos = files.filter((file) => classifyMedia(file) === "video");
-  if (images.length > 5 || videos.length > 1 || files.length > 6) throw new AppError("Mỗi đánh giá tối đa 5 ảnh và 1 video.", 422, "REVIEW_MEDIA_LIMIT");
+  if (images.length > 5 || videos.length > 1 || files.length > 6) throw new AppError("Mỗi nhận xét tối đa 5 ảnh và 1 video.", 422, "REVIEW_MEDIA_LIMIT");
   for (const file of images) {
     if (file.size > 5 * 1024 * 1024) throw new AppError("Mỗi ảnh tối đa 5 MB.", 413, "REVIEW_IMAGE_TOO_LARGE");
     const buffer = file.buffer || Buffer.alloc(0); const mime = file.mimetype;
@@ -93,4 +216,5 @@ function validateReviewFiles(files) {
     if (!valid) throw new AppError("Video tải lên không đúng định dạng MP4 hoặc WebM.", 422, "INVALID_REVIEW_VIDEO");
   }
 }
+
 function classifyMedia(file) { if (String(file.mimetype).startsWith("image/")) return "image"; if (String(file.mimetype).startsWith("video/")) return "video"; throw new AppError("Chỉ hỗ trợ ảnh JPEG, PNG, WebP và video MP4, WebM.", 422, "INVALID_REVIEW_MEDIA"); }
