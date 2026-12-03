@@ -22,7 +22,27 @@ test("public review summary, distribution, filters, and media are mapped from pu
     assert.equal(result.reviews[0].media[0].type, "image");
     assert.equal(result.pagination.page, 1);
     assert.match(queries.find((query) => query.sql.includes("FROM product_reviews r JOIN users")).sql, /r\.rating = \?/);
-    assert.match(queries.find((query) => query.sql.includes("FROM product_reviews r JOIN users")).sql, /media_type = 'image'/);
+    const reviewQuery = queries.find((query) => query.sql.includes("FROM product_reviews r JOIN users"));
+    assert.match(reviewQuery.sql, /media_type = 'image'/);
+    assert.match(reviewQuery.sql, /LIMIT 5 OFFSET 0/);
+    assert.doesNotMatch(reviewQuery.sql, /LIMIT\s+\?/);
+  } finally { databaseClient.getPool = original; }
+});
+
+test("public and admin review pagination use bounded TiDB-compatible LIMIT values", async () => {
+  const queries = [];
+  const original = databaseClient.getPool;
+  databaseClient.getPool = () => ({ execute: async (sql, params) => { queries.push({ sql, params }); return [[], []]; } });
+  try {
+    const repository = new ProductReviewRepository();
+    await repository.listRecent(9);
+    await repository.adminList({ page: 2, limit: 20 });
+    const publicQuery = queries.find((query) => query.sql.includes("ORDER BY r.created_at DESC LIMIT 9"));
+    const adminQuery = queries.find((query) => query.sql.includes("JOIN order_details od") && query.sql.includes("ORDER BY r.created_at DESC"));
+    assert.ok(publicQuery);
+    assert.ok(adminQuery);
+    assert.match(adminQuery.sql, /LIMIT 20 OFFSET 20/);
+    assert.doesNotMatch(`${publicQuery.sql} ${adminQuery.sql}`, /LIMIT\s+\?/);
   } finally { databaseClient.getPool = original; }
 });
 

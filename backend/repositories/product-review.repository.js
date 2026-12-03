@@ -22,7 +22,7 @@ export class ProductReviewRepository {
           od.size, od.color
         FROM product_reviews r JOIN users u ON u.id = r.customer_id
         JOIN order_details od ON od.id = r.order_detail_id
-        WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit])
+        WHERE ${where} ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params)
     ]);
     const ids = reviewRows.map((row) => row.id);
     const mediaByReview = new Map(ids.map((id) => [String(id), []]));
@@ -45,9 +45,10 @@ export class ProductReviewRepository {
   }
 
   async listRecent(limit = 8) {
+    const safeLimit = boundedInt(limit, 1, 24, 8);
     const [rows] = await execute(`SELECT r.id, r.product_id, p.name AS product_name, r.rating, r.comment, r.created_at, u.full_name AS customer_name
       FROM product_reviews r JOIN products p ON p.id = r.product_id JOIN users u ON u.id = r.customer_id
-      WHERE r.status = 'published' AND r.comment IS NOT NULL AND r.comment <> '' ORDER BY r.created_at DESC LIMIT ?`, [boundedInt(limit, 1, 24, 8)]);
+      WHERE r.status = 'published' AND r.comment IS NOT NULL AND r.comment <> '' ORDER BY r.created_at DESC LIMIT ${safeLimit}`);
     return rows.map((row) => ({ id: Number(row.id), productId: Number(row.product_id), productName: row.product_name, rating: Number(row.rating), comment: row.comment, createdAt: row.created_at, customerName: row.customer_name || "Khách hàng" }));
   }
 
@@ -127,7 +128,7 @@ export class ProductReviewRepository {
       execute(`SELECT COUNT(*) AS total FROM product_reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.customer_id WHERE ${where}`, params),
       execute(`SELECT r.id, r.product_id, p.name AS product_name, r.order_id, r.order_detail_id, r.rating, r.comment, r.status, r.store_reply, r.created_at, r.store_reply_at, u.full_name AS customer_name, u.avatar_url, od.size, od.color
         FROM product_reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.customer_id JOIN order_details od ON od.id=r.order_detail_id WHERE ${where}
-        ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit])
+        ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params)
     ]);
     const ids = rows.map((row) => row.id);
     if (ids.length) {
