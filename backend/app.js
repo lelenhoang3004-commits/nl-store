@@ -59,6 +59,7 @@ app.get("/health", async (request, response) => {
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
       environment: appConfig.env,
+      release: process.env.RENDER_GIT_COMMIT || null,
       database
     }
   });
