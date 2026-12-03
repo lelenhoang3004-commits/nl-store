@@ -18,7 +18,6 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
       <div class="user-popover-heading">
         <span class="user-popover-avatar" aria-hidden="true">${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : escapeHtml(initials)}</span>
         <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong></span>
-        <span class="user-popover-mark" aria-hidden="true"><i class="fa-solid fa-sparkles"></i></span>
       </div>
       <span class="user-popover-section-label">TÀI KHOẢN CỦA BẠN</span>
       <div class="user-popover-links">

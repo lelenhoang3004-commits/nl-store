@@ -1,0 +1,312 @@
+.customer-policies-page {
+  position: relative;
+  z-index: 1;
+  padding: clamp(32px, 5vw, 64px) 0 76px;
+}
+
+.customer-policies-page .customer-container {
+  width: min(92vw, 980px);
+  max-width: 980px;
+}
+
+.policies-hero {
+  max-width: 760px;
+  margin: 0 auto 28px;
+  text-align: center;
+}
+
+.policies-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-primary);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.policies-hero h1 {
+  margin: 12px 0 10px;
+  color: var(--color-text);
+  font-size: clamp(2rem, 4.4vw, 3.25rem);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+
+.policies-hero p {
+  max-width: 680px;
+  margin: 0 auto 12px;
+  color: var(--color-muted);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.policies-hero > small {
+  color: var(--color-muted);
+  font-size: 0.78rem;
+}
+
+.policies-index {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 24px;
+}
+
+.policies-index a {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow-soft);
+  text-decoration: none;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.policies-index a:hover,
+.policies-index a:focus-visible {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+  box-shadow: 0 12px 24px rgba(31, 67, 126, 0.1);
+}
+
+.policies-index a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-primary) 25%, transparent);
+  outline-offset: 2px;
+}
+
+.policies-index a > span {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 9%, white);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.policies-index strong {
+  flex: 1;
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.policies-index i {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+}
+
+.policy-document {
+  scroll-margin-top: 96px;
+  margin-top: 20px;
+  padding: clamp(22px, 4.2vw, 42px);
+  border: 1px solid rgba(214, 224, 239, 0.92);
+  border-radius: 22px;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 18px 42px rgba(24, 48, 85, 0.08);
+}
+
+.policy-document-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.policy-document-number {
+  display: grid;
+  width: 50px;
+  height: 50px;
+  flex: 0 0 50px;
+  place-items: center;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(145deg, #3477ec, #2454ac);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.policy-document-heading small {
+  color: var(--color-muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+}
+
+.policy-document h2 {
+  margin: 4px 0 0;
+  color: var(--color-text);
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.policy-document .policy-lead {
+  margin: 0 0 24px;
+  color: #44546c;
+  font-size: 1.02rem;
+  line-height: 1.75;
+}
+
+.policy-document h3 {
+  margin: 25px 0 8px;
+  color: #1f3557;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.policy-document p,
+.policy-document li {
+  color: #4b5b71;
+  font-size: 0.91rem;
+  line-height: 1.75;
+}
+
+.policy-document p {
+  margin: 0 0 12px;
+}
+
+.policy-document ul,
+.policy-document ol {
+  display: grid;
+  gap: 9px;
+  margin: 8px 0 16px;
+  padding-left: 22px;
+}
+
+.policy-document li::marker {
+  color: var(--color-primary);
+  font-weight: 800;
+}
+
+.policy-document strong {
+  color: #2c3e58;
+}
+
+.policy-document a {
+  color: #2459b3;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
+
+.policy-document a:hover {
+  color: #153f8f;
+}
+
+.policy-document .policy-law-reference {
+  margin-top: 20px;
+  padding: 13px 15px;
+  border-left: 3px solid var(--color-primary);
+  border-radius: 0 12px 12px 0;
+  background: #f4f7fd;
+  font-size: 0.84rem;
+}
+
+.policies-contact {
+  display: grid;
+  grid-template-columns: auto minmax(180px, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid rgba(179, 202, 241, 0.8);
+  border-radius: 20px;
+  background: linear-gradient(115deg, #edf4ff, #f9fbff 70%);
+}
+
+.policies-contact-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 15px;
+  color: #fff;
+  background: var(--color-primary);
+  font-size: 1.05rem;
+}
+
+.policies-contact h2 {
+  margin: 0 0 4px;
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+.policies-contact p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.policies-contact-actions {
+  display: grid;
+  gap: 7px;
+}
+
+.policies-contact-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #2459b3;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.policies-contact-actions a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 720px) {
+  .policies-index {
+    grid-template-columns: 1fr;
+  }
+
+  .policies-index a {
+    min-height: 60px;
+  }
+
+  .policies-contact {
+    grid-template-columns: auto 1fr;
+    align-items: start;
+  }
+
+  .policies-contact-actions {
+    grid-column: 1 / -1;
+    padding-left: 62px;
+  }
+}
+
+@media (max-width: 420px) {
+  .policy-document {
+    border-radius: 18px;
+  }
+
+  .policy-document-heading {
+    gap: 12px;
+  }
+
+  .policy-document-number {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+    border-radius: 13px;
+  }
+
+  .policies-contact-actions {
+    padding-left: 0;
+  }
+}

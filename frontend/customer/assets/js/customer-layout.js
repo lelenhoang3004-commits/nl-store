@@ -1,4 +1,5 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
+import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-policy-page-v1";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261203-header-refresh-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
@@ -206,6 +207,7 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
     : "https://nl-store.onrender.com/api/v1"
 );
 const homeSectionRoutes = new Set(["flash-sale", "featured-product", "new-arrival", "best-seller", "categories", "jewelry", "brands", "brand", "reviews", "newsletter", "promotion", "collections", "collection", "story"]);
+const POLICY_ROUTES = new Set(["policies", "privacy", "terms", "returns"]);
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/160x200/f1f5f9/334155?text=Fashion";
 const PRODUCT_MENU_FILTERS = Object.freeze({
   "ao-khoac": { label: "Áo khoác", keywords: ["áo khoác", "ao khoac", "jacket", "hoodie"] },
@@ -715,6 +717,11 @@ function handleFooterLinkNavigation(event) {
     return true;
   }
 
+  if (POLICY_ROUTES.has(target)) {
+    navigateToRoute(target);
+    return true;
+  }
+
   return false;
 }
 
@@ -1024,6 +1031,17 @@ function renderRoute() {
 
     if (route === 'home') {
       renderHomeRoute();
+      return;
+    }
+
+    if (POLICY_ROUTES.has(route)) {
+      currentRoute = route;
+      layoutState.main.innerHTML = createCustomerPoliciesPage();
+      if (route !== "policies") {
+        window.requestAnimationFrame(() => {
+          layoutState.main.querySelector(`#${route}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+        });
+      }
       return;
     }
 
@@ -7206,6 +7224,7 @@ function getRouteParam(hash = '') {
 
 function isAppRoute(route) {
   return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
+    || POLICY_ROUTES.has(route)
     || route.startsWith('orders/')
     || route.startsWith('product-detail/');
 }

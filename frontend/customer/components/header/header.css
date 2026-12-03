@@ -441,20 +441,6 @@
   white-space: nowrap;
 }
 
-.user-popover-mark {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  margin-left: auto;
-  place-items: center;
-  border: 1px solid rgba(205, 220, 245, 0.8);
-  border-radius: 10px;
-  color: #5680ca;
-  background: rgba(255, 255, 255, 0.82);
-  font-size: 0.78rem;
-}
-
 .user-popover-section-label {
   padding: 3px 9px 0;
   color: #8a96a9;

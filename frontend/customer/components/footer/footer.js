@@ -67,9 +67,9 @@ export function createCustomerFooter() {
     <div class="customer-container footer-bottom">
       <span>&copy; 2026 N&amp;L Store. All rights reserved.</span>
       <nav class="footer-policy-links" aria-label="Chính sách footer">
-        <a href="#home" data-footer-link="home">Chính sách bảo mật</a>
-        <a href="#home" data-footer-link="home">Điều khoản sử dụng</a>
-        <a href="#home" data-footer-link="home">Chính sách đổi trả</a>
+        <a href="#privacy" data-footer-link="privacy">Chính sách bảo mật</a>
+        <a href="#terms" data-footer-link="terms">Điều khoản sử dụng</a>
+        <a href="#returns" data-footer-link="returns">Chính sách đổi trả</a>
       </nav>
     </div>
   `;
