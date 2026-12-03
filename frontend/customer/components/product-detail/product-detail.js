@@ -770,7 +770,7 @@ function createProductRatingSummary(product = {}) {
   const ratingCount = Number(product.ratingCount ?? product.rating_count ?? 0);
   const average = ratingCount ? Number(product.ratingAverage ?? product.rating_average ?? product.rating) : 5;
   const stars = Math.max(0, Math.min(5, Math.round(average)));
-  return `<div class="product-detail-rating${ratingCount ? "" : " is-default"}" data-product-detail-rating aria-label="${ratingCount ? `Điểm xếp hạng thực tế ${average.toFixed(2)} trên 5, ${ratingCount} lượt chấm` : "5.00 điểm mặc định, chưa có lượt chấm sao thực tế"}"><span aria-hidden="true">${"★".repeat(stars)}${"☆".repeat(5-stars)}</span><strong>${average.toFixed(2)}</strong><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm` : "Mặc định · chưa có lượt chấm"}</small></div>`;
+  return `<div class="product-detail-rating${ratingCount ? "" : " is-default"}" data-product-detail-rating aria-label="${ratingCount ? `Điểm xếp hạng thực tế ${average.toFixed(2)} trên 5, ${ratingCount} lượt chấm` : "5.00 sao, chưa có lượt chấm sao thực tế"}"><span aria-hidden="true">${"★".repeat(stars)}${"☆".repeat(5-stars)}</span><strong>${average.toFixed(2)}</strong><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm` : "Chưa có lượt chấm"}</small></div>`;
 }
 
 function resolveAssetUrl(url) {

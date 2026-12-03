@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createProductCard, normalizeProductCardData } from "../customer/components/product-card/product-card.js";
 
-test("a product with no actual ratings shows the explicit 5.00 default without a fabricated vote count", () => {
+test("a product with no actual ratings shows 5.00 and says there are no actual votes", () => {
   const item = normalizeProductCardData({ id: 21, name: "Review test", rating_average: null, rating_count: 0 });
   assert.equal(item.rating, null);
   assert.equal(item.ratingCount, 0);
   const card = createProductCard({ id: 21, name: "Review test", rating_average: null, rating_count: 0 });
   assert.match(card, /5\.00/);
-  assert.match(card, /mặc định/);
+  assert.doesNotMatch(card, /mặc định/);
   assert.match(card, /chưa có lượt chấm sao thực tế/);
   assert.doesNotMatch(card, /4\.80|4\.8/);
 });

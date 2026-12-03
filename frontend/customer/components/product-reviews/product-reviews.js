@@ -78,7 +78,7 @@ export async function initProductReviews(root, productId) {
       const lines = response?.data?.items || [];
       if (!lines.length) { target.hidden = true; return; }
       target.hidden = false;
-      target.innerHTML = `<div class="customer-review-write-intro"><strong>Bạn đã mua sản phẩm này?</strong><span>Chấm sao và viết nhận xét là hai thao tác độc lập.</span></div><div class="customer-review-purchase-list">${lines.map(createPurchaseRatingCard).join("")}</div>`;
+      target.innerHTML = `<div class="customer-review-write-intro"><strong>Bạn đã mua sản phẩm này?</strong></div><div class="customer-review-purchase-list">${lines.map(createPurchaseRatingCard).join("")}</div>`;
     } catch { target.hidden = true; }
   }
 }
@@ -157,11 +157,11 @@ async function submitRating(section, button, reload, reloadEligible) {
 
 function renderSummary(section, summary) {
   const ratingCount = Number(summary.ratingCount || 0); const average = ratingCount ? Number(summary.ratingAverage) : 5;
-  const ratingLabel = ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm sao` : "Điểm mặc định · chưa có lượt chấm thật";
+  const ratingLabel = ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm sao` : "Chưa có lượt chấm thật";
   section.querySelector("[data-review-summary]").innerHTML = `<strong>${average.toFixed(2)}</strong><span class="customer-review-summary-stars" aria-hidden="true">${"★".repeat(Math.round(average))}${"☆".repeat(5-Math.round(average))}</span><small>${ratingLabel}</small>`;
-  section.querySelector("[data-review-dashboard]").innerHTML = `<div class="customer-review-score"><strong>${average.toFixed(2)}</strong><span>/ 5</span><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm sao đã xác minh` : "Điểm hiển thị mặc định khi chưa có lượt chấm thực tế"}</small></div><div class="customer-review-distribution">${[5,4,3,2,1].map((star) => { const value = Number(summary.distribution?.[star] || 0); const percent = ratingCount ? value / ratingCount * 100 : 0; return `<div><span>${star} sao</span><span class="customer-review-bar"><i style="width:${percent}%"></i></span><small>${value}</small></div>`; }).join("")}</div>`;
+  section.querySelector("[data-review-dashboard]").innerHTML = `<div class="customer-review-score"><strong>${average.toFixed(2)}</strong><span>/ 5</span><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm sao đã xác minh` : "Chưa có lượt chấm sao thực tế"}</small></div><div class="customer-review-distribution">${[5,4,3,2,1].map((star) => { const value = Number(summary.distribution?.[star] || 0); const percent = ratingCount ? value / ratingCount * 100 : 0; return `<div><span>${star} sao</span><span class="customer-review-bar"><i style="width:${percent}%"></i></span><small>${value}</small></div>`; }).join("")}</div>`;
   const detailSummary = document.querySelector("[data-product-detail-rating]");
-  if (detailSummary) { detailSummary.classList.toggle("is-default", ratingCount === 0); detailSummary.innerHTML = `<span aria-hidden="true">${"★".repeat(Math.round(average))}${"☆".repeat(5-Math.round(average))}</span><strong>${average.toFixed(2)}</strong><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm` : "Mặc định · chưa có lượt chấm"}</small>`; }
+  if (detailSummary) { detailSummary.classList.toggle("is-default", ratingCount === 0); detailSummary.innerHTML = `<span aria-hidden="true">${"★".repeat(Math.round(average))}${"☆".repeat(5-Math.round(average))}</span><strong>${average.toFixed(2)}</strong><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm` : "Chưa có lượt chấm"}</small>`; }
 }
 
 function renderFilters(section, state, count) {

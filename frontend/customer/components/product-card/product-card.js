@@ -97,8 +97,8 @@ export function createProductCard(product) {
           <span class="product-stock ${stockState.className}">${stockLabel}</span>
         </div>
         <h3><a href="#product-detail/${item.id}">${escapeHtml(item.name)}</a></h3>
-        <div class="product-rating${item.ratingCount ? " has-reviews" : " is-default-rating"}" aria-label="${item.ratingCount ? `Điểm xếp hạng thực tế ${Number(item.rating).toFixed(2)} trên 5, ${item.ratingCount} lượt chấm` : "5.00 điểm mặc định, chưa có lượt chấm sao thực tế"}">
-          <span>${renderStars(item.ratingCount ? Number(item.rating) : 5)}</span><small>${item.ratingCount ? `${Number(item.rating).toFixed(2)} · ${item.ratingCount} lượt` : `5.00 · mặc định`}</small>
+        <div class="product-rating${item.ratingCount ? " has-reviews" : " is-default-rating"}" aria-label="${item.ratingCount ? `Điểm xếp hạng thực tế ${Number(item.rating).toFixed(2)} trên 5, ${item.ratingCount} lượt chấm` : "5.00 sao, chưa có lượt chấm sao thực tế"}">
+          <span>${renderStars(item.ratingCount ? Number(item.rating) : 5)}</span><small>${item.ratingCount ? `${Number(item.rating).toFixed(2)} · ${item.ratingCount} lượt` : `5.00 · chưa có lượt chấm`}</small>
         </div>
         <div class="product-price-row">
           <div class="product-price-group">
