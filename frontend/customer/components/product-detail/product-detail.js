@@ -193,7 +193,10 @@ function createProductDetailMarkup(product, verified = false) {
             <i class="fa-solid fa-bag-shopping" aria-hidden="true"></i>
             <span>Thêm vào giỏ</span>
           </button>
-          <button class="customer-button secondary" type="button" data-product-detail-buy-now ${!verified || (!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>Thanh toán</button>
+          <button class="customer-button product-detail-buy-now" type="button" data-product-detail-buy-now ${!verified || (!variants.length && Number(product.stock || 0) <= 0) ? "disabled" : ""}>
+            <i class="fa-solid fa-credit-card" aria-hidden="true"></i>
+            <span>Thanh toán</span>
+          </button>
         </div>
 
         <div class="product-detail-description">

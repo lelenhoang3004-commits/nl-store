@@ -445,6 +445,27 @@
 /* Make add-to-cart/purchase buttons align neatly with quantity */
 .product-detail-actions { align-items: center; gap: 10px; }
 .product-detail-actions .customer-button { min-height: 48px; padding: 10px 16px; border-radius: 12px; font-weight: 700; }
+.product-detail-actions .product-detail-buy-now {
+  color: #fff;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  box-shadow: 0 8px 20px rgba(234, 88, 12, 0.28);
+}
+
+.product-detail-actions .product-detail-buy-now:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ea580c, #c2410c);
+  box-shadow: 0 12px 24px rgba(194, 65, 12, 0.32);
+}
+
+.product-detail-actions .product-detail-buy-now:focus-visible {
+  outline: 3px solid rgba(249, 115, 22, 0.3);
+  outline-offset: 3px;
+}
+
+.product-detail-actions .product-detail-buy-now:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none;
+}
 
 .product-detail-description,
 .product-detail-tags,

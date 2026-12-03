@@ -52,3 +52,15 @@ Response
 - Keep HTTP request and response logic inside controllers only.
 - Register feature routers in `routes/index.js`.
 - Throw `AppError` for expected errors and let `errorHandler` normalize the response.
+
+# Dữ liệu thử nghiệm đánh giá sản phẩm
+
+Để tạo một lượt chấm sao cho tất cả sản phẩm chưa xóa trên DB local/test:
+
+```bash
+npm run db:seed-test-ratings -- --confirm-test-data
+```
+
+Chương trình sẽ hỏi số sao từ 1 đến 5. Có thể truyền trực tiếp, ví dụ `-- --confirm-test-data --stars 4`. Lệnh tạo một tài khoản và đơn hàng thử riêng; chạy lại sẽ thay điểm của bộ dữ liệu đó. Xóa toàn bộ dữ liệu thử do lệnh tạo bằng `npm run db:seed-test-ratings -- --confirm-test-data --remove`.
+
+Lệnh từ chối chạy khi `NODE_ENV=production` và chỉ kết nối tới DB local hoặc DB có tên chứa `test`, `dev` hay `staging`. Không dùng lượt chấm thử này trên dữ liệu khách hàng thật.
