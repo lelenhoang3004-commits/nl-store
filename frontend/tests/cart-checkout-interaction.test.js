@@ -420,11 +420,15 @@ test("variant cards route to selection without POST and add only after size and 
     localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
   });
   const page = await context.newPage();
-  const variantProduct = { ...product, id: 41, name: "Variant QA item", variantCount: 2, hasVariants: true, stock: 5 };
+  const variantProduct = { ...product, id: 41, name: "Variant QA item", variantCount: 4, hasVariants: true, stock: 5 };
   const variants = [
     { id: 4101, productId: 41, sku: "QA-41-M-BLK", size: "M", color: "Đen", colorCode: "#111111", stock: 3, status: "active", price: 100000, salePrice: null },
     { id: 4102, productId: 41, sku: "QA-41-L-BLK", size: "L", color: "Đen", colorCode: "#111111", stock: 2, status: "active", price: 100000, salePrice: null }
   ];
+  variants.push(
+    { ...variants[0], id: 4103, sku: "QA-41-XL-BLK", size: "XL", stock: 1 },
+    { ...variants[0], id: 4104, sku: "QA-41-S-BLK", size: "S", stock: 4 }
+  );
   const calls = [];
   const cartWrites = [];
   await page.route(`${apiBase}/**`, async (route) => {
@@ -476,6 +480,7 @@ test("variant cards route to selection without POST and add only after size and 
     assert.equal(cartWrites.length, 0, "incomplete selection must not POST to the cart");
     await page.locator("[data-variant-color]").first().click();
     assert.equal(cartWrites.length, 0, "choosing only a color must not POST to the cart");
+    assert.deepEqual(await page.locator("[data-variant-size]").allTextContents(), ["S", "M", "L", "XL"]);
     await page.locator('[data-variant-size="M"]').click();
     const cartReadsBeforeAdd = calls.filter((call) => call.path.endsWith("/cart") && call.method === "GET").length;
     await page.locator("[data-product-detail-add-to-cart]").click();

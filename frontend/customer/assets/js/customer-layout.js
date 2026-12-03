@@ -111,7 +111,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261203-rating-trim-v1");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261203-size-order-v1");
   return productDetailModulePromise;
 }
 

@@ -11,6 +11,7 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 );
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/900x1125/f1f5f9/334155?text=Fashion+Store";
+const APPAREL_SIZE_RANK = new Map(["XXXS", "XXS", "XS", "S", "M", "L", "XL", "XXL", "2XL", "XXXL", "3XL", "XXXXL", "4XL", "XXXXXL", "5XL"].map((size, index) => [size, index]));
 
 export function createProductDetailPage(productId = "") {
   return `
@@ -640,7 +641,23 @@ function isSelectableVariant(variant = {}) {
 
 function createVariantSizeButtons(variants = []) {
   const activeVariants = variants.filter((variant) => variant.status === "active" && String(variant.size || "").trim());
+  activeVariants.sort((left, right) => compareSizeOptions(left.size, right.size));
   return [...new Map(activeVariants.map((variant) => [variant.size, variant])).values()].map((variant) => `<button class="product-detail-option" type="button" data-variant-size="${escapeAttr(variant.size)}" ${Number(variant.stock) <= 0 ? "disabled" : ""}>${escapeHtml(variant.size)}${Number(variant.stock) <= 0 ? " · Hết hàng" : ""}</button>`).join("") || "<small>Không còn lựa chọn khả dụng.</small>";
+}
+
+function compareSizeOptions(left, right) {
+  const leftLabel = String(left || "").trim();
+  const rightLabel = String(right || "").trim();
+  const leftNormalized = leftLabel.toUpperCase().replace(/[\s-]+/g, "");
+  const rightNormalized = rightLabel.toUpperCase().replace(/[\s-]+/g, "");
+  const leftRank = APPAREL_SIZE_RANK.get(leftNormalized);
+  const rightRank = APPAREL_SIZE_RANK.get(rightNormalized);
+  if (leftRank !== undefined && rightRank !== undefined) return leftRank - rightRank;
+
+  const leftNumber = /^\d+(?:\.\d+)?$/.test(leftLabel) ? Number(leftLabel) : null;
+  const rightNumber = /^\d+(?:\.\d+)?$/.test(rightLabel) ? Number(rightLabel) : null;
+  if (leftNumber !== null && rightNumber !== null) return leftNumber - rightNumber;
+  return leftLabel.localeCompare(rightLabel, undefined, { numeric: true, sensitivity: "base" });
 }
 
 function isLightColorOption(color = {}) {
