@@ -6,9 +6,9 @@ export function createCustomerPoliciesPage() {
     <section class="customer-section customer-policies-page">
       <div class="customer-container customer-page-shell">
         <header class="policies-hero">
-          <span class="policies-eyebrow"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> THÔNG TIN CHÍNH THỨC</span>
-          <h1>Chính sách &amp; điều khoản</h1>
-          <p>Thông tin về dữ liệu cá nhân, cách đặt hàng và quyền lợi đổi trả tại N&amp;L Store. Vui lòng đọc trước khi tạo tài khoản hoặc đặt mua.</p>
+          <span class="policies-eyebrow"><i class="fa-solid fa-headset" aria-hidden="true"></i> HỖ TRỢ KHÁCH HÀNG</span>
+          <h1>Thông tin mua sắm &amp; hỗ trợ</h1>
+          <p>Tra cứu chính sách bảo mật, đặt hàng, đổi trả, hướng dẫn chọn size, phí vận chuyển và kênh liên hệ chính thức của N&amp;L Store.</p>
           <small>Cập nhật lần cuối: 03/12/2026</small>
         </header>
 
@@ -16,6 +16,9 @@ export function createCustomerPoliciesPage() {
           <a href="#privacy"><span>01</span><strong>Chính sách bảo mật</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
           <a href="#terms"><span>02</span><strong>Điều khoản sử dụng</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
           <a href="#returns"><span>03</span><strong>Chính sách đổi trả</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
+          <a href="#size-guide"><span>04</span><strong>Hướng dẫn chọn size</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
+          <a href="#shipping"><span>05</span><strong>Vận chuyển</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
+          <a href="#contact"><span>06</span><strong>Liên hệ</strong><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></a>
         </nav>
 
         <section class="policy-document" id="privacy" aria-labelledby="policy-privacy-title">
@@ -101,11 +104,65 @@ export function createCustomerPoliciesPage() {
           <p class="policy-law-reference">Cần hỗ trợ đổi trả? Gọi <a href="tel:+84793244405">+84 793 244 405</a> hoặc email <a href="mailto:contactwork.ad@gmail.com">contactwork.ad@gmail.com</a>.</p>
         </section>
 
-        <aside class="policies-contact">
-          <span class="policies-contact-icon"><i class="fa-regular fa-circle-question" aria-hidden="true"></i></span>
-          <div><h2>Cần được hỗ trợ?</h2><p>Gửi mã đơn hàng và nội dung cần hỗ trợ cho N&amp;L Store.</p></div>
-          <div class="policies-contact-actions"><a href="tel:+84793244405"><i class="fa-solid fa-phone" aria-hidden="true"></i> +84 793 244 405</a><a href="mailto:contactwork.ad@gmail.com"><i class="fa-regular fa-envelope" aria-hidden="true"></i> contactwork.ad@gmail.com</a></div>
-        </aside>
+        <section class="policy-document" id="size-guide" aria-labelledby="policy-size-title">
+          <header class="policy-document-heading">
+            <span class="policy-document-number">04</span>
+            <div><small>CHỌN KÍCH THƯỚC PHÙ HỢP</small><h2 id="policy-size-title">Hướng dẫn chọn size</h2></div>
+          </header>
+          <p class="policy-lead">Kích thước có thể khác nhau theo kiểu dáng, chất liệu và từng sản phẩm. Hãy ưu tiên tùy chọn size và bảng số đo hiển thị ngay trên trang sản phẩm.</p>
+          <h3>Cách lấy số đo cơ thể khi chọn quần áo</h3>
+          <p>Dùng thước dây mềm, mặc trang phục mỏng, đứng tự nhiên và giữ thước nằm ngang. Không siết chặt thước; ghi số đo bằng centimet để đối chiếu với thông tin của sản phẩm.</p>
+          <div class="support-table-wrap" role="region" aria-label="Cách đo số đo cơ thể" tabindex="0">
+            <table class="support-size-table">
+              <thead><tr><th>Vị trí đo</th><th>Cách đo</th><th>Lưu ý</th></tr></thead>
+              <tbody>
+                <tr><th>Vòng ngực</th><td>Đo quanh phần đầy nhất của ngực, giữ thước song song mặt đất.</td><td>Thở bình thường, không kéo căng thước.</td></tr>
+                <tr><th>Vòng eo</th><td>Đo quanh phần nhỏ nhất của thân trên, thường nằm trên rốn.</td><td>Đứng thẳng, không hóp bụng.</td></tr>
+                <tr><th>Vòng hông</th><td>Đo quanh phần đầy nhất của hông và mông.</td><td>Đặt hai chân gần nhau khi đo.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>Chọn size theo từng loại sản phẩm</h3>
+          <ul>
+            <li>Với quần áo, so sánh số đo cơ thể với bảng size riêng của sản phẩm nếu có. Không chọn chỉ dựa vào size thường mặc ở thương hiệu khác.</li>
+            <li>Với phụ kiện, chọn đúng thuộc tính được ghi trên trang sản phẩm, ví dụ chiều dài dây chuyền, kích thước mặt đồng hồ hoặc kiểu gọng kính.</li>
+            <li>Chỉ các lựa chọn còn hàng mới có thể thêm vào giỏ. Nếu phân vân giữa hai size hoặc không thấy bảng số đo, hãy gửi đường dẫn sản phẩm và số đo cho shop để được tư vấn trước khi đặt.</li>
+          </ul>
+        </section>
+
+        <section class="policy-document" id="shipping" aria-labelledby="policy-shipping-title">
+          <header class="policy-document-heading">
+            <span class="policy-document-number">05</span>
+            <div><small>PHÍ GIAO HÀNG VÀ THEO DÕI ĐƠN</small><h2 id="policy-shipping-title">Vận chuyển</h2></div>
+          </header>
+          <p class="policy-lead">Phí vận chuyển được tính trong giỏ hàng và hiển thị trước khi khách xác nhận đặt hàng.</p>
+          <div class="shipping-rate-grid">
+            <article><span>Đơn dưới 500.000₫</span><strong>30.000₫</strong><small>Phí giao hàng tiêu chuẩn</small></article>
+            <article><span>Đơn từ 500.000₫</span><strong>Miễn phí</strong><small>Tính trên giá trị sau khi áp dụng giảm giá</small></article>
+          </div>
+          <h3>Thời gian giao và theo dõi</h3>
+          <p>Thời gian nhận hàng tùy thuộc địa chỉ, thời điểm xác nhận đơn và đơn vị vận chuyển; website không hiển thị một số ngày giao cố định cho mọi khu vực. Sau khi đặt hàng, khách có thể xem trạng thái trong mục <a href="#orders">Đơn hàng</a>. Khi trạng thái cập nhật sang đang giao, vui lòng giữ điện thoại liên hệ để phối hợp nhận hàng.</p>
+          <h3>Kiểm tra thông tin trước khi đặt</h3>
+          <ul>
+            <li>Nhập chính xác tên, số điện thoại và địa chỉ nhận hàng; kiểm tra lại các thông tin này trước khi xác nhận.</li>
+            <li>Nếu cần sửa địa chỉ hoặc số điện thoại, hãy liên hệ shop sớm và cung cấp mã đơn. Việc thay đổi có thể không còn thực hiện được sau khi kiện hàng đã bàn giao cho đơn vị vận chuyển.</li>
+            <li>Nếu kiện hàng có dấu hiệu hư hỏng, giao thiếu hoặc nhầm sản phẩm, hãy ghi nhận tình trạng và liên hệ shop để được hướng dẫn.</li>
+          </ul>
+        </section>
+
+        <section class="policy-document" id="contact" aria-labelledby="policy-contact-title">
+          <header class="policy-document-heading">
+            <span class="policy-document-number">06</span>
+            <div><small>KÊNH HỖ TRỢ CHÍNH THỨC</small><h2 id="policy-contact-title">Liên hệ N&amp;L Store</h2></div>
+          </header>
+          <p class="policy-lead">Liên hệ shop nếu cần tư vấn sản phẩm, hỗ trợ đơn hàng, thanh toán, đổi trả hoặc yêu cầu liên quan đến dữ liệu cá nhân.</p>
+          <div class="support-contact-grid">
+            <a href="tel:+84793244405"><span><i class="fa-solid fa-phone" aria-hidden="true"></i></span><small>Điện thoại</small><strong>+84 793 244 405</strong></a>
+            <a href="mailto:contactwork.ad@gmail.com"><span><i class="fa-regular fa-envelope" aria-hidden="true"></i></span><small>Email</small><strong>contactwork.ad@gmail.com</strong></a>
+          </div>
+          <h3>Để shop hỗ trợ nhanh hơn</h3>
+          <p>Khi hỏi về đơn hàng, vui lòng gửi mã đơn cùng họ tên hoặc số điện thoại đã đặt hàng. Khi cần tư vấn size, gửi đường dẫn sản phẩm và số đo phù hợp. Không gửi mật khẩu, mã OTP hoặc thông tin bảo mật thẻ.</p>
+        </section>
       </div>
     </section>
   `;

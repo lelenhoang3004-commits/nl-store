@@ -13,10 +13,10 @@ const footerColumns = [
   {
     title: "Hỗ trợ",
     links: [
-      { label: "Hướng dẫn size", route: "home" },
-      { label: "Đổi trả", route: "home" },
-      { label: "Vận chuyển", route: "home" },
-      { label: "Liên hệ", route: "home" }
+      { label: "Hướng dẫn size", route: "size-guide" },
+      { label: "Đổi trả", route: "returns" },
+      { label: "Vận chuyển", route: "shipping" },
+      { label: "Liên hệ", route: "contact" }
     ]
   },
   {

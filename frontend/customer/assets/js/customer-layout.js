@@ -1,5 +1,5 @@
-import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
-import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-policy-page-v1";
+import { createCustomerFooter } from "../../components/footer/footer.js?v=20261203-customer-support-v1";
+import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-customer-support-v1";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261203-header-refresh-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
@@ -207,7 +207,7 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
     : "https://nl-store.onrender.com/api/v1"
 );
 const homeSectionRoutes = new Set(["flash-sale", "featured-product", "new-arrival", "best-seller", "categories", "jewelry", "brands", "brand", "reviews", "newsletter", "promotion", "collections", "collection", "story"]);
-const POLICY_ROUTES = new Set(["policies", "privacy", "terms", "returns"]);
+const POLICY_ROUTES = new Set(["policies", "privacy", "terms", "returns", "size-guide", "shipping", "contact"]);
 const FALLBACK_PRODUCT_IMAGE = "https://placehold.co/160x200/f1f5f9/334155?text=Fashion";
 const PRODUCT_MENU_FILTERS = Object.freeze({
   "ao-khoac": { label: "Áo khoác", keywords: ["áo khoác", "ao khoac", "jacket", "hoodie"] },
