@@ -1,7 +1,7 @@
 import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261204-rating-review-v2";
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
-import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261204-reviews-split-v2";
+import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261205-logout-security-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)

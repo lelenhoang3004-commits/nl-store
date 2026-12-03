@@ -16,6 +16,8 @@ let accessTokenMemory = readStoredAccessToken();
 let refreshPromise = null;
 let csrfTokenPromise = null;
 let lastRefreshFailureReason = null;  // Track why refresh last failed
+let authEpoch = 0;
+const activeCustomerRequests = new Set();
 
 function prepareCsrfToken() {
   if (!csrfTokenPromise) {
@@ -187,27 +189,24 @@ export const customerAuth = {
     return response.data;
   },
 
-  async logout(reason = "logout") {
-    try {
-      await customerApi("/auth/logout", {
-        method: "POST",
-        headers: { "X-Auth-Audience": "customer" },
-        auth: false,
-        refreshOnUnauthorized: false
-      });
-    } catch {
-      // Local cleanup still matters if the server session is already gone.
-    } finally {
-      clearSession(reason);
-    }
+  logout(reason = "logout") {
+    clearSession(reason);
+    return customerApi("/auth/logout", {
+      method: "POST",
+      headers: { "X-Auth-Audience": "customer" },
+      auth: false,
+      refreshOnUnauthorized: false
+    }).then((response) => response?.success !== false).catch(() => false);
   },
 
   async refresh() {
     if (isRefreshing) return null;
     isRefreshing = true;
+    const refreshEpoch = authEpoch;
 
     try {
       const csrfToken = await prepareCsrfToken();
+      if (refreshEpoch !== authEpoch) return null;
       const headers = { ...jsonHeaders(), "X-Auth-Audience": "customer" };
       if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
       const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
@@ -215,9 +214,11 @@ export const customerAuth = {
         headers,
         credentials: "include"
       });
+      if (refreshEpoch !== authEpoch) return null;
 
       if (!response.ok) {
         const err = await createApiError(response);
+        if (refreshEpoch !== authEpoch) return null;
         lastRefreshFailureReason = err?.status || null;
 
         if ([401, 403, 429].includes(err.status)) {
@@ -230,6 +231,7 @@ export const customerAuth = {
       }
 
       const payload = await response.json();
+      if (refreshEpoch !== authEpoch) return null;
       lastRefreshFailureReason = null;
       saveSession(payload.data, isRemembered());
       return payload.data.accessToken;
@@ -240,6 +242,7 @@ export const customerAuth = {
 
   async loadCurrentUser(tokenOverride = null, options = {}) {
     const token = normalizeAccessToken(tokenOverride || this.getAccessToken());
+    const requestEpoch = authEpoch;
 
     if (!token) {
       setGuestAuthState();
@@ -253,6 +256,7 @@ export const customerAuth = {
       },
       credentials: "include"
     });
+    if (requestEpoch !== authEpoch) throw createAuthChangedError();
 
     if (String(options.provider || "").toLowerCase() === "google") {
       console.info("[Google OAuth] /me status =", response.status);
@@ -263,6 +267,7 @@ export const customerAuth = {
     }
 
     const result = await response.json();
+    if (requestEpoch !== authEpoch) throw createAuthChangedError();
     return result?.data?.user || null;
   },
 
@@ -282,13 +287,16 @@ export const customerAuth = {
 
     if (authInitialized) return null;
     authInitialized = true;
+    const requestEpoch = authEpoch;
 
     try {
       const user = await this.loadCurrentUser(token);
+      if (requestEpoch !== authEpoch || this.getAccessToken() !== token) return null;
       if (!user) return null;
       saveSession({ accessToken: token, user }, isRemembered());
       return user;
     } catch {
+      if (requestEpoch !== authEpoch) return null;
       clearSession("restore-session-failed");
       return null;
     }
@@ -296,15 +304,20 @@ export const customerAuth = {
 };
 
 export async function customerApi(path, options = {}) {
+  const requiresCurrentSession = options.auth !== false;
+  const requestAuthEpoch = authEpoch;
   const requestOptions = createRequestOptions(options);
   const method = String(requestOptions.method || "GET").toUpperCase();
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     const csrfToken = await prepareCsrfToken();
+    if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
     if (csrfToken) requestOptions.headers["X-CSRF-Token"] = csrfToken;
   }
+  if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
   const isRouteRead = method === "GET" && !options.signal && options.routeScoped !== false;
   const routeSignal = isRouteRead ? window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ : options.signal;
   const controller = new AbortController();
+  if (requiresCurrentSession) activeCustomerRequests.add(controller);
   const timeoutId = window.setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), options.timeout ?? 90000);
   const abortFromSource = () => controller.abort(routeSignal?.reason);
   if (routeSignal?.aborted) abortFromSource();
@@ -313,6 +326,7 @@ export async function customerApi(path, options = {}) {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { ...requestOptions, signal: controller.signal });
   } catch (error) {
+    if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
     if (routeSignal?.aborted) {
       const canceled = new Error("Request cancelled after route change.", { cause: error });
       canceled.name = "AbortError";
@@ -330,7 +344,9 @@ export async function customerApi(path, options = {}) {
   } finally {
     routeSignal?.removeEventListener?.("abort", abortFromSource);
     window.clearTimeout(timeoutId);
+    activeCustomerRequests.delete(controller);
   }
+  if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
   if (routeSignal?.aborted) {
     const canceled = new Error("Request cancelled after route change.");
     canceled.name = "AbortError";
@@ -361,7 +377,9 @@ export async function customerApi(path, options = {}) {
     throw await createApiError(response);
   }
 
-  return response.status === 204 ? null : response.json();
+  const result = response.status === 204 ? null : await response.json();
+  if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
+  return result;
 }
 
 export function showCustomerMessage(root, message, type = "error") {
@@ -474,6 +492,12 @@ function createOAuthTokenError(message, status = 0) {
 function saveSession(payload = {}, remember) {
   const accessToken = normalizeAccessToken(payload.accessToken);
   const user = payload.user || null;
+  const previousUser = readJson(USER_KEY);
+  const previousId = previousUser?.id ?? previousUser?.userId ?? previousUser?.user_id;
+  const nextId = user?.id ?? user?.userId ?? user?.user_id;
+  if (!accessTokenMemory || previousId == null || nextId == null || String(previousId) !== String(nextId)) {
+    invalidateCustomerRequests();
+  }
 
   accessTokenMemory = accessToken;
   sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY);
@@ -499,6 +523,7 @@ function saveSession(payload = {}, remember) {
 }
 
 function setGuestAuthState() {
+  if (accessTokenMemory || readStoredAccessToken()) invalidateCustomerRequests();
   accessTokenMemory = null;
   sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY);
   localStorage.removeItem(ACCESS_TOKEN_KEY);
@@ -506,18 +531,38 @@ function setGuestAuthState() {
   localStorage.removeItem(REMEMBER_KEY);
 }
 
-function clearSession(reason) {
+function clearSession(reason, { broadcast = true, crossTab = false, accountId: syncedAccountId = null } = {}) {
+  const previousUser = readJson(USER_KEY);
+  const accountId = syncedAccountId ?? previousUser?.id ?? previousUser?.userId ?? previousUser?.user_id ?? null;
+  invalidateCustomerRequests();
   accessTokenMemory = null;
-  sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY);
-  localStorage.removeItem(ACCESS_TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-  localStorage.removeItem(REMEMBER_KEY);
+  try { sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY); } catch {}
+  try { localStorage.removeItem(ACCESS_TOKEN_KEY); } catch {}
+  try { localStorage.removeItem(USER_KEY); } catch {}
+  try { localStorage.removeItem(REMEMBER_KEY); } catch {}
+  if (reason === "logout") {
+    try { localStorage.removeItem(REMEMBERED_EMAIL_KEY); } catch {}
+  }
   lastRefreshFailureReason = null;  // ✓ FIX: Clear on logout so retry is possible on next login
   try {
     localStorage.removeItem("fashion_auth_session");
   } catch {}
-  localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify({ reason, at: Date.now() }));
-  notifyAuthChanged(reason);
+  if (broadcast) {
+    try {
+      localStorage.setItem(AUTH_SYNC_KEY, JSON.stringify({
+        reason,
+        accountId: accountId == null ? null : String(accountId),
+        at: Date.now()
+      }));
+    } catch {}
+  }
+  notifyAuthChanged(reason, { accountId: accountId == null ? null : String(accountId), crossTab });
+}
+
+function invalidateCustomerRequests() {
+  authEpoch += 1;
+  for (const controller of activeCustomerRequests) controller.abort();
+  activeCustomerRequests.clear();
 }
 
 function readStoredAccessToken() {
@@ -541,15 +586,28 @@ function readJson(key) {
   }
 }
 
-function notifyAuthChanged(reason) {
+function notifyAuthChanged(reason, extra = {}) {
   window.dispatchEvent(new CustomEvent("fashion-customer-auth-changed", {
-    detail: { reason }
+    detail: { reason, ...extra }
   }));
+}
+
+function createAuthChangedError() {
+  const error = new Error("Customer session changed while the request was in progress.");
+  error.name = "AbortError";
+  error.code = "AUTH_SESSION_CHANGED";
+  error.isCanceled = true;
+  return error;
 }
 
 window.addEventListener("storage", (event) => {
   if (event.key === AUTH_SYNC_KEY) {
-    accessTokenMemory = readStoredAccessToken();
-    notifyAuthChanged("storage-sync");
+    let sync = {};
+    try { sync = JSON.parse(event.newValue || "{}"); } catch {}
+    clearSession(String(sync.reason || "storage-sync"), {
+      broadcast: false,
+      crossTab: true,
+      accountId: sync.accountId == null ? null : String(sync.accountId)
+    });
   }
 });

@@ -1,14 +1,14 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
-import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
+import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261205-logout-security-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261204-rating-review-v2";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261204-rating-review-v2";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-rating-review-v2";
-import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
-import { customerAddressBook } from "./customer-address-book.js?v=20261202-address-book-v1";
+import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261205-logout-security-v1";
+import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
 import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261202-instant-cart-v1";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261205-logout-security-v1";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
@@ -19,10 +19,11 @@ import {
   getStoredCheckoutIdempotencyKey,
   isCheckoutIntentId,
   parseCheckoutAttemptDetails,
-  setCheckoutAttemptStatus
-} from "./checkout-idempotency.js?v=20261202-checkout-intent-v4";
+  setCheckoutAttemptStatus,
+  clearCheckoutStorageForAccount
+} from "./checkout-idempotency.js?v=20261205-logout-security-v1";
 import { buildOrderTimeline } from "./order-timeline.js";
-import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261204-reviews-split-v2";
+import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261205-logout-security-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
@@ -110,7 +111,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261204-rating-review-v2");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261205-logout-security-v1");
   return productDetailModulePromise;
 }
 
@@ -129,7 +130,7 @@ function bindProductDetailPrefetch() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261201-scroll-stability");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261205-logout-security-v1");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
@@ -193,6 +194,7 @@ const legacyCheckoutRecoveryNotices = new Set();
 const activeWishlistMutations = new Set();
 let wishlistMutationRevision = 0;
 let pendingVariantSelectionProductId = "";
+let logoutNavigationActive = false;
 
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
@@ -381,18 +383,29 @@ function formatDate(value) {
 }
 
 function formatAddress(address = {}) {
+  if (typeof address === "string") {
+    const rawAddress = address.trim();
+    try { address = JSON.parse(rawAddress); } catch { address = { line1: rawAddress }; }
+  }
+  if (!address || typeof address !== "object" || Array.isArray(address)) address = {};
+  address = Object.fromEntries(Object.entries(address || {}).map(([key, value]) => [key, cleanAddressValue(value)]));
   const fullAddress = address.fullAddress || address.full_address || address.full_address_text || "";
   if (fullAddress) {
     return String(fullAddress).trim();
   }
 
-  const detail = [address.detail_address, address.line1, address.line2].filter(Boolean).map((item) => String(item).trim()).join(", ");
-  const ward = address.ward_name || address.ward || "";
-  const province = address.province_name || address.province || address.city || "";
+  const detail = [address.detailAddress, address.detail_address, address.line1, address.line2].filter(Boolean).map((item) => String(item).trim()).join(", ");
+  const ward = address.wardName || address.ward_name || address.ward || "";
+  const province = address.provinceName || address.province_name || address.province || address.city || "";
   const country = address.country ? String(address.country).trim() : "Việt Nam";
   const parts = [detail, ward, province, country].filter(Boolean);
 
   return parts.length ? parts.join(", ") : "Chưa cập nhật";
+}
+
+function cleanAddressValue(value) {
+  const normalized = String(value ?? "").trim();
+  return /^(null|undefined)$/i.test(normalized) ? "" : normalized;
 }
 
 async function loadProvinces(selectElement) {
@@ -500,7 +513,7 @@ function resolveLayoutElements() {
 
 function renderLayout() {
   layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), getHeaderCart(), layoutState.wishlistTotal);
-  initCustomerHeader(layoutState.header, { onLogout: async () => { await customerAuth.logout(); } });
+  initCustomerHeader(layoutState.header, { onLogout: handleCustomerLogout });
   layoutState.footer.innerHTML = createCustomerFooter();
   initNewsletterOfferPopup();
 }
@@ -762,6 +775,12 @@ window.addEventListener("popstate", () => {
 });
 
   window.addEventListener("message", handleOAuthMessage);
+  window.addEventListener("pageshow", () => {
+    if (!logoutNavigationActive || customerAuth.isAuthenticated()) return;
+    clearPrivateCustomerState();
+    renderHeader();
+    if (normalizeRoute(window.location.hash) !== "home") navigateToRoute("home", true);
+  });
 
   document.addEventListener("click", (event) => {
     const buyNowButton = event.target.closest("[data-buy-now]");
@@ -811,10 +830,17 @@ window.addEventListener("popstate", () => {
 
   window.addEventListener("fashion-customer-auth-changed", (event) => {
     const authChangeReason = String(event?.detail?.reason || "");
-    if (["logout", "refresh-failed", "restore-session-failed", "guest", "storage-sync"].includes(authChangeReason)) {
-      clearPendingCheckout();
-      clearBuyNowCheckout();
-      layoutState.pendingRoute = "";
+    if (authChangeReason === "login") logoutNavigationActive = false;
+    if (["logout", "storage-sync"].includes(authChangeReason)) logoutNavigationActive = true;
+    if (["logout", "storage-sync", "refresh-failed", "restore-session-failed", "guest"].includes(authChangeReason)) {
+      clearPrivateCustomerState(event?.detail?.accountId);
+      renderHeader();
+      if (["logout", "storage-sync"].includes(authChangeReason)) {
+        navigateToRoute("home", true);
+      } else if (protectedRoutes.has(normalizeRoute(window.location.hash))) {
+        renderRoute();
+      }
+      return;
     }
     const now = Date.now();
     if (now - layoutState.lastAuthChangedTime < 400) return;
@@ -835,12 +861,70 @@ window.addEventListener("popstate", () => {
 function renderHeader() {
   try {
     layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), getHeaderCart(), layoutState.wishlistTotal);
-    initCustomerHeader(layoutState.header, { onLogout: async () => { await customerAuth.logout(); } });
+    initCustomerHeader(layoutState.header, { onLogout: handleCustomerLogout });
   } catch (e) {
     // Safe fallback: clear header
     layoutState.header.innerHTML = '';
     console.debug('[layout] renderHeader failed', e.message);
   }
+}
+
+function handleCustomerLogout() {
+  const pendingLogout = customerAuth.logout("logout");
+  navigateToRoute("home", true);
+  void pendingLogout.then((confirmed) => {
+    if (confirmed) {
+      notifySuccess("Đăng xuất thành công");
+    } else {
+      notifyWarning("Đã xóa phiên trên thiết bị này; chưa xác nhận thu hồi phiên trên máy chủ.");
+    }
+  });
+}
+
+function clearPrivateCustomerState(accountId = null) {
+  const normalizedAccountId = String(accountId || "").trim();
+  clearCheckoutStorageForAccount(normalizedAccountId || "authenticated");
+  clearPendingCheckout();
+  clearBuyNowCheckout(normalizedAccountId || undefined);
+  clearCartCheckoutIntent(normalizedAccountId || undefined);
+  if (normalizedAccountId) {
+    try { localStorage.removeItem(`${ACTIVE_CHECKOUT_INTENT_PREFIX}${normalizedAccountId}`); } catch {}
+  }
+  customerAddressBook.clear();
+  customerCart.clearCachedCart();
+  layoutState.cart = createEmptyCart();
+  layoutState.wishlistItems = [];
+  layoutState.wishlistProductIds = new Set();
+  layoutState.wishlistTotal = 0;
+  layoutState.pendingRoute = "";
+  layoutState.pendingRouteSection = "";
+  layoutState.checkoutIntentId = null;
+  layoutState.cartVoucher = { code: "", discountAmount: 0, status: "idle", message: "" };
+  if (layoutState.checkoutAddress.mapUpdateTimer) window.clearTimeout(layoutState.checkoutAddress.mapUpdateTimer);
+  layoutState.checkoutAddress = { provinceCode: "", wardCode: "", detailAddress: "", mapUpdateTimer: null };
+  layoutState.profilePaymentMethods = [];
+  layoutState.orderDetailPreview = null;
+  activeCheckoutSubmissionAccounts.clear();
+  activeCheckoutRecoveryAttempts.clear();
+  confirmedCheckoutAttempts.clear();
+  completedCheckoutRecoveryAttempts.clear();
+  safelyRetryableCheckoutAttempts.clear();
+  legacyCheckoutRecoveryNotices.clear();
+  activeWishlistMutations.clear();
+  wishlistMutationRevision += 1;
+  for (const key of ["nl-store-chatbot-history", "nl-store-chatbot-conversation-id"]) {
+    try { localStorage.removeItem(key); } catch {}
+  }
+  closeOrderSuccessModal({ clearTimer: true });
+  document.querySelectorAll(".customer-profile-modal").forEach((modal) => {
+    if (modal._profileKeydown) document.removeEventListener("keydown", modal._profileKeydown);
+    modal.remove();
+  });
+  if (logoutNavigationActive) {
+    layoutState.pendingRoute = "";
+    layoutState.pendingRouteSection = "";
+  }
+  syncWishlistToggleButtons();
 }
 
 function getHeaderCart() {
@@ -914,6 +998,13 @@ function renderRoute() {
     }
 
     if ((protectedRoutes.has(nextRoute) || isOrdersRoute) && !customerAuth.isAuthenticated()) {
+      if (logoutNavigationActive) {
+        layoutState.pendingRoute = "";
+        layoutState.pendingRouteSection = "";
+        clearPendingCheckout();
+        navigateToRoute("home", true);
+        return;
+      }
       layoutState.pendingRoute = nextRoute;
       if (nextRoute === "checkout" && !getPendingCheckout()) {
         savePendingCheckout({
@@ -3767,11 +3858,11 @@ function getProfileAddressValues(user = {}) {
   }
   if (!address || typeof address !== "object" || Array.isArray(address)) address = {};
   return {
-    detailAddress: String(address.detailAddress || address.detail_address || address.line1 || "").trim(),
-    provinceCode: String(address.provinceCode || address.province_code || "").trim(),
-    provinceName: String(address.provinceName || address.province_name || address.province || "").trim(),
-    wardCode: String(address.wardCode || address.ward_code || "").trim(),
-    wardName: String(address.wardName || address.ward_name || address.ward || "").trim()
+    detailAddress: cleanAddressValue(address.detailAddress || address.detail_address || address.line1),
+    provinceCode: cleanAddressValue(address.provinceCode || address.province_code),
+    provinceName: cleanAddressValue(address.provinceName || address.province_name || address.province),
+    wardCode: cleanAddressValue(address.wardCode || address.ward_code),
+    wardName: cleanAddressValue(address.wardName || address.ward_name || address.ward)
   };
 }
 
@@ -3781,6 +3872,7 @@ async function renderCheckoutPage() {
     return;
   }
 
+  const routeGeneration = customerRouteGeneration;
   const user = customerAuth.getUser() || {};
   const savedAddressesPromise = customerAddressBook.list()
     .then((addresses) => ({ addresses, error: null }))
@@ -3801,6 +3893,7 @@ async function renderCheckoutPage() {
       checkoutIntentId = buyNowCheckout.checkoutIntentId || null;
     } else {
       const cartIntent = await ensureCartCheckoutIntent(checkoutAccountId);
+      if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
       checkoutIntentId = cartIntent?.checkoutIntentId || null;
     }
     layoutState.checkoutIntentId = checkoutIntentId;
@@ -3832,12 +3925,14 @@ async function renderCheckoutPage() {
         cartValidation = customerCart.load({ routeScoped: false });
       } else {
         const cart = await customerCart.load({ routeScoped: false });
+        if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
         layoutState.cart = cart;
         items = Array.isArray(cart?.items) ? cart.items : [];
         cartVerified = true;
       }
     }
     const checkoutSummary = getCheckoutSummary(items, layoutState.cartVoucher.code);
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     checkoutSummary.checkoutMode = isBuyNow ? "buy_now" : "cart";
     checkoutSummary.checkoutIntentId = checkoutIntentId;
     checkoutSummary.buyNowItems = isBuyNow ? buyNowItems : [];
@@ -4121,6 +4216,7 @@ async function renderCheckoutPage() {
       cartValidation.then(applyValidatedCart).catch(applyCartValidationFailure);
     }
   } catch (error) {
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     layoutState.main.innerHTML = renderPageShell("Thanh toán", `
       <div class="customer-cart-empty-state">
         <div class="customer-cart-empty-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
@@ -4330,6 +4426,10 @@ async function initCheckoutAddressBook(container, savedAddressesPromise, state) 
 
 async function selectCheckoutAddress(state, address) {
   if (!state.form?.isConnected || !address) return false;
+  address = Object.fromEntries(Object.entries(address).map(([key, value]) => [
+    key,
+    typeof value === "string" ? cleanAddressValue(value) : value
+  ]));
   state.addressSelectionPending = true;
   try {
     await state.provinceListReady;
@@ -4342,13 +4442,29 @@ async function selectCheckoutAddress(state, address) {
 
     state.wardSelect.value = String(ward.code);
     if (state.wardSearchInput) state.wardSearchInput.value = "";
-    state.form.elements.customerName.value = address.recipientName || "";
-    state.form.elements.customerPhone.value = address.phone || "";
-    state.form.elements.customerEmail.value = address.email || "";
-    state.form.elements.line1.value = address.detailAddress || "";
+    const recipientName = cleanAddressValue(address.recipientName || address.recipient_name);
+    const phone = cleanAddressValue(address.phone || address.recipientPhone || address.recipient_phone);
+    const email = cleanAddressValue(address.email);
+    const detailAddress = cleanAddressValue(address.detailAddress || address.detail_address || address.line1);
+    state.form.elements.customerName.value = recipientName;
+    state.form.elements.customerPhone.value = phone;
+    state.form.elements.customerEmail.value = email;
+    state.form.elements.line1.value = detailAddress;
     layoutState.checkoutAddress.provinceCode = String(province.code);
     layoutState.checkoutAddress.wardCode = String(ward.code);
-    layoutState.checkoutAddress.detailAddress = String(address.detailAddress || "");
+    layoutState.checkoutAddress.detailAddress = detailAddress;
+    if (!recipientName || !phone || !email || !detailAddress) {
+      state.selectedAddress = null;
+      containerHideCheckoutAddressFields(state.form, false);
+      if (state.mapSection) state.mapSection.hidden = false;
+      state.form.querySelector("[data-checkout-saved-address]").hidden = true;
+      state.form.querySelector("[data-checkout-empty-address-title]").textContent = "B\u1ed5 sung th\u00f4ng tin giao h\u00e0ng";
+      state.form.querySelector("[data-checkout-empty-address-message]").textContent = "\u0110\u1ecba ch\u1ec9 \u0111\u00e3 l\u01b0u c\u00f2n thi\u1ebfu th\u00f4ng tin. Vui l\u00f2ng b\u1ed5 sung ng\u01b0\u1eddi nh\u1eadn, li\u00ean h\u1ec7 v\u00e0 \u0111\u1ecba ch\u1ec9 chi ti\u1ebft tr\u01b0\u1edbc khi \u0111\u1eb7t h\u00e0ng.";
+      state.form.querySelector("[data-checkout-empty-address]").hidden = false;
+      state.form.dataset.checkoutAddressEdited = "true";
+      return true;
+    }
+
     state.selectedAddress = address;
 
     containerHideCheckoutAddressFields(state.form, true);
@@ -4382,10 +4498,12 @@ async function hydrateCheckoutProfile(state, profilePromise) {
   const authUser = customerAuth.getUser() || {};
   if (profile.id != null && authUser.id != null && String(profile.id) !== String(authUser.id)) return;
 
-  const name = profile.fullName || profile.full_name || profile.name || authUser.fullName || authUser.full_name || authUser.name;
+  const name = cleanAddressValue(profile.fullName || profile.full_name || profile.name || authUser.fullName || authUser.full_name || authUser.name);
   if (name) form.elements.customerName.value = name;
-  if (profile.phone) form.elements.customerPhone.value = profile.phone;
-  if (profile.email) form.elements.customerEmail.value = profile.email;
+  const phone = cleanAddressValue(profile.phone);
+  const email = cleanAddressValue(profile.email);
+  if (phone) form.elements.customerPhone.value = phone;
+  if (email) form.elements.customerEmail.value = email;
 
   const address = getProfileAddressValues(profile);
   if (address.detailAddress) form.elements.line1.value = address.detailAddress;
@@ -4410,6 +4528,10 @@ function containerHideCheckoutAddressFields(form, hide) {
 }
 
 function openCheckoutAddressSelector(state) {
+  state.addresses = (state.addresses || []).map((address) => Object.fromEntries(Object.entries(address || {}).map(([key, value]) => [
+    key,
+    typeof value === "string" ? cleanAddressValue(value) : value
+  ])));
   const modal = createProfileModal("Chọn địa chỉ giao hàng", `
     <div class="customer-address-choice-list">
       ${(state.addresses || []).map((address) => {
@@ -5082,6 +5204,7 @@ async function renderOrdersPage() {
     return;
   }
 
+  const routeGeneration = customerRouteGeneration;
   layoutState.main.innerHTML = renderPageShell("Đơn hàng", `
     <div class="customer-order-detail-loading" aria-live="polite">
       <div class="customer-order-detail-skeleton"></div>
@@ -5092,6 +5215,7 @@ async function renderOrdersPage() {
 
   try {
     const response = await customerApi("/orders/my");
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     const orders = Array.isArray(response?.data?.orders) ? response.data.orders : [];
 
     if (!orders.length) {
@@ -5165,6 +5289,7 @@ async function renderOrdersPage() {
     bindOrderPaymentButtons(layoutState.main);
     bindCustomerOrderReceived(layoutState.main);
   } catch (error) {
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     layoutState.main.innerHTML = renderPageShell("Đơn hàng", `
       <div class="customer-empty-state">
         <div class="customer-empty-icon"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
@@ -5611,6 +5736,7 @@ async function renderProfilePage() {
     return;
   }
 
+  const routeGeneration = customerRouteGeneration;
   layoutState.main.innerHTML = renderPageShell("Hồ sơ", `<div class="customer-profile-loading">Đang tải hồ sơ...</div>`);
 
   try {
@@ -5620,6 +5746,7 @@ async function renderProfilePage() {
       customerApi("/users/profile/payment-methods"),
       customerAddressBook.list({ refresh: true })
     ]);
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     const user = profileResponse?.data?.user || customerAuth.getUser() || {};
     const socialState = socialResult.status === "fulfilled"
       ? { ...(socialResult.value?.data || {}), error: "" }
@@ -5650,6 +5777,7 @@ async function renderProfilePage() {
       });
     }
   } catch (error) {
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
     layoutState.main.innerHTML = renderPageShell("Hồ sơ", `<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></div><h2>Không thể tải hồ sơ</h2><p>${escapeHtml(error?.message || "Vui lòng thử lại sau.")}</p></div>`);
     notifyError(error?.message || "Không thể tải hồ sơ.");
   }
@@ -5737,6 +5865,10 @@ function createProfileInfoRow(label, value) {
 }
 
 function createCustomerAddressRow(address = {}) {
+  address = Object.fromEntries(Object.entries(address || {}).map(([key, value]) => [
+    key,
+    typeof value === "string" ? cleanAddressValue(value) : value
+  ]));
   const id = String(address.id || "");
   const labels = { home: "Nhà riêng", office: "Văn phòng", other: "Khác" };
   const addressText = [address.detailAddress, address.wardName, address.provinceName, address.country || "Việt Nam"]
@@ -6333,10 +6465,12 @@ async function renderWishlistPage({ skipRefresh = false } = {}) {
     return;
   }
 
+  const routeGeneration = customerRouteGeneration;
   if (!skipRefresh) {
     try {
       await refreshWishlist({ throwOnError: true });
     } catch (error) {
+      if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
       const message = error?.message || "Không thể tải danh sách yêu thích.";
       layoutState.main.innerHTML = renderPageShell(
         "Yêu thích",
@@ -6348,6 +6482,7 @@ async function renderWishlistPage({ skipRefresh = false } = {}) {
       return;
     }
   }
+  if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
   renderHeader();
 
   const wishlistItems = Array.isArray(layoutState.wishlistItems) ? layoutState.wishlistItems : [];
@@ -6761,9 +6896,9 @@ async function ensureCartCheckoutIntent(accountId, { fresh = false } = {}) {
   return intent;
 }
 
-function clearCartCheckoutIntent() {
+function clearCartCheckoutIntent(accountId = null) {
   const intent = readCartCheckoutIntent();
-  clearActiveCheckoutIntent(getCheckoutAccountId(), intent?.checkoutIntentId || layoutState.checkoutIntentId);
+  clearActiveCheckoutIntent(accountId || getCheckoutAccountId(), intent?.checkoutIntentId || layoutState.checkoutIntentId);
   try { sessionStorage.removeItem(CART_CHECKOUT_INTENT_KEY); } catch {}
   layoutState.checkoutIntentId = null;
 }
@@ -6963,10 +7098,10 @@ function readBuyNowCheckout() {
   }
 }
 
-function clearBuyNowCheckout() {
+function clearBuyNowCheckout(accountId = null) {
   let checkoutIntentId = null;
   try { checkoutIntentId = JSON.parse(sessionStorage.getItem(BUY_NOW_CHECKOUT_KEY) || "null")?.checkoutIntentId || null; } catch {}
-  clearActiveCheckoutIntent(getCheckoutAccountId(), checkoutIntentId || layoutState.checkoutIntentId);
+  clearActiveCheckoutIntent(accountId || getCheckoutAccountId(), checkoutIntentId || layoutState.checkoutIntentId);
   try { sessionStorage.removeItem(BUY_NOW_CHECKOUT_KEY); } catch {}
 }
 

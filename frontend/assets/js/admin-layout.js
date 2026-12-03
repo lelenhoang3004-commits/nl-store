@@ -7,6 +7,7 @@ import { closeThemeManager, initThemeManager, isThemeManagerElement, toggleTheme
 import { notifyError, notifyInfo, notifyWarning } from "./notify.js";
 import { globalErrorManager } from "../../admin/errors/index.js";
 import { logoutAdminAccount, startSessionManager } from "../../admin/auth/auth-session.js";
+import { isAuthenticated } from "../../admin/permissions/user-session.js";
 import { createAdminRouter } from "../../admin/router/router.js?v=20261204-review-split-v2";
 
 const STORAGE_KEYS = {
@@ -30,7 +31,7 @@ const sessionManagerCallbacks = {
   },
   onLoggedOutInAnotherTab() {
     notifyInfo("Đã đăng xuất khỏi trang quản trị." );
-    window.location.hash = "login";
+    void adminRouter?.navigate("login", { replace: true });
   }
 };
 
@@ -103,6 +104,14 @@ function bindLayoutEvents() {
     }
   });
 
+  window.addEventListener("pageshow", () => {
+    const route = String(window.location.hash || "").replace(/^#/, "");
+    const publicRoutes = new Set(["login", "forgot-password", "reset-password", "lock-screen", "session-expired", "403", "404"]);
+    if (isAuthenticated() || !route || publicRoutes.has(route)) return;
+    if (main) main.replaceChildren();
+    void adminRouter?.navigate("login", { replace: true });
+  });
+
   window.addEventListener("fashion-admin-auth-changed", (event) => {
     if (event.detail?.reason === "login") authRedirectInProgress = false;
     renderPersistentLayout();
@@ -123,7 +132,7 @@ function handleUnauthorizedApiResponse() {
   stopAdminSidebarCounts();
   logoutAdminAccount("api-unauthorized");
   notifyWarning("Phiên đăng nhập hết hạn, vui lòng đăng nhập lại." );
-  window.location.hash = "#login";
+  void adminRouter?.navigate("login", { replace: true });
 }
 
 async function handleDocumentClick(event) {
@@ -189,8 +198,8 @@ async function handleLogout() {
   if (confirmed) {
     stopAdminSidebarCounts();
     logoutAdminAccount("logout");
+    void adminRouter?.navigate("login", { replace: true });
     notifyInfo("Đã đăng xuất khỏi trang quản trị." );
-    window.location.hash = "login";
   }
 }
 

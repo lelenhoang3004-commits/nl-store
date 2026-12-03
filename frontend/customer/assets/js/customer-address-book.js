@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "./customer-auth.js?v=20261202-csrf-v5";
+import { customerApi, customerAuth } from "./customer-auth.js?v=20261205-logout-security-v1";
 
 let cachedAccountId = null;
 let cachedAddresses = null;
@@ -23,10 +23,11 @@ function clearForAccountChange() {
 async function requestAddresses(accountId) {
   const response = await customerApi("/users/profile/addresses");
   if (getAccountId() !== accountId) return [];
-  return Array.isArray(response?.data?.addresses) ? response.data.addresses : [];
+  return Array.isArray(response?.data?.addresses) ? response.data.addresses.map(normalizeAddress).filter(Boolean) : [];
 }
 
 function rememberAddress(address) {
+  address = normalizeAddress(address);
   const accountId = clearForAccountChange();
   if (!accountId || !address) return;
   const previous = Array.isArray(cachedAddresses) ? cachedAddresses : [];
@@ -57,7 +58,7 @@ export const customerAddressBook = {
   async create(payload) {
     const accountId = clearForAccountChange();
     const response = await customerApi("/users/profile/addresses", { method: "POST", body: payload });
-    const address = response?.data?.address || null;
+    const address = normalizeAddress(response?.data?.address);
     if (getAccountId() === accountId) rememberAddress(address);
     return address;
   },
@@ -65,7 +66,7 @@ export const customerAddressBook = {
   async update(id, payload) {
     const accountId = clearForAccountChange();
     const response = await customerApi(`/users/profile/addresses/${encodeURIComponent(id)}`, { method: "PUT", body: payload });
-    const address = response?.data?.address || null;
+    const address = normalizeAddress(response?.data?.address);
     if (getAccountId() === accountId) rememberAddress(address);
     return address;
   },
@@ -73,7 +74,7 @@ export const customerAddressBook = {
   async setDefault(id) {
     const accountId = clearForAccountChange();
     const response = await customerApi(`/users/profile/addresses/${encodeURIComponent(id)}/default`, { method: "PATCH" });
-    const address = response?.data?.address || null;
+    const address = normalizeAddress(response?.data?.address);
     if (getAccountId() === accountId) rememberAddress(address);
     return address;
   },
@@ -96,3 +97,11 @@ export const customerAddressBook = {
 };
 
 window.addEventListener("fashion-customer-auth-changed", () => clearForAccountChange());
+
+function normalizeAddress(address) {
+  if (!address || typeof address !== "object" || Array.isArray(address)) return null;
+  return Object.fromEntries(Object.entries(address).map(([key, value]) => [
+    key,
+    typeof value === "string" && /^(null|undefined)$/i.test(value.trim()) ? "" : value
+  ]));
+}

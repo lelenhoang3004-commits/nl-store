@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261202-csrf-v5";
+import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
 
 const STORAGE_KEY = "nl-store-chatbot-history";
 const CONVERSATION_KEY = "nl-store-chatbot-conversation-id";
@@ -34,6 +34,21 @@ let chatbotState = {
 };
 let collisionCheckScheduled = false;
 let collisionCheckTimer = 0;
+let conversationGeneration = 0;
+
+window.addEventListener("fashion-customer-auth-changed", (event) => {
+  if (!["logout", "storage-sync"].includes(String(event?.detail?.reason || ""))) return;
+  conversationGeneration += 1;
+  chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
+  chatbotState.conversationId = "";
+  chatbotState.isSending = false;
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(CONVERSATION_KEY);
+  if (chatbotState.root) {
+    setSending(false);
+    renderMessages();
+  }
+});
 
 export function initCustomerChatbot() {
   if (document.querySelector("[data-nl-chatbot]")) return;
@@ -251,6 +266,7 @@ async function sendMessage(value) {
   const input = chatbotState.root.querySelector("[data-chatbot-input]");
   const text = sanitizeText(value);
   if (!text || chatbotState.isSending) return;
+  const requestGeneration = conversationGeneration;
 
   chatbotState.messages.push(createMessage("user", text));
   trimMessages();
@@ -266,6 +282,7 @@ async function sendMessage(value) {
       refreshOnUnauthorized: false,
       body: { message: text, conversationId: chatbotState.conversationId }
     });
+    if (requestGeneration !== conversationGeneration) return;
     const data = response?.data || {};
     chatbotState.messages.push(createMessage("bot", data.reply || "Tôi đã nhận tin nhắn của bạn.", {
       products: Array.isArray(data.products) ? data.products : [],
@@ -275,12 +292,14 @@ async function sendMessage(value) {
     chatbotState.suggestionsExpanded = false;
     renderSuggestions(Array.isArray(data.suggestions) && data.suggestions.length ? data.suggestions : DEFAULT_SUGGESTIONS);
   } catch (error) {
-    chatbotState.messages.push(createMessage("bot", getChatbotErrorMessage(error)));
+    if (requestGeneration === conversationGeneration) chatbotState.messages.push(createMessage("bot", getChatbotErrorMessage(error)));
   } finally {
-    trimMessages();
-    setSending(false);
-    renderMessages();
-    persistMessages();
+    if (requestGeneration === conversationGeneration) {
+      trimMessages();
+      setSending(false);
+      renderMessages();
+      persistMessages();
+    }
   }
 }
 

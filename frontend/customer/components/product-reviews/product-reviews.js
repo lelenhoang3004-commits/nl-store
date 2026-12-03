@@ -1,4 +1,4 @@
-import { customerApi } from "../../assets/js/customer-auth.js?v=20261202-csrf-v5";
+import { customerApi } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
 
 const API_BASE = globalThis.FASHION_API_BASE_URL || "https://nl-store.onrender.com/api/v1";
 let modalNode = null;

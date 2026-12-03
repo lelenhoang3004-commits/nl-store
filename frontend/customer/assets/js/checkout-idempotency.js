@@ -111,6 +111,36 @@ export function clearCheckoutAttemptStatus(userId, storage = globalThis.localSto
   }
 }
 
+export function clearCheckoutStorageForAccount(userId, storage = globalThis.localStorage) {
+  if (!storage) return 0;
+  const accountId = String(userId || "authenticated").trim();
+  const exactKeys = [
+    `${STORAGE_PREFIX}${accountId}`,
+    `${ATTEMPT_PREFIX}${accountId}`
+  ];
+  const scopedPrefixes = [
+    `${INTENT_STORAGE_PREFIX}${accountId}:`,
+    `${INTENT_ATTEMPT_PREFIX}${accountId}:`
+  ];
+  const keysToRemove = new Set(exactKeys);
+  try {
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key && scopedPrefixes.some((prefix) => key.startsWith(prefix))) keysToRemove.add(key);
+    }
+    let removed = 0;
+    for (const key of keysToRemove) {
+      if (storage.getItem(key) !== null) {
+        storage.removeItem(key);
+        removed += 1;
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
 export function createCheckoutIntentId(cryptoProvider = globalThis.crypto) {
   return createKey(cryptoProvider);
 }

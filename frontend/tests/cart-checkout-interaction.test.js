@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium, webkit } from "playwright";
+import { VIETNAM_ADMINISTRATIVE_2025 } from "../assets/data/vietnam-administrative-2025.js";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
 let baseUrl = process.env.RESPONSIVE_BASE_URL?.replace(/\/$/, "") || "";
@@ -543,7 +544,7 @@ test("concurrent add responses cannot let an older cart snapshot overwrite a new
     await page.waitForFunction(() => document.querySelector("[data-cart-badge]")?.textContent === "2");
 
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(cachedCart.totalQuantity, 2, "a late stale POST response must not replace the newer cached cart");
@@ -600,7 +601,7 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
     releaseInitialCartRead();
     await initialCartRead;
     const cachedCart = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(initialCartReadFinished, true, "the original GET eventually returns its stale empty snapshot");
@@ -1269,7 +1270,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     assert.equal(await page.locator("[data-order-success-modal] [data-save-payment-qr]").count(), 1);
 
     const cachedItemsDuringSync = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     });
     assert.deepEqual(cachedItemsDuringSync, [22]);
@@ -1301,7 +1302,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
     await page.waitForTimeout(1000);
     assert.equal(await page.locator("[data-cart-badge]").textContent(), "2", "server cart sync should keep unselected products");
     assert.deepEqual(await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261202-instant-cart-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
       return customerCart.getCachedCart()?.items?.map((item) => item.id);
     }), [22]);
   } finally {
@@ -1540,6 +1541,361 @@ test("logout or account sync clears pending private checkout data", async () => 
       sessionStorage.getItem("buy_now_checkout")
     ]);
     assert.deepEqual(checkoutData, [null, null]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("customer logout returns home immediately from every customer route", async () => {
+  const routes = ["home", "products", "product-detail/11", "profile", "orders", "cart", "wishlist", "checkout"];
+  for (const routeName of routes) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript(() => {
+      localStorage.setItem("fashion-customer-access-token", "qa-token");
+      localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 991, name: "QA shopper", email: "qa@example.invalid" }));
+    });
+    const page = await context.newPage();
+    await page.route(`${apiBase}/**`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      let data = {};
+      if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+      else if (url.pathname.endsWith("/auth/logout")) data = {};
+      else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+      else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+      else if (url.pathname.endsWith("/cart")) data = { cart: { items: [], totalQuantity: 0, subtotal: 0 } };
+      else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+      else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+      else if (url.pathname.endsWith("/users/profile")) data = { user: { id: 991, name: "QA shopper", email: "qa@example.invalid" } };
+      else if (url.pathname.endsWith("/users/profile/addresses")) data = { addresses: [] };
+      else if (url.pathname.endsWith("/users/profile/social-connections")) data = { connections: [] };
+      else if (url.pathname.endsWith("/users/profile/payment-methods")) data = { paymentMethods: [] };
+      else if (url.pathname.endsWith("/orders/my")) data = { orders: [] };
+      else if (/\/products\/\d+$/.test(url.pathname)) data = { product: { ...product, variants: [] } };
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+    });
+
+    try {
+      await page.goto(`${baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+      if (routeName !== "home") {
+        await page.evaluate((hash) => { window.location.hash = `#${hash}`; }, routeName);
+        await page.waitForFunction((hash) => window.location.hash === `#${hash}`, routeName);
+      }
+      await page.locator("[data-popover-toggle='user']").waitFor({ state: "visible" });
+      await page.locator("[data-popover-toggle='user']").click();
+      await page.locator("[data-customer-logout]").click();
+      await page.waitForFunction(() => window.location.hash === "#home");
+      await page.locator(".header-login-button").waitFor({ state: "visible" });
+      await page.locator(".toast-success").filter({ hasText: "Đăng xuất thành công" }).waitFor({ state: "visible" });
+      assert.equal(await page.evaluate(() => localStorage.getItem("fashion-customer-user")), null, routeName);
+      assert.equal(await page.evaluate(() => localStorage.getItem("fashion-customer-access-token")), null, routeName);
+      assert.equal(await page.locator("[data-customer-logout]").count(), 0, routeName);
+      if (routeName !== "home") {
+        await page.goBack();
+        await page.waitForFunction(() => window.location.hash === "#home");
+        assert.equal(await page.locator(".header-login-button").count(), 1, `Back must not restore the signed-in header from ${routeName}`);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("customer Back navigation cannot restore a private route or create a stale checkout after logout", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 995, name: "Old shopper", email: "old@example.invalid" }));
+  });
+  const page = await context.newPage();
+  await page.route(`${apiBase}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    let data = {};
+    if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+    else if (url.pathname.endsWith("/auth/logout")) data = {};
+    else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+    else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+    else if (url.pathname.endsWith("/cart")) data = { cart: selectedCart };
+    else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+    else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+    else if (url.pathname.endsWith("/users/profile")) data = { user: { id: 995, name: "Old shopper", address: { line1: "PRIVATE BACK ADDRESS" } } };
+    else if (url.pathname.endsWith("/users/profile/addresses")) data = { addresses: [] };
+    else if (url.pathname.endsWith("/users/profile/social-connections")) data = { connections: [] };
+    else if (url.pathname.endsWith("/users/profile/payment-methods")) data = { paymentMethods: [] };
+    else if (url.pathname.endsWith("/orders/my")) data = { orders: [] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => { window.location.hash = "#profile"; });
+    await page.getByText("PRIVATE BACK ADDRESS").first().waitFor({ state: "visible" });
+    await page.evaluate(() => { window.location.hash = "#orders"; });
+    await page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/orders/my"));
+    await page.evaluate(() => { window.location.hash = "#checkout"; });
+    await page.locator("[data-checkout-form]").waitFor({ state: "visible" });
+    await page.locator("[data-popover-toggle='user']").click();
+    await page.locator("[data-customer-logout]").click();
+    await page.waitForFunction(() => window.location.hash === "#home");
+    for (let index = 0; index < 3; index += 1) {
+      await page.goBack();
+      await page.waitForFunction(() => window.location.hash === "#home");
+      assert.equal(await page.locator("body").innerText().then((text) => text.includes("PRIVATE BACK ADDRESS")), false);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem("pending_checkout_intent")), null);
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("customer logout returns home safely and reports when server revocation is unconfirmed", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 997, name: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  await page.route(`${apiBase}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/auth/logout")) {
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ success: false, message: "Unavailable" }) });
+    }
+    let data = {};
+    if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+    else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+    else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+    else if (url.pathname.endsWith("/cart")) data = { cart: { items: [], totalQuantity: 0, subtotal: 0 } };
+    else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+    else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+  try {
+    await page.goto(`${baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-popover-toggle='user']").click();
+    await page.locator("[data-customer-logout]").click();
+    await page.waitForFunction(() => window.location.hash === "#home");
+    await page.locator(".header-login-button").waitFor({ state: "visible" });
+    await page.getByText("chưa xác nhận thu hồi phiên trên máy chủ.").waitFor({ state: "visible" });
+    assert.equal(await page.getByText("Đăng xuất thành công").count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("fashion-customer-user")), null);
+  } finally {
+    await context.close();
+  }
+});
+
+test("checkout sanitizes null address fields and requires missing delivery details", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const province = VIETNAM_ADMINISTRATIVE_2025[0];
+  const ward = province.wards[0];
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 996, fullName: "QA shopper", email: "qa@example.invalid" }));
+  });
+  const page = await context.newPage();
+  await page.route(`${apiBase}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    let data = {};
+    if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+    else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+    else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+    else if (url.pathname.endsWith("/cart")) data = { cart: selectedCart };
+    else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+    else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+    else if (url.pathname.endsWith("/users/profile")) data = { user: { id: 996, fullName: "QA shopper", email: "qa@example.invalid" } };
+    else if (url.pathname.endsWith("/users/profile/addresses")) data = { addresses: [{
+      id: 61,
+      recipientName: "null",
+      phone: "0900000000",
+      email: "qa@example.invalid",
+      detailAddress: "undefined",
+      provinceCode: String(province.code),
+      provinceName: province.name,
+      wardCode: String(ward.code),
+      wardName: ward.name,
+      country: "null",
+      isDefault: true
+    }] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+  try {
+    await page.goto(`${baseUrl}/customer/#checkout`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-checkout-form]").waitFor({ state: "visible" });
+    await page.getByText("Địa chỉ đã lưu còn thiếu thông tin", { exact: false }).waitFor({ state: "visible" });
+    assert.equal(await page.locator("[name='customerName']").inputValue(), "");
+    assert.equal(await page.locator("[name='line1']").inputValue(), "");
+    await page.locator("[data-checkout-submit]").click();
+    const text = await page.locator("body").innerText();
+    assert.equal(/\b(null|undefined)\b/i.test(text), false);
+    assert.equal(text.includes("Vui lòng nhập họ tên người nhận"), true);
+    assert.equal(text.includes("Vui lòng nhập địa chỉ giao hàng"), true);
+  } finally {
+    await context.close();
+  }
+});
+
+test("slow logout clears private state immediately and ignores a late profile response", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-access-token", "qa-token");
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 992, name: "Old account", email: "old@example.invalid" }));
+    localStorage.setItem("nl-checkout-active-intent-v1:992", JSON.stringify({ checkoutIntentId: "checkout-intent-992-1234567890", checkoutMode: "cart" }));
+    localStorage.setItem("nl-checkout-idempotency-v2:992:checkout-intent-992-1234567890", "old-idempotency-key");
+    localStorage.setItem("nl-checkout-attempt-v2:992:checkout-intent-992-1234567890", JSON.stringify({ status: "unknown", attemptId: "old-attempt-key-123456" }));
+    localStorage.setItem("nl-store-chatbot-history", JSON.stringify([{ sender: "user", text: "PRIVATE OLD MESSAGE" }]));
+    localStorage.setItem("nl-store-chatbot-conversation-id", "old-conversation-id");
+    localStorage.setItem("nl-public-json-v1:products", JSON.stringify({ products: ["public-cache"] }));
+    localStorage.setItem("fashion_admin_access_token", "separate-admin-session");
+    sessionStorage.setItem("fashion-customer-session-access-token", "session-qa-token");
+    sessionStorage.setItem("pending_checkout_intent", JSON.stringify({ version: 1, action: "BUY_NOW", productId: 11 }));
+    sessionStorage.setItem("buy_now_checkout", JSON.stringify({ mode: "buy_now", items: [{ product_id: 11 }] }));
+    sessionStorage.setItem("cart_checkout_intent", JSON.stringify({ checkoutIntentId: "checkout-intent-992-1234567890" }));
+  });
+  const page = await context.newPage();
+  let releaseLogout;
+  let releaseProfile;
+  const logoutGate = new Promise((resolve) => { releaseLogout = resolve; });
+  const profileGate = new Promise((resolve) => { releaseProfile = resolve; });
+  let logoutRequestSeen = false;
+  const authRequests = [];
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    authRequests.push(`${request.method()} ${url.pathname}`);
+    if (url.pathname.endsWith("/auth/logout")) {
+      logoutRequestSeen = true;
+      await logoutGate;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+    }
+    if (url.pathname.endsWith("/users/profile")) {
+      await profileGate;
+      try {
+        return await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { user: { id: 992, name: "Old account", email: "old@example.invalid", address: { line1: "PRIVATE OLD ADDRESS" } } } }) });
+      } catch { return; }
+    }
+    let data = {};
+    if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+    else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+    else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+    else if (url.pathname.endsWith("/cart")) data = { cart: { items: [], totalQuantity: 0, subtotal: 0 } };
+    else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+    else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+    else if (url.pathname.endsWith("/users/profile/addresses")) data = { addresses: [] };
+    else if (url.pathname.endsWith("/users/profile/social-connections")) data = { connections: [] };
+    else if (url.pathname.endsWith("/users/profile/payment-methods")) data = { paymentMethods: [] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+
+  try {
+    await page.goto(`${baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => { window.location.hash = "#profile"; });
+    const profileRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/users/profile"));
+    await profileRequest;
+    await page.locator("[data-popover-toggle='user']").click();
+    await page.locator("[data-customer-logout]").click();
+    await page.waitForFunction(() => window.location.hash === "#home");
+    await page.locator(".header-login-button").waitFor({ state: "visible" });
+    assert.deepEqual(await page.evaluate(() => ({
+      user: localStorage.getItem("fashion-customer-user"),
+      token: localStorage.getItem("fashion-customer-access-token"),
+      sessionToken: sessionStorage.getItem("fashion-customer-session-access-token"),
+      pending: sessionStorage.getItem("pending_checkout_intent"),
+      buyNow: sessionStorage.getItem("buy_now_checkout"),
+      cartIntent: sessionStorage.getItem("cart_checkout_intent"),
+      activeIntent: localStorage.getItem("nl-checkout-active-intent-v1:992"),
+      checkoutAttempt: localStorage.getItem("nl-checkout-attempt-v2:992:checkout-intent-992-1234567890"),
+      checkoutKey: localStorage.getItem("nl-checkout-idempotency-v2:992:checkout-intent-992-1234567890"),
+      chatbotHistory: localStorage.getItem("nl-store-chatbot-history"),
+      chatbotConversation: localStorage.getItem("nl-store-chatbot-conversation-id"),
+      publicCache: localStorage.getItem("nl-public-json-v1:products"),
+      adminToken: localStorage.getItem("fashion_admin_access_token"),
+      syncAccountId: JSON.parse(localStorage.getItem("fashion-customer-auth-sync") || "{}").accountId
+    })), {
+      user: null,
+      token: null,
+      sessionToken: null,
+      pending: null,
+      buyNow: null,
+      cartIntent: null,
+      activeIntent: null,
+      checkoutAttempt: null,
+      checkoutKey: null,
+      chatbotHistory: null,
+      chatbotConversation: null,
+      publicCache: JSON.stringify({ products: ["public-cache"] }),
+      adminToken: "separate-admin-session",
+      syncAccountId: "992"
+    });
+    assert.equal(logoutRequestSeen, true, "server revocation starts in the background");
+    assert.equal(authRequests.some((entry) => entry.includes("/users/profile")), true);
+
+    releaseProfile();
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator("body").innerText().then((text) => text.includes("PRIVATE OLD ADDRESS")), false);
+
+    releaseLogout();
+    await page.getByText("Đăng xuất thành công").waitFor({ state: "visible" });
+
+    await page.evaluate(async () => {
+      const { customerAuth } = await import("/customer/assets/js/customer-auth.js?v=20261205-logout-security-v1");
+      await customerAuth.completeExternalLogin({
+        provider: "test",
+        accessToken: "replacement-token",
+        user: { id: 993, name: "New account", email: "new@example.invalid" }
+      }, true, { deferVerification: true });
+    });
+    await page.locator("[data-popover-toggle='user']").waitFor({ state: "visible" });
+    await page.locator("[data-popover-toggle='user']").click();
+    await page.locator("[data-popover='user']").getByText("New account").waitFor({ state: "visible" });
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("fashion-customer-user") || "{}").id), 993);
+    assert.equal(await page.locator("body").innerText().then((text) => text.includes("PRIVATE OLD ADDRESS")), false);
+  } finally {
+    releaseProfile();
+    releaseLogout();
+    await context.close();
+  }
+});
+
+test("customer logout synchronizes session-only tokens across tabs", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() => {
+    localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 994, name: "Shared account", email: "shared@example.invalid" }));
+    sessionStorage.setItem("fashion-customer-session-access-token", "session-only-token");
+  });
+  const [logoutPage, otherPage] = await Promise.all([context.newPage(), context.newPage()]);
+  const installMocks = async (page) => page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    let data = {};
+    if (url.pathname.endsWith("/security/csrf-token")) data = { csrfToken: "qa-csrf" };
+    else if (url.pathname.endsWith("/auth/logout")) data = {};
+    else if (url.pathname.endsWith("/products")) data = { products: [product], pagination: { page: 1, totalPages: 1, total: 1 } };
+    else if (url.pathname.endsWith("/categories")) data = { categories: [] };
+    else if (url.pathname.endsWith("/cart")) data = { cart: { items: [], totalQuantity: 0, subtotal: 0 } };
+    else if (url.pathname.endsWith("/wishlist")) data = { wishlist: [], total: 0 };
+    else if (url.pathname.endsWith("/notifications")) data = { notifications: [], unreadCount: 0 };
+    else if (url.pathname.endsWith("/users/profile")) data = { user: { id: 994, name: "Shared account", email: "shared@example.invalid" } };
+    else if (url.pathname.endsWith("/users/profile/addresses")) data = { addresses: [{ id: 1, recipientName: "Shared account", phone: "0900000000", email: "shared@example.invalid", detailAddress: "SHARED PRIVATE ADDRESS", wardName: "Ward A", provinceName: "Province A", country: "Vietnam", isDefault: true }] };
+    else if (url.pathname.endsWith("/users/profile/social-connections")) data = { connections: [] };
+    else if (url.pathname.endsWith("/users/profile/payment-methods")) data = { paymentMethods: [] };
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+  });
+  await installMocks(logoutPage);
+  await installMocks(otherPage);
+  try {
+    await Promise.all([
+      logoutPage.goto(`${baseUrl}/customer/#home`, { waitUntil: "domcontentloaded" }),
+      otherPage.goto(`${baseUrl}/customer/#profile`, { waitUntil: "domcontentloaded" })
+    ]);
+    await otherPage.getByText("SHARED PRIVATE ADDRESS").waitFor({ state: "visible" });
+    await logoutPage.locator("[data-popover-toggle='user']").click();
+    await logoutPage.locator("[data-customer-logout]").click();
+    await Promise.all([
+      logoutPage.waitForFunction(() => window.location.hash === "#home"),
+      otherPage.waitForFunction(() => window.location.hash === "#home")
+    ]);
+    await otherPage.locator(".header-login-button").waitFor({ state: "visible" });
+    assert.equal(await otherPage.evaluate(() => sessionStorage.getItem("fashion-customer-session-access-token")), null);
+    assert.equal(await otherPage.locator("body").innerText().then((text) => text.includes("SHARED PRIVATE ADDRESS")), false);
   } finally {
     await context.close();
   }
