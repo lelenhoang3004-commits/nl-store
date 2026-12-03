@@ -5566,7 +5566,7 @@ function renderCustomerShipment(shipment) {
 }
 
 function shipmentStatusLabel(status) {
-  return ({ unassigned: "Chờ phân công", assigned: "Đã phân công nhân viên giao hàng", accepted: "Nhân viên giao hàng đã tiếp nhận đơn", picked_up: "Đã nhận hàng", in_transit: "Đang giao", delivered: "Giao thành công", failed: "Giao chưa thành công", returned: "Đã nhận hàng hoàn" })[String(status || "").toLowerCase()] || "Đang cập nhật";
+  return ({ unassigned: "Chờ phân công", assigned: "Đã phân công nhân viên giao hàng", accepted: "Nhân viên giao hàng đã tiếp nhận đơn", picked_up: "Đã nhận hàng", in_transit: "Đang giao, vui lòng chú ý điện thoại", delivered: "Giao thành công", failed: "Giao chưa thành công", returned: "Đã nhận hàng hoàn" })[String(status || "").toLowerCase()] || "Đang cập nhật";
 }
 
 function shipmentStatusVariant(status) {
