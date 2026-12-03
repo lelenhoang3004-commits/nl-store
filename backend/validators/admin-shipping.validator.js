@@ -1,0 +1,42 @@
+import { createValidationError, createValidationResult } from "./base.validator.js";
+
+export function validateShippingListRequest({ query = {} }) {
+  const errors = [];
+  if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
+  if (query.status && !["all", "unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returned"].includes(String(query.status))) errors.push(error("status", "Shipment status is invalid.", "query"));
+  return createValidationResult(errors);
+}
+
+export function validateShipperListRequest({ query = {} }) {
+  const errors = [];
+  if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
+  if (query.status && !["all", "active", "inactive"].includes(String(query.status))) errors.push(error("status", "Shipper status is invalid.", "query"));
+  return createValidationResult(errors);
+}
+
+export function validateCreateShipperRequest({ body = {} }) { return validateShipperPayload(body, true); }
+export function validateUpdateShipperRequest({ params, body = {} }) {
+  const errors = [];
+  if (!positiveId(params.id)) errors.push(error("id", "Shipper id is invalid.", "params"));
+  errors.push(...(validateShipperPayload(body, false).errors || []));
+  return createValidationResult(errors);
+}
+export function validateAssignShipmentRequest({ params, body = {} }) {
+  const errors = [];
+  if (!positiveId(params.orderId)) errors.push(error("orderId", "Order id is invalid.", "params"));
+  if (!positiveId(body.shipperId)) errors.push(error("shipperId", "Shipper id is invalid."));
+  if (body.note && String(body.note).length > 500) errors.push(error("note", "Note is too long."));
+  return createValidationResult(errors);
+}
+export function validateShipmentIdRequest({ params }) { return createValidationResult(positiveId(params.id) ? [] : [error("id", "Shipment id is invalid.", "params")]); }
+
+function validateShipperPayload(body, creating) {
+  const errors = [];
+  if (!/^\S+@\S+\.\S+$/.test(String(body.email || "").trim())) errors.push(error("email", "A valid email is required."));
+  if (!String(body.fullName || body.full_name || "").trim()) errors.push(error("fullName", "Full name is required."));
+  if (creating && String(body.password || "").length < 8 || body.password && String(body.password).length < 8) errors.push(error("password", "Password must contain at least 8 characters."));
+  if (!creating && body.status && !["active", "inactive"].includes(String(body.status))) errors.push(error("status", "Status is invalid."));
+  return createValidationResult(errors);
+}
+function positiveId(value) { const number = Number(value); return Number.isSafeInteger(number) && number > 0; }
+function error(field, message, location = "body") { return createValidationError(field, message, location, "INVALID_SHIPPING_REQUEST"); }

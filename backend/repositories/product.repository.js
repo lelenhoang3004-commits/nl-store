@@ -307,11 +307,11 @@ export class ProductRepository extends BaseRepository {
     return Number(rows[0]?.total || 0);
   }
 
-  async findById(id, connection = null) {
+  async findById(id, connection = null, forUpdate = false) {
     const startedAt = Date.now();
     const rows = await this.executeProductSelect(
       `WHERE p.id = ? AND p.deleted_at IS NULL
-      LIMIT 1`,
+      LIMIT 1${forUpdate ? " FOR UPDATE" : ""}`,
       [id],
       connection
     );
@@ -383,7 +383,7 @@ export class ProductRepository extends BaseRepository {
     return this.findById(result.insertId, connection);
   }
 
-  async update(id, payload) {
+  async update(id, payload, connection = null) {
     const startedAt = Date.now();
     const fields = [
       ["name", payload.name],
@@ -413,7 +413,7 @@ export class ProductRepository extends BaseRepository {
       WHERE id = ? AND deleted_at IS NULL`;
 
     try {
-      await this.execute(sql, params);
+      await this.execute(sql, params, connection);
     } catch (error) {
       logger.error("Product update failed.", {
         repository: "ProductRepository",
@@ -433,7 +433,7 @@ export class ProductRepository extends BaseRepository {
       durationMs: Date.now() - startedAt
     });
 
-    return this.findById(id);
+    return this.findById(id, connection);
   }
   async executeProductWrite(sql, params, sqlWithoutRatingCount, paramsWithoutRatingCount, legacySql, legacyParams, operation, connection = null) {
     try {

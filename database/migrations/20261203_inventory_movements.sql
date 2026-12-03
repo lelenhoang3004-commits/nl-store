@@ -1,0 +1,32 @@
+-- Add an empty stock movement ledger. Current product and SKU balances stay untouched;
+-- historical rows are intentionally not backfilled with invented transactions.
+CREATE TABLE IF NOT EXISTS inventory_movements (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  product_id BIGINT UNSIGNED NULL,
+  variant_id BIGINT UNSIGNED NULL,
+  sku_snapshot VARCHAR(120) NULL,
+  product_name_snapshot VARCHAR(200) NULL,
+  size_snapshot VARCHAR(50) NULL,
+  color_snapshot VARCHAR(80) NULL,
+  movement_type VARCHAR(24) NOT NULL,
+  quantity_delta INT NOT NULL,
+  stock_before INT UNSIGNED NOT NULL,
+  stock_after INT UNSIGNED NOT NULL,
+  reason VARCHAR(500) NULL,
+  actor_id BIGINT UNSIGNED NULL,
+  order_id BIGINT UNSIGNED NULL,
+  order_detail_id BIGINT UNSIGNED NULL,
+  reference_key VARCHAR(180) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_inventory_movements_reference (reference_key),
+  KEY idx_inventory_movements_created (created_at, id),
+  KEY idx_inventory_movements_product_created (product_id, created_at),
+  KEY idx_inventory_movements_variant_created (variant_id, created_at),
+  KEY idx_inventory_movements_type_created (movement_type, created_at),
+  KEY idx_inventory_movements_order (order_id),
+  CONSTRAINT fk_inventory_movements_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
+  CONSTRAINT fk_inventory_movements_variant FOREIGN KEY (variant_id) REFERENCES product_variants(id) ON DELETE SET NULL,
+  CONSTRAINT fk_inventory_movements_actor FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_inventory_movements_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

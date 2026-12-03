@@ -7,6 +7,7 @@ import { Order, OrderDetail, OrderHistory, OrderTransaction } from "../models/or
 import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
 import { AppError } from "../utils/app-error.util.js";
+import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   orderCode: "order_code",
@@ -287,6 +288,11 @@ export class OrderRepository extends BaseRepository {
   }
 
   async restoreInventory(items, connection = null) {
+    const productIds = [...new Set(items.map((item) => Number(item.productId || item.product_id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+    if (connection && productIds.length) await this.execute(`SELECT id FROM products WHERE id IN (${productIds.map(() => "?").join(",")}) ORDER BY id FOR UPDATE`, productIds, connection);
+    await resolveLegacyVariantReferences(items, (sql, params) => this.execute(sql, params, connection));
+    const variantIds = [...new Set(items.map((item) => Number(item.variantId || item.variant_id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+    if (connection && variantIds.length) await this.execute(`SELECT id FROM product_variants WHERE id IN (${variantIds.map(() => "?").join(",")}) ORDER BY id FOR UPDATE`, variantIds, connection);
     for (const item of items) {
       const quantity = Number(item.quantity || 0);
       if (!Number.isInteger(quantity) || quantity <= 0 || !item.productId) {

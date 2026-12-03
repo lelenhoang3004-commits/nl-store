@@ -33,3 +33,21 @@ test('createVariant converts duplicate database errors into a conflict response'
     }
   );
 });
+
+test('deleteVariant keeps a zero-stock SKU while an order can still ship or return it', async () => {
+  const calls = [];
+  const repository = {
+    findById: async () => ({ id: 9, productId: 7, stock: 0 }),
+    countOpenOrderReferencesByVariantIds: async (ids) => { calls.push(['open-orders', ids]); return 1; },
+    softDelete: async () => { calls.push(['delete']); return true; },
+    syncProductInventory: async () => { calls.push(['sync']); }
+  };
+  const productRepository = { findById: async () => ({ id: 7 }) };
+  const service = new ProductVariantService(repository, productRepository);
+
+  await assert.rejects(
+    () => service.deleteVariant(7, 9),
+    (error) => error.code === 'VARIANT_HAS_OPEN_ORDERS'
+  );
+  assert.deepEqual(calls, [['open-orders', [9]]]);
+});

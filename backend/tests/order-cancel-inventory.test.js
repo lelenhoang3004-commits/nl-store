@@ -44,6 +44,16 @@ test("customer cancellation does not proceed when order details cannot be loaded
   assert.equal(repository.calls.includes("cancel"), false);
 });
 
+test("customer cancellation does not restore stock for an order already assigned to a shipper", async () => {
+  const repository = makeOrderRepository();
+  const shippingRepository = { async findShipmentByOrderForUpdate() { return { id: 55, status: "assigned" }; } };
+  const service = new OrderService(repository, async (callback) => callback({}), {}, false, {}, shippingRepository);
+
+  await assert.rejects(service.cancelCustomerOrder(8, 12), (error) => error.code === "ORDER_SHIPMENT_ALREADY_ASSIGNED");
+  assert.equal(repository.calls.includes("restore"), false);
+  assert.equal(repository.calls.includes("cancel"), false);
+});
+
 test("order repository propagates a product inventory restore error", async () => {
   const repository = new OrderRepository();
   let calls = 0;
@@ -70,16 +80,20 @@ test("admin order repository restores both variant and product stock", async () 
   const connection = { async execute(sql) { statements.push(sql); return [{ affectedRows: 1 }]; } };
 
   await repository.restoreInventory([{ productId: 5, variantId: 6, quantity: 2 }], connection);
-  assert.equal(statements.length, 2);
-  assert.match(statements[0], /UPDATE product_variants/);
-  assert.match(statements[1], /UPDATE products/);
+  assert.match(statements[0], /SELECT id FROM products .*FOR UPDATE/);
+  assert.match(statements[1], /SELECT id FROM product_variants .*FOR UPDATE/);
+  const updates = statements.filter((sql) => /^\s*UPDATE\b/i.test(sql));
+  assert.equal(updates.length, 2);
+  assert.match(updates[0], /UPDATE product_variants/);
+  assert.match(updates[1], /UPDATE products/);
 });
 
 test("admin order repository stops if variant stock was not restored", async () => {
   const repository = new AdminOrderRepository();
-  let calls = 0;
-  const connection = { async execute() { calls += 1; return [{ affectedRows: 0 }]; } };
+  const statements = [];
+  const connection = { async execute(sql) { statements.push(sql); return [{ affectedRows: 0 }]; } };
 
   await assert.rejects(repository.restoreInventory([{ productId: 5, variantId: 6, quantity: 2 }], connection), (error) => error.code === "ORDER_VARIANT_NOT_FOUND");
-  assert.equal(calls, 1);
+  assert.equal(statements.filter((sql) => /^\s*UPDATE\b/i.test(sql)).length, 1);
+  assert.equal(statements.some((sql) => /UPDATE products/i.test(sql)), false);
 });

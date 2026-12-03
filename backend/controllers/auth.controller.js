@@ -13,8 +13,13 @@ export class AuthController extends BaseController {
   constructor(service = new AuthService()) { super(); this.service = service; }
 
   login = asyncHandler(async (req, res) => {
-    const result = await this.service.login(req.body); this.setRefreshCookie(res, result, Boolean(req.body.remember));
+    const result = await this.service.login(req.body, resolveRefreshAudience(req)); this.setRefreshCookie(res, result, Boolean(req.body.remember));
     return this.sendSuccess(res, publicTokenResult(result), "Đăng nhập thành công.");
+  });
+  shipperLogin = asyncHandler(async (req, res) => {
+    const result = await this.service.loginShipper(req.body);
+    this.setRefreshCookie(res, result, Boolean(req.body.remember));
+    return this.sendSuccess(res, publicTokenResult(result), "Shipper signed in.");
   });
   register = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.register(req.body), "Đăng ký thành công.", 201));
   forgotPassword = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.forgotPassword(req.body), "Nếu email hợp lệ, mã xác thực đã được gửi."));
@@ -107,6 +112,17 @@ export class AuthController extends BaseController {
     this.setRefreshCookie(res, result, result.remember);
     return this.sendSuccess(res, publicTokenResult(result), "Token refreshed successfully.");
   });
+  shipperRefresh = asyncHandler(async (req, res) => {
+    const refreshToken = req.body?.refreshToken || req.signedCookies?.[appConfig.shipperRefreshCookieName];
+    const result = await this.service.refresh(refreshToken, "shipper");
+    this.setRefreshCookie(res, result, result.remember);
+    return this.sendSuccess(res, publicTokenResult(result), "Shipper session refreshed.");
+  });
+  shipperLogout = asyncHandler(async (req, res) => {
+    await this.service.logout(req.body?.refreshToken || req.signedCookies?.[appConfig.shipperRefreshCookieName], "shipper");
+    res.clearCookie(appConfig.shipperRefreshCookieName, { httpOnly: true, secure: appConfig.isProduction, sameSite: appConfig.isProduction ? "none" : "lax", signed: true, path: appConfig.shipperRefreshCookiePath });
+    return this.sendSuccess(res, null, "Shipper signed out.");
+  });
   logout = asyncHandler(async (req, res) => {
     const audience = resolveRefreshAudience(req);
     const cookieName = refreshCookieNameForAudience(audience);
@@ -120,21 +136,21 @@ export class AuthController extends BaseController {
   });
   setRefreshCookie(res, result, remember) {
     const role = String(result.user?.role || "").toUpperCase();
-    const cookieName = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role)
-      ? appConfig.adminRefreshCookieName
-      : appConfig.customerRefreshCookieName;
-    res.cookie(cookieName, result.refreshToken, createRefreshCookieOptions(remember));
+    const cookieName = role === AUTH_ROLES.SHIPPER ? appConfig.shipperRefreshCookieName : [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? appConfig.adminRefreshCookieName : appConfig.customerRefreshCookieName;
+    const options = createRefreshCookieOptions(remember);
+    if (role === AUTH_ROLES.SHIPPER) options.path = appConfig.shipperRefreshCookiePath;
+    res.cookie(cookieName, result.refreshToken, options);
   }
 }
 function publicTokenResult(r) { return { user: r.user, accessToken: r.accessToken, tokenType: r.tokenType, expiresIn: r.expiresIn }; }
 
 function resolveRefreshAudience(request) {
   const value = String(request.get?.("X-Auth-Audience") || request.body?.audience || "customer").toLowerCase();
-  return value === "admin" ? "admin" : "customer";
+  return value === "admin" ? "admin" : value === "shipper" ? "shipper" : "customer";
 }
 
 function refreshCookieNameForAudience(audience) {
-  return audience === "admin" ? appConfig.adminRefreshCookieName : appConfig.customerRefreshCookieName;
+  return audience === "admin" ? appConfig.adminRefreshCookieName : audience === "shipper" ? appConfig.shipperRefreshCookieName : appConfig.customerRefreshCookieName;
 }
 
 function createOAuthState(provider) {

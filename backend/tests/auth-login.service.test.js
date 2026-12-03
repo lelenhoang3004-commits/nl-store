@@ -26,7 +26,7 @@ for (const role of ["CUSTOMER", "ADMIN"]) {
       async revokeRefreshToken(id) { assert.equal(String(id), String(user.id)); revoked = true; }
     };
     const service = new AuthService(repository, {}, {}, async () => {});
-    const result = await service.login({ email: "qa@example.test", password: "QA-Login-Password-123!" });
+    const result = await service.login({ email: "qa@example.test", password: "QA-Login-Password-123!" }, role === "ADMIN" ? "admin" : "customer");
 
     assert.equal(result.user.role, role);
     assert.ok(result.accessToken);
@@ -49,6 +49,14 @@ test("login rejects an incorrect password with a generic credentials error", asy
   const service = new AuthService({ async findByLogin() { return user; } }, {}, {}, async () => {});
 
   await assert.rejects(service.login({ email: "qa@example.test", password: "wrong" }), (error) => error.code === "INVALID_CREDENTIALS");
+});
+
+test("login rejects cross-portal roles before issuing a session", async () => {
+  const passwordHash = await hashPassword("QA-Login-Password-123!");
+  const user = { id: 2, role: "ADMIN", permissions: [], status: "active", passwordHash: true, password_hash: passwordHash, isActive: () => true };
+  const service = new AuthService({ async findByLogin() { return user; } }, {}, {}, async () => {});
+  await assert.rejects(service.login({ email: "admin@example.test", password: "QA-Login-Password-123!" }, "customer"), (error) => error.code === "ADMIN_LOGIN_REQUIRED");
+  await assert.rejects(service.login({ email: "admin@example.test", password: "QA-Login-Password-123!" }, "shipper"), (error) => error.code === "ADMIN_LOGIN_REQUIRED");
 });
 
 for (const [role, wrongAudience, expectedCode] of [

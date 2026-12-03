@@ -16,9 +16,10 @@ import { createCheckoutAttemptOrderCode, createIdempotencyRequestHash, isCheckou
 import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 import { logger } from "../utils/logger.util.js";
+import { InventoryRepository } from "../repositories/inventory.repository.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository()) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
@@ -27,6 +28,7 @@ export class CartService extends BaseService {
     this.transactionRunner = transactionRunner;
     this.idempotencyEnabled = idempotencyEnabled;
     this.addressService = addressService;
+    this.inventoryRepository = inventoryRepository;
   }
 
   async getCart(userId) {
@@ -428,6 +430,10 @@ export class CartService extends BaseService {
         });
       }
 
+      const variantProductIds = [...new Set(variantInventoryUpdates.map(({ id }) => Number(lockedVariants.get(id)?.productId)).filter(Boolean))].sort((a, b) => a - b);
+      for (const productId of variantProductIds) await this.variantRepository.syncProductInventory?.(productId, connection);
+      await this.recordCheckoutInventory(createdOrderId, userId, lockedProducts, lockedVariants, connection);
+
       for (const { productId, quantity } of productInventoryUpdates) {
         const product = lockedProducts.get(productId);
         const remainingStock = Math.max(Number(product?.stock || 0) - quantity, 0);
@@ -541,6 +547,32 @@ export class CartService extends BaseService {
       ...resultPayload,
       idempotentReplay: false
     };
+  }
+
+  async recordCheckoutInventory(orderId, actorId, lockedProducts, lockedVariants, connection) {
+    if (!this.repository.findOrderDetailsForInventory || !this.inventoryRepository?.insertMovement) return;
+    const details = await this.repository.findOrderDetailsForInventory(orderId, connection);
+    const runningStock = new Map();
+    for (const detail of details) {
+      const productId = Number(detail.product_id);
+      const variantId = detail.variant_id ? Number(detail.variant_id) : null;
+      const key = variantId ? `variant:${variantId}` : `product:${productId}`;
+      const leaf = variantId ? lockedVariants.get(variantId) : lockedProducts.get(productId);
+      if (!leaf) throw new AppError("Could not resolve locked inventory for order history.", 409, "ORDER_INVENTORY_SNAPSHOT_MISSING");
+      const before = runningStock.has(key) ? runningStock.get(key) : Number(leaf.stock || 0);
+      const quantity = Number(detail.quantity || 0);
+      const after = before - quantity;
+      if (!Number.isInteger(quantity) || quantity < 1 || after < 0) throw new AppError("Order inventory history is inconsistent.", 409, "ORDER_INVENTORY_SNAPSHOT_INVALID");
+      await this.inventoryRepository.insertMovement({
+        productId, variantId, sku: variantId ? leaf.sku : (detail.product_sku || leaf.sku),
+        productName: detail.product_name || leaf.name, size: detail.size || leaf.size || null,
+        color: detail.color || leaf.color || null, type: "sale", delta: -quantity,
+        stockBefore: before, stockAfter: after, reason: "Xuất kho theo đơn hàng",
+        actorId, orderId: Number(orderId), orderDetailId: Number(detail.id),
+        referenceKey: `order:${orderId}:detail:${detail.id}:sale`
+      }, connection);
+      runningStock.set(key, after);
+    }
   }
 
   async getCheckoutAttempt(userId, attemptId, { expectedHash = null, recoveryVersion = 1 } = {}) {

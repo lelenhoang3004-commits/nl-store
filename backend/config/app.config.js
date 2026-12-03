@@ -44,6 +44,8 @@ export const appConfig = Object.freeze({
   refreshCookieName: process.env.REFRESH_COOKIE_NAME || "fashion_refresh_token",
   customerRefreshCookieName: process.env.CUSTOMER_REFRESH_COOKIE_NAME || "fashion_customer_refresh_token",
   adminRefreshCookieName: process.env.ADMIN_REFRESH_COOKIE_NAME || "fashion_admin_refresh_token",
+  shipperRefreshCookieName: process.env.SHIPPER_REFRESH_COOKIE_NAME || "fashion_shipper_refresh_token",
+  shipperRefreshCookiePath: process.env.SHIPPER_REFRESH_COOKIE_PATH || "/api/v1/shipper/auth",
   refreshCookiePath: process.env.REFRESH_COOKIE_PATH || "/api/v1/auth",
   uploadMaxFileSize: Number(process.env.UPLOAD_MAX_FILE_SIZE || 5 * 1024 * 1024),
   uploadImageMaxFileSize: Number(process.env.UPLOAD_IMAGE_MAX_FILE_SIZE || 5 * 1024 * 1024),

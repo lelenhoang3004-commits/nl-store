@@ -187,13 +187,15 @@ export class ProductVariantRepository extends BaseRepository {
     return result.affectedRows > 0;
   }
 
-  async updateStatus(id, status) {
-    const [result] = await this.client.getPool().execute(`UPDATE product_variants SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [status, id]);
+  async updateStatus(id, status, connection = null) {
+    const executor = connection || this.client.getPool();
+    const [result] = await executor.execute(`UPDATE product_variants SET status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [status, id]);
     return result.affectedRows > 0;
   }
 
-  async softDelete(id) {
-    const [result] = await this.client.getPool().execute(`UPDATE product_variants SET deleted_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [id]);
+  async softDelete(id, connection = null) {
+    const executor = connection || this.client.getPool();
+    const [result] = await executor.execute(`UPDATE product_variants SET deleted_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL`, [id]);
     return result.affectedRows > 0;
   }
 
@@ -203,6 +205,26 @@ export class ProductVariantRepository extends BaseRepository {
     const executor = connection || this.client.getPool();
     const placeholders = variantIds.map(() => "?").join(",");
     const [rows] = await executor.execute(`SELECT COUNT(*) AS total FROM order_details WHERE variant_id IN (${placeholders})`, variantIds.map(String));
+    return Number(rows[0]?.total || 0);
+  }
+
+  async countOpenOrderReferencesByVariantIds(variantIds, connection = null) {
+    if (!variantIds.length) return 0;
+    const executor = connection || this.client.getPool();
+    const placeholders = variantIds.map(() => "?").join(",");
+    const [rows] = await executor.execute(
+      `SELECT COUNT(DISTINCT od.id) AS total
+       FROM product_variants pv
+       JOIN order_details od ON od.product_id = pv.product_id AND (
+         (od.variant_id REGEXP '^[0-9]+$' AND pv.id = CAST(od.variant_id AS UNSIGNED))
+         OR (od.variant_id IS NOT NULL AND od.variant_id <> '' AND od.variant_id NOT REGEXP '^[0-9]+$'
+           AND LOWER(pv.size) = LOWER(od.size) AND LOWER(pv.color) = LOWER(od.color))
+       )
+       JOIN orders o ON o.id = od.order_id
+       WHERE pv.id IN (${placeholders}) AND pv.deleted_at IS NULL
+         AND LOWER(COALESCE(o.status, '')) NOT IN ('completed', 'cancelled', 'refunded')`,
+      variantIds.map(String)
+    );
     return Number(rows[0]?.total || 0);
   }
 

@@ -3,10 +3,11 @@
  * This REST module manages orders, order details, status history, payments, and transactions.
  */
 import { Router } from "express";
-import { AUTH_PERMISSIONS } from "../config/auth.config.js";
+import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
 import { OrderController } from "../controllers/order.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorizePermissions } from "../middleware/permission.middleware.js";
+import { authorizeRoles } from "../middleware/role.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
 import { validateCheckoutRequest } from "../validators/cart.validator.js";
 import {
@@ -21,6 +22,7 @@ const router = Router();
 const orderController = new OrderController();
 
 router.use(authenticate);
+router.use("/my", authorizeRoles(AUTH_ROLES.CUSTOMER));
 
 router.get(
   "/my",

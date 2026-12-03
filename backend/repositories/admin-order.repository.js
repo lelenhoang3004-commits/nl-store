@@ -4,6 +4,7 @@ import { PaymentTransaction } from "../models/payment.model.js";
 import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
 import { AppError } from "../utils/app-error.util.js";
+import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   createdAt: "created_at",
@@ -153,6 +154,11 @@ export class AdminOrderRepository extends BaseRepository {
   }
 
   async restoreInventory(items, connection) {
+    const productIds = [...new Set(items.map((item) => Number(item.productId || item.product_id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+    if (productIds.length) await connection.execute(`SELECT id FROM products WHERE id IN (${productIds.map(() => "?").join(",")}) ORDER BY id FOR UPDATE`, productIds);
+    await resolveLegacyVariantReferences(items, (sql, params) => connection.execute(sql, params));
+    const variantIds = [...new Set(items.map((item) => Number(item.variantId || item.variant_id)).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+    if (variantIds.length) await connection.execute(`SELECT id FROM product_variants WHERE id IN (${variantIds.map(() => "?").join(",")}) ORDER BY id FOR UPDATE`, variantIds);
     for (const item of items) {
       const quantity = Number(item.quantity || 0);
       if (!item.productId || !Number.isInteger(quantity) || quantity <= 0) {

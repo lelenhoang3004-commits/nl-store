@@ -2,6 +2,8 @@ import { CategoryRepository } from "../repositories/category.repository.js";
 import { ProductRepository } from "../repositories/product.repository.js";
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
 import { NotificationService } from "./notification.service.js";
+import { InventoryService, createInventoryRequestKey } from "./inventory.service.js";
+import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { logger } from "../utils/logger.util.js";
 import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.util.js";
@@ -15,11 +17,13 @@ const QUERY_OPTIONS = Object.freeze({
 });
 
 export class AdminProductService {
-  constructor(repository = new ProductRepository(), categoryRepository = new CategoryRepository(), variantRepository = new ProductVariantRepository(), notificationService = new NotificationService()) {
+  constructor(repository = new ProductRepository(), categoryRepository = new CategoryRepository(), variantRepository = new ProductVariantRepository(), notificationService = new NotificationService(), inventoryService = new InventoryService(), transactionRunner = (callback) => databaseClient.withTransaction(callback)) {
     this.repository = repository;
     this.categoryRepository = categoryRepository;
     this.variantRepository = variantRepository;
     this.notificationService = notificationService;
+    this.inventoryService = inventoryService;
+    this.transactionRunner = transactionRunner;
   }
 
   async listProducts(query = {}) {
@@ -47,12 +51,19 @@ export class AdminProductService {
     return { ...product.toJSON(), variants: variants.map((item) => item.toJSON()), variantCount: variants.length };
   }
 
-  async createProduct(payload) {
+  async createProduct(payload, actor = null) {
     const normalized = this.normalizePayload(payload);
     await this.ensureUnique(normalized);
     await this.ensureCategoryExists(normalized.categoryId);
     await this.ensureProductImageUrls(normalized);
-    const product = (await this.repository.create(normalized)).toJSON();
+    let product;
+    await this.transactionRunner(async (connection) => {
+      product = (await this.repository.create(normalized, connection)).toJSON();
+      await this.inventoryService.recordOpening?.({
+        productId: product.id, sku: product.sku, productName: product.name,
+        quantity: Number(normalized.stock || 0), actorId: actor?.id || null
+      }, connection);
+    });
     await this.notificationService.notifyAllCustomers({
       type: "NEW_PRODUCT",
       title: "Sản phẩm mới",
@@ -64,14 +75,33 @@ export class AdminProductService {
     return product;
   }
 
-  async updateProduct(id, payload) {
+  async updateProduct(id, payload, actor = null) {
     const current = await this.getProductById(id);
     const normalized = this.normalizePayload(payload, current);
+    const hasStockInput = has(payload, "stock");
+    const requestedStock = hasStockInput ? Number(normalized.stock) : null;
     logger.info("AdminProductService.updateProduct normalized payload.", { productId: id });
     await this.ensureUnique(normalized, id);
     await this.ensureCategoryExists(normalized.categoryId);
     await this.ensureProductImageUrls(normalized, current);
-    const product = (await this.repository.update(id, normalized)).toJSON();
+    let product;
+    let stockChanged = false;
+    await this.transactionRunner(async (connection) => {
+      const locked = await this.repository.findById(id, connection, true);
+      if (!locked) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+      normalized.stock = Number(locked.stock || 0);
+      normalized.sold = Number(locked.sold || 0);
+      stockChanged = hasStockInput && requestedStock !== normalized.stock;
+      const updated = await this.repository.update(id, normalized, connection);
+      if (stockChanged) {
+        await this.inventoryService.adjust({
+          productId: id, type: "stocktake", quantity: requestedStock,
+          reason: String(payload.stockReason || "Điều chỉnh tồn kho từ hồ sơ sản phẩm."),
+          requestKey: payload.requestKey || createInventoryRequestKey()
+        }, actor, connection);
+      }
+      product = (stockChanged ? await this.repository.findById(id, connection) : updated).toJSON();
+    });
     const previousPrice = Number(current.salePrice ?? current.sale_price ?? current.price ?? 0);
     const nextPrice = Number(product.salePrice ?? product.sale_price ?? product.price ?? 0);
     if (previousPrice > 0 && nextPrice > 0 && nextPrice < previousPrice) {
@@ -87,15 +117,25 @@ export class AdminProductService {
     return product;
   }
 
-  async updateStock(id, payload) {
+  async updateStock(id, payload, actor = null) {
     const current = await this.getProductById(id);
-    const stock = has(payload, "stock")
-      ? Number(payload.stock)
-      : Number(current.stock) + Number(payload.adjustment);
-    if (!Number.isInteger(stock) || stock < 0) {
+    const hasTarget = has(payload, "stock");
+    const targetStock = hasTarget ? Number(payload.stock) : null;
+    const adjustment = hasTarget ? null : Number(payload.adjustment);
+    if (hasTarget && (!Number.isInteger(targetStock) || targetStock < 0)
+      || !hasTarget && !Number.isInteger(adjustment)) {
       throw new AppError("Product stock cannot be negative.", 422, "INVALID_PRODUCT_STOCK");
     }
-    const product = (await this.repository.updateStock(id, stock)).toJSON();
+    const stock = hasTarget ? targetStock : Number(current.stock || 0) + adjustment;
+    if (stock < 0) throw new AppError("Product stock cannot be negative.", 422, "INVALID_PRODUCT_STOCK");
+    await this.inventoryService.adjust({
+      productId: id,
+      type: hasTarget ? "stocktake" : adjustment === 0 ? "stocktake" : adjustment > 0 ? "inbound" : "outbound",
+      quantity: hasTarget ? targetStock : adjustment === 0 ? Number(current.stock || 0) : Math.abs(adjustment),
+      reason: String(payload.reason || "Điều chỉnh tồn kho từ trang quản lý sản phẩm."),
+      requestKey: payload.requestKey || createInventoryRequestKey()
+    }, actor);
+    const product = (await this.repository.findById(id)).toJSON();
     if (stock <= 5) {
       await this.notificationService.notifyAdmin({
         type: stock <= 0 ? "PRODUCT_OUT_OF_STOCK" : "LOW_STOCK",

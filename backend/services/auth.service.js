@@ -60,7 +60,7 @@ export class AuthService extends BaseService {
     return { user };
   }
 
-  async login({ email, identifier, password, remember = false }) {
+  async login({ email, identifier, password, remember = false }, audience = "customer") {
     const user = await this.repository.findByLogin(email ?? identifier);
     if (!user || !user.isActive() || !user.passwordHash) {
       throw new AppError("Email/số điện thoại hoặc mật khẩu không đúng.", 401, "INVALID_CREDENTIALS");
@@ -73,6 +73,25 @@ export class AuthService extends BaseService {
     });
     if (!passwordMatched) {
       throw new AppError("Email/số điện thoại hoặc mật khẩu không đúng.", 401, "INVALID_CREDENTIALS");
+    }
+    const role = String(user.role || "").toUpperCase();
+    if (role === AUTH_ROLES.SHIPPER) {
+      throw new AppError("Vui lòng đăng nhập từ cổng nhân viên giao hàng.", 403, "SHIPPER_LOGIN_REQUIRED");
+    }
+    const userAudience = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? "admin" : role === AUTH_ROLES.CUSTOMER ? "customer" : null;
+    if (!userAudience || audience !== userAudience) {
+      throw new AppError(userAudience === "admin" ? "Vui lòng đăng nhập từ cổng quản trị." : "Tài khoản này không thể đăng nhập vào cổng khách hàng.", 403, userAudience === "admin" ? "ADMIN_LOGIN_REQUIRED" : "CUSTOMER_LOGIN_REQUIRED");
+    }
+    return this.issueTokenPair(user, remember);
+  }
+
+  async loginShipper({ email, identifier, password, remember = false }) {
+    const user = await this.repository.findByLogin(email ?? identifier);
+    if (!user || !user.isActive() || !user.passwordHash || String(user.role || "").toUpperCase() !== AUTH_ROLES.SHIPPER) {
+      throw new AppError("Thông tin đăng nhập không hợp lệ hoặc tài khoản chưa được kích hoạt.", 401, "INVALID_SHIPPER_CREDENTIALS");
+    }
+    if (!await bcrypt.compare(password, user.password_hash)) {
+      throw new AppError("Thông tin đăng nhập không hợp lệ hoặc tài khoản chưa được kích hoạt.", 401, "INVALID_SHIPPER_CREDENTIALS");
     }
     return this.issueTokenPair(user, remember);
   }
@@ -105,11 +124,13 @@ export class AuthService extends BaseService {
     const identity = config.mapProfile(profile);
     let user = await this.repository.findByProvider(provider, identity.providerId, identity.email);
     if (user) {
+      if (String(user.role || "").toUpperCase() !== AUTH_ROLES.CUSTOMER) throw new AppError("Đăng nhập mạng xã hội chỉ khả dụng cho tài khoản khách hàng.", 403, "CUSTOMER_LOGIN_REQUIRED");
       user = await this.repository.linkOAuthProvider(user.id, { provider, providerId: identity.providerId, email: identity.email, avatarUrl: identity.avatarUrl });
     } else {
       user = await this.repository.createOAuthUser({ ...identity, provider });
     }
     if (!user.isActive()) throw new AppError("Tài khoản đã bị khóa.", 403, "ACCOUNT_INACTIVE");
+    if (String(user.role || "").toUpperCase() !== AUTH_ROLES.CUSTOMER) throw new AppError("Đăng nhập mạng xã hội chỉ khả dụng cho tài khoản khách hàng.", 403, "CUSTOMER_LOGIN_REQUIRED");
     return this.issueTokenPair(user, true);
   }
 
@@ -143,11 +164,14 @@ export class AuthService extends BaseService {
       await this.repository.incrementOtpAttempts(record.id);
       throw new AppError("Mã OTP không đúng.", 422, "OTP_INVALID");
     }
+    const existingUser = await this.repository.findByPhone(phone);
+    if (existingUser && String(existingUser.role || "").toUpperCase() !== AUTH_ROLES.CUSTOMER) {
+      throw new AppError("Xác thực số điện thoại này cần dùng cổng đăng nhập phù hợp với vai trò tài khoản.", 403, "CUSTOMER_LOGIN_REQUIRED");
+    }
     await this.repository.consumeOtp(record.id);
     const passwordHash = password ? await hashPassword(password) : null;
-    let user = await this.repository.findByPhone(phone);
-    user = user
-      ? await this.repository.verifyPhoneAndSetPassword(user.id, passwordHash)
+    const user = existingUser
+      ? await this.repository.verifyPhoneAndSetPassword(existingUser.id, passwordHash)
       : await this.repository.createPhoneUser(phone, passwordHash);
     return this.issueTokenPair(user, true);
   }
@@ -233,8 +257,12 @@ export class AuthService extends BaseService {
     if (!user || !user.isActive() || !user.refreshTokenHash || !await comparePassword(refreshToken, user.refreshTokenHash)) {
       throw new AppError("Refresh token is invalid.", 401, "INVALID_REFRESH_TOKEN");
     }
-    const isAdminRole = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(String(user.role || "").toUpperCase());
-    if ((audience === "admin") !== isAdminRole) {
+    const role = String(user.role || "").toUpperCase();
+    const sessionAudience = payload.sessionAudience || ([AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? "admin" : "customer");
+    const audienceMatches = audience === "admin"
+      ? [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role)
+      : audience === "shipper" ? role === AUTH_ROLES.SHIPPER : role === AUTH_ROLES.CUSTOMER;
+    if (sessionAudience !== audience || !audienceMatches) {
       throw new AppError("Refresh token does not match this application session.", 403, "REFRESH_AUDIENCE_MISMATCH");
     }
     return this.issueTokenPair(user, Boolean(payload.remember));
@@ -245,8 +273,10 @@ export class AuthService extends BaseService {
     try {
       const payload = verifyRefreshToken(refreshToken);
       const user = await this.repository.findById(payload.sub);
-      const isAdminRole = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(String(user?.role || "").toUpperCase());
-      if (!user || (audience === "admin") !== isAdminRole) return;
+      const role = String(user?.role || "").toUpperCase();
+      const sessionAudience = payload.sessionAudience || ([AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? "admin" : "customer");
+      const matches = audience === "admin" ? [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) : audience === "shipper" ? role === AUTH_ROLES.SHIPPER : role === AUTH_ROLES.CUSTOMER;
+      if (!user || sessionAudience !== audience || !matches) return;
       await this.repository.revokeRefreshToken(payload.sub);
     }
     catch (error) { logger.warn("Logout received an invalid refresh token.", { code: error.code || error.name }); }
@@ -261,8 +291,10 @@ export class AuthService extends BaseService {
   }
 
   async issueTokenPair(user, remember = false) {
-    const accessToken = signAccessToken({ sub: String(user.id), role: user.role, permissions: user.permissions });
-    const refreshToken = signRefreshToken({ sub: String(user.id), remember }, remember);
+    const role = String(user.role || "").toUpperCase();
+    const sessionAudience = role === AUTH_ROLES.SHIPPER ? "shipper" : [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? "admin" : "customer";
+    const accessToken = signAccessToken({ sub: String(user.id), role: user.role, permissions: user.permissions, sessionAudience });
+    const refreshToken = signRefreshToken({ sub: String(user.id), remember, sessionAudience }, remember);
     await this.repository.saveRefreshToken(user.id, await hashPassword(refreshToken), this.createRefreshExpiresAt(remember));
     return { user: user.toSafeJSON(), accessToken, refreshToken, tokenType: "Bearer", expiresIn: appConfig.jwtAccessExpiresIn, remember };
   }

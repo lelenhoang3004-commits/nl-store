@@ -43,6 +43,12 @@ In TiDB Cloud SQL Editor, select the `n_l_shop` cluster/database, open and run a
 
 The `/health` endpoint checks required business tables as well as connectivity, so it reports `503` and lists missing tables until the schema is complete.
 
+### Inventory and shipping release gate
+
+The inventory ledger and shipping portal require the additive migrations `database/migrations/20261203_inventory_movements.sql` and `database/migrations/20261203_shipping_management.sql`. Review both scripts and obtain explicit owner approval plus a current restorable backup before applying either one to the production `n_l_shop` database. The inventory migration creates an empty movement ledger and deliberately does not invent history for existing stock. The shipping migration adds the `SHIPPER` role and empty shipment, event, profile, and COD tables; it does not change existing orders, payment statuses, or stock balances. Do not run `schema.sql`, `seed.sql`, `repair_tidb_schema.sql`, or a restore dump as a substitute.
+
+The backend health check requires the new inventory and shipping tables, so the Render backend must not be released before the approved migrations have completed and their tables have been verified. After approval and migration verification, release the backend with `[CF-Pages-Skip]` so Pages stays on its compatible frontend, wait for Render `/health` to return 200, then release the frontend with `[skip render]`. Confirm the final Pages build, API health, and read-only catalog access before considering the release complete. Never use a production order or stock adjustment as a deployment smoke test.
+
 ## Compatible frontend/backend release and optional checkout idempotency
 
 The checkout idempotency table remains deliberately disabled unless `CHECKOUT_IDEMPOTENCY_ENABLED=true` is set in the backend environment. With the flag unset, the backend does not require that table in `/health` and still accepts older checkout requests without an `Idempotency-Key`. The current frontend's key is used only as an order-attempt correlation ID: the backend derives a deterministic `orders.order_code` from the authenticated customer and key, stores the key and request hash in the existing `payment_transactions.metadata` JSON column, and exposes an authenticated exact-attempt lookup. This requires the existing unique `orders.order_code` index and payment transaction metadata column, but no new table, migration, or schema change.

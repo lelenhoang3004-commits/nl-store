@@ -485,6 +485,14 @@ export class CartRepository extends BaseRepository {
     }
   }
 
+  async findOrderDetailsForInventory(orderId, connection) {
+    const [rows] = await connection.execute(
+      `SELECT id, order_id, product_id, product_name, product_sku, variant_id, size, color, quantity
+       FROM order_details WHERE order_id = ? ORDER BY id ASC`, [orderId]
+    );
+    return rows;
+  }
+
   async addOrderHistory(orderId, payload, connection) {
     await connection.execute(
       `INSERT INTO order_histories

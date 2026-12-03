@@ -4,6 +4,8 @@
  */
 import crypto from "node:crypto";
 import { OrderRepository } from "../repositories/order.repository.js";
+import { InventoryRepository } from "../repositories/inventory.repository.js";
+import { ShippingRepository } from "../repositories/shipping.repository.js";
 import { IdempotencyRepository } from "../repositories/idempotency.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
@@ -54,11 +56,13 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled()) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null) {
     super(repository);
     this.transactionRunner = transactionRunner;
     this.idempotencyRepository = idempotencyRepository;
     this.idempotencyEnabled = idempotencyEnabled;
+    this.inventoryRepository = inventoryRepository || (repository instanceof OrderRepository ? new InventoryRepository() : null);
+    this.shippingRepository = shippingRepository || (repository instanceof OrderRepository ? new ShippingRepository() : null);
   }
 
   async getOrders(query) {
@@ -105,7 +109,8 @@ export class OrderService extends BaseService {
       throw new AppError("Order was not found.", 404, "ORDER_NOT_FOUND");
     }
 
-    return order;
+    if (!this.shippingRepository?.getCustomerTracking) return order;
+    return { ...order, shipment: await this.shippingRepository.getCustomerTracking(id, customerId) };
   }
 
   async getOrderDetails(id) {
@@ -245,6 +250,9 @@ export class OrderService extends BaseService {
           });
         }
 
+        const shipment = await this.shippingRepository?.findShipmentByOrderForUpdate?.(id, connection);
+        if (shipment) throw new AppError("Đơn hàng đã được phân công vận chuyển; hãy liên hệ cửa hàng để xử lý chuyến giao trước khi hủy.", 409, "ORDER_SHIPMENT_ALREADY_ASSIGNED");
+
         const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
         const isPaid = ["paid", "success", "completed", "succeeded", "thanh toán thành công", "đã thanh toán"].includes(normalizedPaymentStatus);
         const transactions = await this.repository.findTransactionsByOrderId(id, connection);
@@ -255,6 +263,7 @@ export class OrderService extends BaseService {
 
         const items = await this.repository.findDetailsByOrderId(id, connection, { requireVariantColumns: true });
         await this.repository.restoreInventory(items, connection);
+        await this.inventoryRepository?.recordCancellationMovements?.(items, customerId, connection);
 
         const cancelled = await this.repository.cancelOrder(id, { paymentStatus: PAYMENT_STATUS.FAILED }, connection);
         if (!cancelled) {

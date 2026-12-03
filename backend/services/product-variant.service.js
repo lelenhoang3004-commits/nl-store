@@ -1,13 +1,14 @@
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
 import { ProductRepository } from "../repositories/product.repository.js";
 import { NotificationService } from "./notification.service.js";
+import { InventoryService, createInventoryRequestKey } from "./inventory.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { databaseClient } from "../utils/database.util.js";
 
 const STATUSES = ["active", "inactive", "out_of_stock"];
 
 export class ProductVariantService {
-  constructor(repository = new ProductVariantRepository(), productRepository = new ProductRepository(), notificationService = new NotificationService()) { this.repository = repository; this.productRepository = productRepository; this.notificationService = notificationService; }
+  constructor(repository = new ProductVariantRepository(), productRepository = new ProductRepository(), notificationService = new NotificationService(), inventoryService = new InventoryService()) { this.repository = repository; this.productRepository = productRepository; this.notificationService = notificationService; this.inventoryService = inventoryService; }
 
   async list(productId) {
     return this.listVariants(productId);
@@ -22,14 +23,23 @@ export class ProductVariantService {
     return this.createVariant(productId, payload);
   }
 
-  async createVariant(productId, payload) {
-    await this.ensureProduct(productId);
+  async createVariant(productId, payload, actor = null) {
+    const product = await this.ensureProduct(productId);
     const normalized = this.normalize(productId, payload);
 
     const result = await this.withVariantTransaction(async (connection) => {
-      return this.createOrRestoreVariant(normalized, { connection, single: true });
+      if (connection && !await this.inventoryService.repository.lockProduct(productId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+      const created = await this.createOrRestoreVariant(normalized, { connection, single: true });
+      if (created.action === "created" && connection) {
+        await this.inventoryService.recordOpening?.({
+          productId: Number(productId), variantId: created.variant.id, sku: created.variant.sku,
+          productName: product.name, size: created.variant.size, color: created.variant.color,
+          quantity: Number(created.variant.stock || 0), actorId: actor?.id || null
+        }, connection);
+      }
+      await this.repository.syncProductInventory(productId, connection);
+      return created;
     });
-    await this.repository.syncProductInventory(productId);
 
     if (result.action === "existing") {
       throw new AppError("Variant already exists for this product.", 409, "VARIANT_ALREADY_EXISTS", { id: result.variant?.id, color: normalized.color, size: normalized.size });
@@ -49,7 +59,7 @@ export class ProductVariantService {
     return result;
   }
 
-  async bulkCreateVariants(productId, payload = {}) {
+  async bulkCreateVariants(productId, payload = {}, actor = null) {
     const product = await this.ensureProduct(productId);
     const variants = Array.isArray(payload.variants) ? payload.variants : [];
     if (!variants.length) throw new AppError("Variant list is required.", 400, "VARIANT_BULK_REQUIRED");
@@ -70,6 +80,7 @@ export class ProductVariantService {
     });
 
     const result = await databaseClient.withTransaction(async (connection) => {
+      if (!await this.inventoryService.repository.lockProduct(normalizedProductId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
       const items = [...duplicateItems];
       let createdCount = 0;
       let restoredCount = 0;
@@ -79,6 +90,13 @@ export class ProductVariantService {
       for (const item of normalizedItems) {
         try {
           const processed = await this.createOrRestoreVariant(item.normalized, { connection, single: false });
+          if (processed.action === "created") {
+            await this.inventoryService.recordOpening?.({
+              productId: normalizedProductId, variantId: processed.variant.id, sku: processed.variant.sku,
+              productName: product.name, size: processed.variant.size, color: processed.variant.color,
+              quantity: Number(processed.variant.stock || 0), actorId: actor?.id || null
+            }, connection);
+          }
           items.push({ index: item.index, action: processed.action, variant: processed.variant });
           if (processed.action === "created") createdCount += 1;
           else if (processed.action === "restored") restoredCount += 1;
@@ -145,55 +163,79 @@ export class ProductVariantService {
     return this.updateVariant(productId, variantId, payload);
   }
 
-  async updateVariant(productId, variantId, payload) {
+  async updateVariant(productId, variantId, payload, actor = null) {
     await this.ensureProduct(productId);
     const current = await this.ensureVariant(productId, variantId);
     const normalized = this.normalize(productId, payload, current.toJSON());
+    const hasStockInput = Object.prototype.hasOwnProperty.call(payload, "stock");
+    const requestedStock = hasStockInput ? Number(normalized.stock) : null;
     await this.ensureUniqueSku(normalized.sku, variantId);
     await this.ensureUniqueCombination(productId, normalized.color, normalized.size, variantId);
 
     try {
-      const variant = await this.repository.update(variantId, normalized);
-      await this.repository.syncProductInventory(productId);
-      return variant.toJSON();
+      return await this.withVariantTransaction(async (connection) => {
+        if (connection && !await this.inventoryService.repository.lockProduct(productId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+        const locked = await this.repository.findById(variantId, { connection, forUpdate: Boolean(connection) });
+        if (!locked || Number(locked.productId) !== Number(productId)) throw new AppError("Product variant was not found.", 404, "VARIANT_NOT_FOUND");
+        const stockChanged = hasStockInput && requestedStock !== Number(locked.stock || 0);
+        const updatePayload = { ...normalized, stock: Number(locked.stock || 0), sold: Number(locked.sold || 0) };
+        const variant = await this.repository.update(variantId, updatePayload, connection);
+        if (stockChanged) {
+          await this.inventoryService.adjust({
+            productId, variantId, type: "stocktake", quantity: requestedStock,
+            reason: String(payload.stockReason || "Điều chỉnh tồn kho từ hồ sơ SKU."),
+            requestKey: payload.requestKey || createInventoryRequestKey()
+          }, actor, connection);
+        } else {
+          await this.repository.syncProductInventory(productId, connection);
+        }
+        return (await this.repository.findById(variantId, { connection }) || variant).toJSON();
+      });
     } catch (error) {
       throw this.mapDuplicateVariantError(error, normalized);
     }
   }
 
-  async updateVariantStock(productId, variantId, payload) {
+  async updateVariantStock(productId, variantId, payload, actor = null) {
     await this.ensureProduct(productId);
     const current = await this.ensureVariant(productId, variantId);
     const hasStock = Object.prototype.hasOwnProperty.call(payload, "stock");
     const hasAdjustment = Object.prototype.hasOwnProperty.call(payload, "adjustment");
-    let nextStock;
-
-    if (hasStock) {
-      nextStock = Number(payload.stock);
-    } else if (hasAdjustment) {
-      nextStock = Number(current.stock) + Number(payload.adjustment);
-    } else {
+    if (!hasStock && !hasAdjustment) {
       throw new AppError("Variant stock is required.", 422, "VARIANT_STOCK_REQUIRED");
     }
-
-    if (!Number.isInteger(nextStock) || nextStock < 0) {
+    const targetStock = hasStock ? Number(payload.stock) : null;
+    const adjustment = hasAdjustment ? Number(payload.adjustment) : null;
+    if (hasStock && (!Number.isInteger(targetStock) || targetStock < 0)
+      || hasAdjustment && !Number.isInteger(adjustment)
+      || !hasStock && Number(current.stock || 0) + adjustment < 0) {
       throw new AppError("Variant stock cannot be negative.", 422, "INVALID_VARIANT_STOCK");
     }
-
-    const updated = await this.repository.updateStock(variantId, { stock: nextStock });
-    await this.repository.syncProductInventory(productId);
-    return { id: Number(variantId), stock: nextStock, updated: updated };
+    const nextStock = hasStock ? targetStock : Number(current.stock || 0) + adjustment;
+    const result = await this.inventoryService.adjust({
+      productId, variantId,
+      type: hasStock ? "stocktake" : adjustment === 0 ? "stocktake" : adjustment > 0 ? "inbound" : "outbound",
+      quantity: hasStock ? targetStock : adjustment === 0 ? Number(current.stock || 0) : Math.abs(adjustment),
+      reason: String(payload.reason || "Điều chỉnh tồn kho từ trang quản lý SKU."),
+      requestKey: payload.requestKey || createInventoryRequestKey()
+    }, actor);
+    return { id: Number(variantId), stock: Number(result.movement.stockAfter), updated: !result.replayed };
   }
 
   async updateVariantStatus(productId, variantId, status) {
     await this.ensureProduct(productId);
-    await this.ensureVariant(productId, variantId);
     const normalizedStatus = String(status || "active").toLowerCase();
     if (!STATUSES.includes(normalizedStatus)) {
       throw new AppError("Variant status is invalid.", 422, "INVALID_VARIANT_STATUS");
     }
-    const updated = await this.repository.updateStatus(variantId, normalizedStatus);
-    await this.repository.syncProductInventory(productId);
+    const updated = await this.withVariantTransaction(async (connection) => {
+      if (connection && !await this.inventoryService.repository.lockProduct(productId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+      const current = await this.repository.findById(variantId, { connection, forUpdate: Boolean(connection) });
+      if (!current || Number(current.productId) !== Number(productId)) throw new AppError("Product variant was not found.", 404, "VARIANT_NOT_FOUND");
+      const changed = await this.repository.updateStatus(variantId, normalizedStatus, connection);
+      await this.repository.syncProductInventory(productId, connection);
+      return changed;
+    });
     return { id: Number(variantId), status: normalizedStatus, updated };
   }
 
@@ -202,9 +244,17 @@ export class ProductVariantService {
   }
 
   async deleteVariant(productId, variantId) {
-    await this.ensureVariant(productId, variantId);
-    if (!await this.repository.softDelete(variantId)) throw new AppError("Variant could not be deleted.", 409, "VARIANT_DELETE_FAILED");
-    await this.repository.syncProductInventory(productId);
+    await this.ensureProduct(productId);
+    await this.withVariantTransaction(async (connection) => {
+      if (connection && !await this.inventoryService.repository.lockProduct(productId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+      const variant = await this.repository.findById(variantId, { connection, forUpdate: Boolean(connection) });
+      if (!variant || Number(variant.productId) !== Number(productId)) throw new AppError("Product variant was not found.", 404, "VARIANT_NOT_FOUND");
+      if (Number(variant.stock || 0) > 0) throw new AppError("Hãy xuất hoặc kiểm kê SKU về 0 trước khi xóa để không làm mất tồn kho.", 409, "VARIANT_HAS_STOCK", { stock: Number(variant.stock) });
+      const openOrderReferences = await this.repository.countOpenOrderReferencesByVariantIds?.([Number(variantId)], connection) || 0;
+      if (openOrderReferences > 0) throw new AppError("Không thể xóa SKU đang thuộc đơn hàng chưa kết thúc; cần giữ SKU để xử lý giao hàng hoặc hoàn kho.", 409, "VARIANT_HAS_OPEN_ORDERS", { orderLineCount: openOrderReferences });
+      if (!await this.repository.softDelete(variantId, connection)) throw new AppError("Variant could not be deleted.", 409, "VARIANT_DELETE_FAILED");
+      await this.repository.syncProductInventory(productId, connection);
+    });
     return { id: Number(variantId), deleted: true };
   }
 
@@ -213,10 +263,15 @@ export class ProductVariantService {
     const normalizedProductId = Number(productId);
 
     return databaseClient.withTransaction(async (connection) => {
+      if (!await this.inventoryService.repository.lockProduct(normalizedProductId, connection)) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
       const variants = await this.repository.findByProductId(normalizedProductId, { connection, forUpdate: true });
       if (!variants.length) throw new AppError("Sản phẩm không có biến thể để xóa.", 404, "PRODUCT_VARIANTS_EMPTY");
+      const stocked = variants.find((variant) => Number(variant.stock || 0) > 0);
+      if (stocked) throw new AppError("Hãy xuất hoặc kiểm kê toàn bộ SKU về 0 trước khi xóa biến thể để không làm mất tồn kho.", 409, "PRODUCT_VARIANTS_HAVE_STOCK", { variantId: Number(stocked.id), stock: Number(stocked.stock) });
 
       const variantIds = variants.map((variant) => variant.id);
+      const openOrderReferenceCount = await this.repository.countOpenOrderReferencesByVariantIds?.(variantIds, connection) || 0;
+      if (openOrderReferenceCount > 0) throw new AppError("Không thể xóa các SKU đang thuộc đơn hàng chưa kết thúc; cần giữ biến thể để xử lý giao hàng hoặc hoàn kho.", 409, "PRODUCT_VARIANTS_HAVE_OPEN_ORDERS", { orderLineCount: openOrderReferenceCount });
       const orderReferenceCount = await this.repository.countOrderReferencesByVariantIds(variantIds, connection);
       const removedCartItems = await this.repository.deleteCartItemsByVariantIds(variantIds, connection);
       const deletedCount = await this.repository.softDeleteByProductId(normalizedProductId, connection);

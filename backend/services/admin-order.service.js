@@ -1,4 +1,6 @@
 import { AdminOrderRepository } from "../repositories/admin-order.repository.js";
+import { InventoryRepository } from "../repositories/inventory.repository.js";
+import { ShippingRepository } from "../repositories/shipping.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
@@ -28,10 +30,12 @@ const ORDER_STATUS_LABELS = Object.freeze({
 });
 
 export class AdminOrderService extends BaseService {
-  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction) {
+  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction, inventoryRepository = null, shippingRepository = null) {
     super(repository);
     this.notificationService = notificationService;
     this.withTransaction = transactionRunner;
+    this.inventoryRepository = inventoryRepository || (repository instanceof AdminOrderRepository ? new InventoryRepository() : null);
+    this.shippingRepository = shippingRepository || (repository instanceof AdminOrderRepository ? new ShippingRepository() : null);
   }
 
   async listOrders(query = {}) {
@@ -115,6 +119,8 @@ export class AdminOrderService extends BaseService {
           currentStatus: order.status
         });
       }
+      const shipment = await this.shippingRepository?.findShipmentByOrderForUpdate?.(orderId, connection);
+      if (shipment) throw new AppError("Đơn hàng đã được phân công vận chuyển; hãy xử lý chuyến giao trước khi hủy.", 409, "ORDER_SHIPMENT_ALREADY_ASSIGNED");
       const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
       const payments = await this.repository.findPaymentByOrderId(orderId, connection);
       const hasSuccessfulPayment = payments.some((payment) => ["paid", "success", "completed", "succeeded"].includes(String(payment.status || "").trim().toLowerCase()));
@@ -138,6 +144,7 @@ export class AdminOrderService extends BaseService {
   async cancelLockedOrder(order, reason, adminUser, connection) {
     const items = await this.repository.findItemsByOrderId(order.id, connection);
     await this.repository.restoreInventory(items, connection);
+    await this.inventoryRepository?.recordCancellationMovements?.(items, adminUser.id, connection);
     await this.repository.updateCancelled(order.id, connection);
     await this.repository.cancelOpenPaymentTransactions(order.id, connection);
     await this.repository.createOrderHistory({

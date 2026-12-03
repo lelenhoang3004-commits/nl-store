@@ -19,11 +19,22 @@ export function authenticate(request, response, next) {
     request.user = {
       id: payload.sub,
       role: payload.role,
-      permissions: payload.permissions || []
+      permissions: payload.permissions || [],
+      sessionAudience: payload.sessionAudience || null
     };
 
     return next();
   } catch {
     return next(new AppError("Access token is invalid or expired.", 401, "INVALID_ACCESS_TOKEN"));
   }
+}
+
+export function authenticateShipper(request, response, next) {
+  return authenticate(request, response, (error) => {
+    if (error) return next(error);
+    if (request.user?.role !== "SHIPPER" || request.user?.sessionAudience !== "shipper") {
+      return next(new AppError("Shipper session is required.", 403, "SHIPPER_SESSION_REQUIRED"));
+    }
+    return next();
+  });
 }

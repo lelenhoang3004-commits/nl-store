@@ -28,6 +28,8 @@ frontend/.env.*
 !database/migrations/20260722_user_payment_methods_fingerprint.sql
 !database/migrations/20260722_notification_strict_audience_types.sql
 !database/migrations/20261203_product_reviews.sql
+!database/migrations/20261203_inventory_movements.sql
+!database/migrations/20261203_shipping_management.sql
 n_l_shop.sql
 fashion_shop_backup.sql
 

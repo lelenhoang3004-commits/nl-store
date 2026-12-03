@@ -5,6 +5,7 @@
 export const AUTH_ROLES = Object.freeze({
   ADMIN: "ADMIN",
   STAFF: "STAFF",
+  SHIPPER: "SHIPPER",
   CUSTOMER: "CUSTOMER",
   GUEST: "GUEST"
 });
@@ -16,6 +17,11 @@ export const AUTH_PERMISSIONS = Object.freeze({
   PRODUCT_UPDATE: "product:update",
   PRODUCT_DELETE: "product:delete",
   PRODUCT_MANAGE: "product:manage",
+  INVENTORY_VIEW: "inventory:view",
+  INVENTORY_MANAGE: "inventory:manage",
+  SHIPPING_VIEW: "shipping:view",
+  SHIPPING_MANAGE: "shipping:manage",
+  SHIPPER_MANAGE: "shipper:manage",
   REVIEW_MANAGE: "review:manage",
   CATEGORY_VIEW: "category:view",
   CATEGORY_CREATE: "category:create",
@@ -49,6 +55,10 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [AUTH_ROLES.STAFF]: [
     AUTH_PERMISSIONS.DASHBOARD_VIEW,
     AUTH_PERMISSIONS.PRODUCT_VIEW,
+    AUTH_PERMISSIONS.INVENTORY_VIEW,
+    AUTH_PERMISSIONS.INVENTORY_MANAGE,
+    AUTH_PERMISSIONS.SHIPPING_VIEW,
+    AUTH_PERMISSIONS.SHIPPING_MANAGE,
     AUTH_PERMISSIONS.CATEGORY_VIEW,
     AUTH_PERMISSIONS.ORDER_VIEW,
     AUTH_PERMISSIONS.PAYMENT_VIEW,
@@ -57,6 +67,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     AUTH_PERMISSIONS.NEWSLETTER_VIEW
   ],
   [AUTH_ROLES.CUSTOMER]: [],
+  [AUTH_ROLES.SHIPPER]: [],
   [AUTH_ROLES.GUEST]: []
 });
 
