@@ -123,6 +123,19 @@ function openAssignModal(root, orderId) {
 function openShipperForm(root, shipper = null) {
   const editing = Boolean(shipper); const host = root.querySelector("[data-shipping-modal]");
   host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><span class="shipping-modal-icon"><i class="fa-solid fa-user-shield"></i></span><div><p class="shipping-eyebrow">SHIPPER ACCESS</p><h2>${editing ? "Quản lý tài khoản" : "Tạo tài khoản shipper"}</h2><small>Quyền truy cập chỉ giới hạn trong ứng dụng giao hàng.</small></div><button type="button" data-modal-close>×</button></header><form data-shipper-form><label><span>Họ và tên</span><input name="fullName" required maxlength="150" value="${escapeHtml(shipper?.fullName || "")}" placeholder="Tên nhân viên"></label><label><span>Email đăng nhập</span><input name="email" type="email" required value="${escapeHtml(shipper?.email || "")}" placeholder="shipper@nlstore.vn" ${editing ? "readonly" : ""}></label><label><span>Số điện thoại</span><input name="phone" value="${escapeHtml(shipper?.phone || "")}" placeholder="090..." autocomplete="tel"></label><label><span>Loại phương tiện</span><input name="vehicleType" value="${escapeHtml(shipper?.vehicleType || "")}" placeholder="Xe máy, xe tải..."></label><label><span>Biển số xe</span><input name="vehiclePlate" value="${escapeHtml(shipper?.vehiclePlate || "")}" placeholder="51A-123.45"></label><label><span>${editing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu tạm thời"}</span><input name="password" type="password" minlength="8" ${editing ? "" : "required"} autocomplete="new-password"></label>${editing ? `<label class="shipping-toggle"><input name="status" type="checkbox" ${shipper.status === "active" ? "checked" : ""}><span>Tài khoản đang hoạt động</span></label>` : ""}<p data-modal-error></p><footer><button class="shipping-admin-secondary" type="button" data-modal-close>Hủy</button><button class="shipping-admin-primary" type="submit">${editing ? "Lưu thay đổi" : "Tạo tài khoản"}</button></footer></form></section></div>`;
+  const passwordInput = host.querySelector("[name=password]");
+  const passwordWrap = document.createElement("span"); passwordWrap.className = "shipping-password-field";
+  const passwordToggle = document.createElement("button"); passwordToggle.type = "button"; passwordToggle.className = "shipping-password-toggle";
+  passwordToggle.setAttribute("aria-label", "Hiện mật khẩu"); passwordToggle.setAttribute("aria-pressed", "false");
+  const passwordIcon = document.createElement("i"); passwordIcon.className = "fa-regular fa-eye"; passwordIcon.setAttribute("aria-hidden", "true");
+  passwordToggle.append(passwordIcon); passwordInput.before(passwordWrap); passwordWrap.append(passwordInput, passwordToggle);
+  passwordToggle.addEventListener("click", () => {
+    const showPassword = passwordInput.type === "password";
+    passwordInput.type = showPassword ? "text" : "password";
+    passwordToggle.setAttribute("aria-label", showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+    passwordToggle.setAttribute("aria-pressed", String(showPassword));
+    passwordIcon.className = showPassword ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+  });
   bindModalClose(root); host.querySelector("[data-shipper-form]").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const payload = { fullName: data.get("fullName"), email: data.get("email"), phone: data.get("phone"), vehicleType: data.get("vehicleType"), vehiclePlate: data.get("vehiclePlate"), password: data.get("password") };
     if (editing) payload.status = form.elements.status.checked ? "active" : "inactive";
