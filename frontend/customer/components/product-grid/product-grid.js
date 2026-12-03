@@ -1,4 +1,4 @@
-import { createProductCard, createProductCardSkeleton, initProductCard } from "../product-card/product-card.js?v=20261204-rating-review-v2";
+import { createProductCard, createProductCardSkeleton, initProductCard } from "../product-card/product-card.js?v=20261203-rating-trim-v1";
 
 export function createProductGrid(options = {}) {
   const {

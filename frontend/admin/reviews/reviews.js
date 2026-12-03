@@ -1,5 +1,6 @@
 import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
+import { formatRating } from "../../assets/js/rating-format.js?v=20261203-rating-format-v1";
 
 const query = { page: 1, limit: 15, productId: "", rating: "", status: "", search: "", kind: "rating" };
 let rows = []; let pagination = null; let filterTimer = null;
@@ -76,7 +77,7 @@ async function loadStats(root) {
     const satisfaction = ratingTotal ? Math.round(happy / ratingTotal * 100) : 0;
     const totalReviews = Number(reviews.published || 0); const hiddenReviews = Number(reviews.hidden || 0);
     root.querySelector("[data-review-stats]").innerHTML = `
-      <article class="admin-review-stat is-average"><span class="admin-review-stat-icon"><i class="fa-solid fa-star-half-stroke" aria-hidden="true"></i></span><div><span class="admin-review-stat-label">Điểm trung bình thực tế</span><strong class="admin-review-stat-value">${ratings.ratingAverage == null ? "—" : Number(ratings.ratingAverage).toFixed(2)}<small> / 5</small></strong><span class="admin-review-stat-caption">${Number(ratings.total || 0).toLocaleString("vi-VN")} lượt chấm tất cả</span></div></article>
+      <article class="admin-review-stat is-average"><span class="admin-review-stat-icon"><i class="fa-solid fa-star-half-stroke" aria-hidden="true"></i></span><div><span class="admin-review-stat-label">Điểm trung bình thực tế</span><strong class="admin-review-stat-value">${ratings.ratingAverage == null ? "—" : formatRating(ratings.ratingAverage)}<small> / 5</small></strong><span class="admin-review-stat-caption">${Number(ratings.total || 0).toLocaleString("vi-VN")} lượt chấm tất cả</span></div></article>
       <article class="admin-review-stat is-ratings"><span class="admin-review-stat-icon"><i class="fa-solid fa-ranking-star" aria-hidden="true"></i></span><div><span class="admin-review-stat-label">Lượt chấm đang hiển thị</span><strong class="admin-review-stat-value">${ratingTotal.toLocaleString("vi-VN")}</strong><span class="admin-review-stat-caption">Được tính vào điểm sản phẩm</span></div></article>
       <article class="admin-review-stat is-comments"><span class="admin-review-stat-icon"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></span><div><span class="admin-review-stat-label">Nhận xét đang hiển thị</span><strong class="admin-review-stat-value">${totalReviews.toLocaleString("vi-VN")}</strong><span class="admin-review-stat-caption">${Number(reviews.total || 0).toLocaleString("vi-VN")} nhận xét đã gửi</span></div></article>
       <article class="admin-review-stat is-hidden"><span class="admin-review-stat-icon"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i></span><div><span class="admin-review-stat-label">Nhận xét đã ẩn</span><strong class="admin-review-stat-value">${hiddenReviews.toLocaleString("vi-VN")}</strong><span class="admin-review-stat-caption">Không hiển thị với khách hàng</span></div></article>`;

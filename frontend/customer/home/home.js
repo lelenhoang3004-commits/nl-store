@@ -1,9 +1,9 @@
-import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261204-rating-review-v2";
+import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
 import { createHeroComponent, initHeroComponent } from "../components/hero/hero.js?v=20260730-hero-refresh";
-import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js";
-import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js";
-import { createNewArrivalSection, initNewArrivalSection } from "../components/new-arrival/new-arrival.js";
-import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js";
+import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js?v=20261203-rating-trim-v1";
+import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js?v=20261203-rating-trim-v1";
+import { createNewArrivalSection, initNewArrivalSection } from "../components/new-arrival/new-arrival.js?v=20261203-rating-trim-v1";
+import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js?v=20261203-rating-trim-v1";
 import { createCategoryShowcaseSection } from "../components/category-showcase/category-showcase.js";
 import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js?v=20261202-scroll-performance-v1";
 import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261204-independent-reviews-v2";

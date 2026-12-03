@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261204-rating-review-v2";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261203-rating-trim-v1";
 
 export function createBestSellerSection(options = {}) {
   const {

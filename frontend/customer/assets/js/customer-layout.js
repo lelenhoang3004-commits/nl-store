@@ -1,8 +1,8 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261205-logout-security-v1";
-import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261204-rating-review-v2";
-import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261204-rating-review-v2";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-rating-review-v2";
+import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
+import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261203-rating-trim-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261205-logout-security-v1";
 import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
@@ -23,7 +23,7 @@ import {
   clearCheckoutStorageForAccount
 } from "./checkout-idempotency.js?v=20261205-logout-security-v1";
 import { buildOrderTimeline } from "./order-timeline.js";
-import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261205-logout-security-v1";
+import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-rating-trim-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
@@ -111,7 +111,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261205-logout-security-v1");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261203-rating-trim-v1");
   return productDetailModulePromise;
 }
 
