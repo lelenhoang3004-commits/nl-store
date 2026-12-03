@@ -456,16 +456,58 @@ test("customer mobile header remains compact, fits, and keeps its menu usable", 
     await page.close();
 
     desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await desktop.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
-    const desktopHeader = await desktop.evaluate(() => ({
-      height: document.querySelector(".customer-header").getBoundingClientRect().height,
-      navDisplay: getComputedStyle(document.querySelector("[data-customer-nav]")).display,
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth
+    await desktop.route("https://nl-store.onrender.com/**", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: {} })
     }));
-    assert.ok(desktopHeader.height <= 90, `desktop header height changed unexpectedly: ${desktopHeader.height}px`);
-    assert.equal(desktopHeader.navDisplay, "flex");
-    assert.ok(desktopHeader.scrollWidth <= desktopHeader.clientWidth + 1);
+    await desktop.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    for (const width of [1024, 1280, 1440]) {
+      await desktop.setViewportSize({ width, height: 900 });
+      const desktopHeader = await desktop.evaluate(() => ({
+        height: document.querySelector(".customer-header").getBoundingClientRect().height,
+        navDisplay: getComputedStyle(document.querySelector("[data-customer-nav]")).display,
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        items: [...document.querySelectorAll(".customer-header-inner > *, .header-actions")].map((element) => ({
+          className: element.className?.baseVal || element.className,
+          width: Math.round(element.getBoundingClientRect().width),
+          height: Math.round(element.getBoundingClientRect().height),
+          top: Math.round(element.getBoundingClientRect().top)
+        }))
+      }));
+      assert.ok(desktopHeader.height <= 90, `desktop header height changed unexpectedly at ${width}px: ${JSON.stringify(desktopHeader)}`);
+      assert.equal(desktopHeader.navDisplay, "flex");
+      assert.ok(desktopHeader.scrollWidth <= desktopHeader.clientWidth + 1, `header overflows at ${width}px`);
+    }
+
+    const accountMenu = await desktop.evaluate(async () => {
+      const { createCustomerHeader, initCustomerHeader } = await import(new URL("./components/header/header.js?v=20261203-header-refresh-v1", location.href).href);
+      const root = document.createElement("div");
+      root.style.cssText = "position:fixed;top:90px;right:12px;z-index:9999";
+      root.innerHTML = createCustomerHeader({ id: 71, name: "Minh bình thường" }, { items: [], totalQuantity: 0 });
+      document.body.append(root);
+      initCustomerHeader(root, { onLogout() {} });
+      const toggle = root.querySelector("[data-popover-toggle='user']");
+      toggle.click();
+      const popover = root.querySelector("[data-popover='user']");
+      const result = {
+        expanded: toggle.getAttribute("aria-expanded"),
+        display: getComputedStyle(popover).display,
+        borderRadius: getComputedStyle(popover).borderRadius,
+        name: popover.querySelector(".user-popover-identity strong")?.textContent,
+        links: [...popover.querySelectorAll(".user-popover-link-copy strong")].map((item) => item.textContent)
+      };
+      root.remove();
+      return result;
+    });
+    assert.deepEqual(accountMenu, {
+      expanded: "true",
+      display: "grid",
+      borderRadius: "20px",
+      name: "Minh bình thường",
+      links: ["Hồ sơ", "Đơn hàng", "Đăng xuất"]
+    });
   } finally {
     await page.close().catch(() => {});
     await desktop?.close();

@@ -1,5 +1,5 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
-import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261205-logout-security-v1";
+import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261203-header-refresh-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261203-rating-trim-v1";

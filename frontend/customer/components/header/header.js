@@ -12,19 +12,30 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
   const cartItems = Array.isArray(cart?.items) ? cart.items : [];
   const cartQuantity = Number(cart?.totalQuantity || 0);
   const wishlistTotal = Number(wishlistCount || 0);
+  const displayName = user?.name || user?.fullName || "Tài khoản";
   const accountLinks = user
     ? `
-      <strong>${escapeHtml(user.name || user.fullName || "Tài khoản")}</strong>
-      <a href="#profile">Hồ sơ</a>
-      <a href="#orders">Đơn hàng</a>
-      <a href="#logout" data-customer-logout>Đăng xuất</a>
+      <div class="user-popover-heading">
+        <span class="user-popover-avatar" aria-hidden="true">${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : escapeHtml(initials)}</span>
+        <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong></span>
+        <span class="user-popover-mark" aria-hidden="true"><i class="fa-solid fa-sparkles"></i></span>
+      </div>
+      <span class="user-popover-section-label">TÀI KHOẢN CỦA BẠN</span>
+      <div class="user-popover-links">
+        <a class="user-popover-link" href="#profile"><span class="user-popover-link-icon"><i class="fa-regular fa-user" aria-hidden="true"></i></span><span class="user-popover-link-copy"><strong>Hồ sơ</strong><small>Thông tin cá nhân và địa chỉ</small></span><i class="fa-solid fa-chevron-right user-popover-link-arrow" aria-hidden="true"></i></a>
+        <a class="user-popover-link" href="#orders"><span class="user-popover-link-icon"><i class="fa-solid fa-box-open" aria-hidden="true"></i></span><span class="user-popover-link-copy"><strong>Đơn hàng</strong><small>Theo dõi đơn mua của bạn</small></span><i class="fa-solid fa-chevron-right user-popover-link-arrow" aria-hidden="true"></i></a>
+        <a class="user-popover-link is-logout" href="#logout" data-customer-logout><span class="user-popover-link-icon"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i></span><span class="user-popover-link-copy"><strong>Đăng xuất</strong><small>Kết thúc phiên đăng nhập</small></span><i class="fa-solid fa-chevron-right user-popover-link-arrow" aria-hidden="true"></i></a>
+      </div>
     `
     : `
-      <strong>Tài khoản</strong>
-      <a href="#login">Đăng nhập</a>
-      <a href="#register">Đăng ký</a>
-      <a href="#profile">Hồ sơ</a>
-      <a href="#orders">Đơn hàng</a>
+      <div class="user-popover-heading is-guest">
+        <span class="user-popover-avatar" aria-hidden="true"><i class="fa-regular fa-user"></i></span>
+        <span class="user-popover-identity"><small>Chào bạn</small><strong>Tài khoản của tôi</strong></span>
+      </div>
+      <div class="user-popover-links">
+        <a class="user-popover-link" href="#login"><span class="user-popover-link-icon"><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i></span><span class="user-popover-link-copy"><strong>Đăng nhập</strong><small>Truy cập tài khoản của bạn</small></span><i class="fa-solid fa-chevron-right user-popover-link-arrow" aria-hidden="true"></i></a>
+        <a class="user-popover-link" href="#register"><span class="user-popover-link-icon"><i class="fa-solid fa-user-plus" aria-hidden="true"></i></span><span class="user-popover-link-copy"><strong>Đăng ký</strong><small>Tạo tài khoản N&amp;L Store</small></span><i class="fa-solid fa-chevron-right user-popover-link-arrow" aria-hidden="true"></i></a>
+      </div>
     `;
 
   return `
@@ -51,7 +62,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
           <i class="fa-regular fa-heart" aria-hidden="true"></i>
           ${wishlistTotal ? `<span class="header-badge header-badge--wishlist">${wishlistTotal}</span>` : ``}
         </a>
-        <button class="header-icon-button" type="button" aria-label="Thông báo" data-popover-toggle="notification">
+        <button class="header-icon-button" type="button" aria-label="Thông báo" aria-haspopup="true" aria-expanded="false" data-popover-toggle="notification">
           <i class="fa-regular fa-bell" aria-hidden="true"></i>
           <span class="header-badge is-empty" data-customer-notification-badge>0</span>
         </button>
@@ -60,7 +71,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
           <span class="header-badge" data-cart-badge>${cartQuantity}</span>
         </a>
         ${user ? `
-          <button class="user-menu-button" type="button" aria-label="Tài khoản" data-popover-toggle="user">
+          <button class="user-menu-button" type="button" aria-label="Tài khoản" aria-haspopup="true" aria-expanded="false" aria-controls="customer-user-popover" data-popover-toggle="user">
             ${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : `<span>${initials}</span>`}
           </button>
         ` : `
@@ -105,7 +116,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
       <a href="#cart">Xem giỏ hàng</a>
     </div>
 
-    <div class="header-popover user-popover" data-popover="user">
+    <div class="header-popover user-popover" id="customer-user-popover" data-popover="user">
       ${accountLinks}
     </div>
   `;
@@ -255,6 +266,7 @@ function closeHeaderPopovers(root) {
   root.querySelectorAll("[data-popover]").forEach((popover) => {
     popover.classList.remove("is-open");
   });
+  root.querySelectorAll("[data-popover-toggle]").forEach((button) => button.setAttribute("aria-expanded", "false"));
 }
 function createInitials(value) {
   return String(value || "AN")
@@ -285,6 +297,9 @@ function togglePopover(root, name) {
   if (target && !isOpen) {
     target.classList.add("is-open");
   }
+  root.querySelectorAll("[data-popover-toggle]").forEach((button) => {
+    button.setAttribute("aria-expanded", String(button.dataset.popoverToggle === name && !isOpen));
+  });
 }
 
 function closeHeaderOverlays(root) {
@@ -293,6 +308,7 @@ function closeHeaderOverlays(root) {
   root.querySelectorAll("[data-popover]").forEach((popover) => {
     popover.classList.remove("is-open");
   });
+  root.querySelectorAll("[data-popover-toggle]").forEach((button) => button.setAttribute("aria-expanded", "false"));
 }
 
 function bindGlobalHeaderListeners() {

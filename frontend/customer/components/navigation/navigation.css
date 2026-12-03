@@ -3,16 +3,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid rgba(219, 228, 242, 0.82);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 14px rgba(30, 58, 100, 0.035);
 }
 
 .customer-nav a,
 .customer-nav button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 42px;
-  padding: 0 14px;
+  padding: 0 15px;
   border: 0;
   border-radius: 999px;
   color: var(--color-text-soft);
@@ -20,7 +26,10 @@
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  transition: color 180ms ease, background-color 180ms ease, transform 180ms ease;
+  font-size: 0.9rem;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  transition: color 180ms ease, background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
 }
 
 .customer-nav a:hover,
@@ -32,11 +41,60 @@
 
 .customer-nav a.is-active {
   color: var(--color-primary);
-  background: var(--color-hover);
+  background: linear-gradient(135deg, #e8f0ff, #edf5ff);
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.07), 0 4px 12px rgba(37, 99, 235, 0.07);
+  font-weight: 700;
+}
+
+.customer-nav a.is-active::after {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 15px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4480ef, #1d55bd);
+  content: "";
+  transform: translateX(-50%);
+}
+
+.customer-nav a:focus-visible,
+.customer-nav button:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.24);
+  outline-offset: 2px;
+}
+
+.nav-mega-wrapper > button[aria-expanded="true"] i {
+  transform: rotate(180deg);
+}
+
+.nav-mega-wrapper > button i {
+  transition: transform 180ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .customer-nav a,
+  .customer-nav button,
+  .nav-mega-wrapper > button i {
+    transition: none;
+  }
 }
 
 .nav-mega-wrapper {
   position: relative;
+}
+
+@media (min-width: 981px) and (max-width: 1120px) {
+  .customer-nav {
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .customer-nav a,
+  .customer-nav button {
+    padding-inline: 10px;
+    font-size: 0.83rem;
+  }
 }
 
 .mega-menu {
