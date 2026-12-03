@@ -111,6 +111,27 @@
   text-wrap: balance;
 }
 
+.product-detail-rating {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  color: #d89a26;
+  font-size: 15px;
+}
+
+.product-detail-rating strong {
+  color: var(--color-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.product-detail-rating small {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .product-detail-sku {
   font-weight: var(--customer-font-semibold);
   font-variant-numeric: tabular-nums;

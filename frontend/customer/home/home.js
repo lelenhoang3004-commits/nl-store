@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
+import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261204-rating-review-v2";
 import { createHeroComponent, initHeroComponent } from "../components/hero/hero.js?v=20260730-hero-refresh";
 import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js";
 import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js";
@@ -6,7 +6,7 @@ import { createNewArrivalSection, initNewArrivalSection } from "../components/ne
 import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js";
 import { createCategoryShowcaseSection } from "../components/category-showcase/category-showcase.js";
 import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js?v=20261202-scroll-performance-v1";
-import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261202-scroll-performance-v1";
+import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261204-independent-reviews-v2";
 import { getCachedPublicJson } from "../assets/js/public-catalog-cache.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (

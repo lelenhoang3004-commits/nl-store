@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261202-instant-cart-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261204-rating-review-v2";
 
 export function createBestSellerSection(options = {}) {
   const {

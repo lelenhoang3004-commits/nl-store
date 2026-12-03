@@ -29,10 +29,11 @@ export async function initCustomerReviewsSection(root = document) {
 }
 
 function createReviewCard(review) {
-  const rating = Math.max(1, Math.min(5, Number(review.rating) || 1));
+  const rating = review.rating == null ? null : Math.max(1, Math.min(5, Number(review.rating) || 1));
   const name = review.customerName || "Khách hàng";
   const date = review.createdAt ? new Date(review.createdAt).toLocaleDateString("vi-VN", { day: "2-digit", month: "short", year: "numeric" }) : "";
-  return `<article class="customer-review-card"><div class="customer-review-top"><div class="customer-review-avatar">${escapeHtml(initials(name))}</div><div><h3>${escapeHtml(name)}</h3><p>Đã mua hàng${date ? ` · ${escapeHtml(date)}` : ""}</p></div></div><div class="customer-review-stars" aria-label="Đánh giá ${rating} trên 5">${"★".repeat(rating)}${"☆".repeat(5-rating)}</div><p class="customer-review-content">${escapeHtml(review.comment || "")}</p><a class="customer-review-product-link" href="#product-detail/${encodeURIComponent(review.productId)}">${escapeHtml(review.productName || "Xem sản phẩm")}</a></article>`;
+  const ratingMarkup = rating == null ? `<small class="customer-review-no-rating">Nhận xét không kèm chấm sao</small>` : `<div class="customer-review-stars" aria-label="Đánh giá ${rating} trên 5">${"★".repeat(rating)}${"☆".repeat(5-rating)}</div>`;
+  return `<article class="customer-review-card"><div class="customer-review-top"><div class="customer-review-avatar">${escapeHtml(initials(name))}</div><div><h3>${escapeHtml(name)}</h3><p>Đã mua hàng${date ? ` · ${escapeHtml(date)}` : ""}</p></div></div>${ratingMarkup}<p class="customer-review-content">${escapeHtml(review.comment || "")}</p><a class="customer-review-product-link" href="#product-detail/${encodeURIComponent(review.productId)}">${escapeHtml(review.productName || "Xem sản phẩm")}</a></article>`;
 }
 function initials(name) { return String(name).trim().split(/\s+/).slice(-2).map((part) => part[0] || "").join("").toUpperCase() || "KH"; }
 function escapeHtml(value = "") { return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]); }

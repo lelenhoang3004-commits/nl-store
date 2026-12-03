@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261202-instant-cart-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261204-rating-review-v2";
 import { createButton, initButtons } from "../button/button.js";
 import { createBadge, initBadges } from "../badge/badge.js";
 import { createSkeletonGrid, initSkeletons } from "../skeleton/skeleton.js";
@@ -6,7 +6,7 @@ import { createEmptyState, initEmptyStates } from "../empty-state/empty-state.js
 import { createSpinner } from "../loading/loading.js";
 import { createBanner, initBanners } from "../banner/banner.js";
 import { initCarousel } from "../carousel/carousel.js";
-import { createProductCard, initProductCard } from "../product-card/product-card.js?v=20261202-instant-cart-v1";
+import { createProductCard, initProductCard } from "../product-card/product-card.js?v=20261204-rating-review-v2";
 
 // Helper to register a global page handler (product-grid uses string handler names)
 export function registerSectionPageHandler(name, fn) {

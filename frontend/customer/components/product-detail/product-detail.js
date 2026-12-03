@@ -1,7 +1,7 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261202-instant-cart-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261204-rating-review-v2";
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
-import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-reviews-v1";
+import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261204-reviews-split-v2";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -150,6 +150,7 @@ function createProductDetailMarkup(product, verified = false) {
           </span>
         </div>
         <h1>${escapeHtml(product.name)}</h1>
+        ${createProductRatingSummary(product)}
         <p class="product-detail-sku">SKU: ${escapeHtml(product.sku || "N/A")}</p>
 
         <div class="product-detail-price">
@@ -763,6 +764,13 @@ function getProductImages(product = {}) {
   const uniqueImages = [...new Set(images)];
 
   return uniqueImages.length ? uniqueImages : [FALLBACK_PRODUCT_IMAGE];
+}
+
+function createProductRatingSummary(product = {}) {
+  const ratingCount = Number(product.ratingCount ?? product.rating_count ?? 0);
+  const average = ratingCount ? Number(product.ratingAverage ?? product.rating_average ?? product.rating) : 5;
+  const stars = Math.max(0, Math.min(5, Math.round(average)));
+  return `<div class="product-detail-rating${ratingCount ? "" : " is-default"}" data-product-detail-rating aria-label="${ratingCount ? `Điểm xếp hạng thực tế ${average.toFixed(2)} trên 5, ${ratingCount} lượt chấm` : "5.00 điểm mặc định, chưa có lượt chấm sao thực tế"}"><span aria-hidden="true">${"★".repeat(stars)}${"☆".repeat(5-stars)}</span><strong>${average.toFixed(2)}</strong><small>${ratingCount ? `${ratingCount.toLocaleString("vi-VN")} lượt chấm` : "Mặc định · chưa có lượt chấm"}</small></div>`;
 }
 
 function resolveAssetUrl(url) {

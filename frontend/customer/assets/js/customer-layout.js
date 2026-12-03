@@ -1,8 +1,8 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20260729-contact-update";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js";
-import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261202-instant-cart-v1";
-import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261202-instant-cart-v1";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261202-instant-cart-v1";
+import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261204-rating-review-v2";
+import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261204-rating-review-v2";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-rating-review-v2";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261202-csrf-v5";
 import { customerAddressBook } from "./customer-address-book.js?v=20261202-address-book-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
@@ -22,7 +22,7 @@ import {
   setCheckoutAttemptStatus
 } from "./checkout-idempotency.js?v=20261202-checkout-intent-v4";
 import { buildOrderTimeline } from "./order-timeline.js";
-import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-reviews-v1";
+import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261204-reviews-split-v2";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
@@ -110,7 +110,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261202-instant-cart-v1");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261204-rating-review-v2");
   return productDetailModulePromise;
 }
 
@@ -5429,8 +5429,9 @@ function bindCustomerOrderReviews(root) {
         button.dataset.reviewId = item.reviewId || "";
         button.dataset.reviewRating = item.rating || "5";
         button.dataset.reviewComment = item.comment || "";
-        button.textContent = item.reviewId ? "Đã đánh giá · Chỉnh sửa" : "Đánh giá sản phẩm";
-        button.disabled = !item.reviewId && !item.eligible;
+        button.dataset.reviewHasReview = String(Boolean(item.hasReview ?? item.comment));
+        button.textContent = Boolean(item.hasReview ?? item.comment) ? "Đã nhận xét · Chỉnh sửa" : "Viết nhận xét";
+        button.disabled = item.canReview === false && !item.eligible;
         button.title = button.disabled ? "Chỉ đánh giá được khi đơn hàng đã hoàn tất." : "";
       } catch (error) {
         button.textContent = "Không tải được trạng thái đánh giá";
@@ -5444,7 +5445,7 @@ function bindCustomerOrderReviews(root) {
         await openProductReviewDialog({
           orderDetailId: button.dataset.orderItemReview,
           reviewId: button.dataset.reviewId || null,
-          rating: button.dataset.reviewRating || 5,
+          hasReview: button.dataset.reviewHasReview === "true",
           comment: button.dataset.reviewComment || "",
           productName: button.dataset.reviewProductName,
           onSaved: refresh

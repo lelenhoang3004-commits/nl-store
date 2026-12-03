@@ -51,7 +51,7 @@ const pages = {
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
   products: lazyRoute(() => import("../products/products.js"), "createProductsPage", "initProductsPage"),
-  reviews: lazyRoute(() => import("../reviews/reviews.js"), "createReviewsPage", "initReviewsPage"),
+  reviews: lazyRoute(() => import("../reviews/reviews.js?v=20261204-review-split-v2"), "createReviewsPage", "initReviewsPage"),
   users: lazyRoute(() => import("../users/users.js"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
