@@ -3,12 +3,13 @@ import { apiClient } from "../services/api/index.js";
 import { hasPermission } from "../permissions/access-control.js";
 import { PERMISSIONS } from "../permissions/permissions.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
+import { rankShippersByArea } from "./shipping-area-match.js";
 
 const state = { tab: "orders", orders: [], shippers: [], pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
 const canManage = () => hasPermission(PERMISSIONS.SHIPPING_MANAGE);
 const canManageShippers = () => hasPermission(PERMISSIONS.SHIPPER_MANAGE);
 
-export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-service-area-v1", import.meta.url)); }
+export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-area-recommend-v1", import.meta.url)); }
 
 export function initShippingPage(root) {
   state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
@@ -109,10 +110,18 @@ async function handleOrderAction(root, event) {
 }
 
 function openAssignModal(root, orderId) {
-  if (!state.shippers.length) { notifyError("Cần tạo tài khoản shipper trước khi phân công."); setTab(root, "shippers"); return; }
+  const activeShippers = state.shippers.filter((person) => person.status === "active");
+  if (!activeShippers.length) { notifyError("Cần có tài khoản shipper đang hoạt động trước khi phân công."); setTab(root, "shippers"); return; }
   const order = state.orders.find((item) => Number(item.orderId) === orderId);
+  const rankedShippers = rankShippersByArea(activeShippers, order?.shippingAddress);
+  const recommended = rankedShippers.find((item) => item.score > 0);
+  const currentShipper = activeShippers.find((person) => Number(person.id) === Number(order?.shipperId));
+  const selectedShipperId = currentShipper?.id ?? recommended?.shipper.id ?? "";
+  const recommendationMarkup = recommended
+    ? `<div class="shipping-area-recommendation"><span class="shipping-area-recommendation-icon"><i class="fa-solid fa-location-dot"></i></span><span><strong>Gợi ý theo khu vực</strong><small>${escapeHtml(recommended.shipper.fullName)} · ${escapeHtml(recommended.matchedArea)} khớp với ${escapeHtml(recommended.matchedLocation)}</small></span><b>Phù hợp</b></div>`
+    : `<div class="shipping-area-recommendation is-empty"><span class="shipping-area-recommendation-icon"><i class="fa-solid fa-map-location-dot"></i></span><span><strong>Chưa có khu vực trùng khớp</strong><small>Bạn có thể chọn shipper khác hoặc cập nhật khu vực phụ trách trong hồ sơ.</small></span></div>`;
   const host = root.querySelector("[data-shipping-modal]");
-  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">ASSIGN DELIVERY</p><h2>Phân công shipper</h2><small>Đơn ${escapeHtml(order?.orderCode || orderId)}</small></div><button type="button" data-modal-close>×</button></header><div class="shipping-assignment-destination"><div><small>KHU VỰC GIAO</small><strong>${escapeHtml(addressAreaText(order?.shippingAddress))}</strong></div><p>${escapeHtml(addressText(order?.shippingAddress))}</p></div><form data-assign-form><input type="hidden" name="orderId" value="${orderId}"><label><span>Nhân viên giao hàng</span><select name="shipperId" required>${state.shippers.filter((person) => person.status === "active").map((person) => `<option value="${person.id}" ${Number(person.id) === Number(order?.shipperId) ? "selected" : ""}>${escapeHtml(person.fullName)}${person.serviceArea ? ` · ${escapeHtml(person.serviceArea)}` : ""}${person.activeShipments ? ` · ${person.activeShipments} đơn đang giao` : ""}</option>`).join("")}</select></label><label><span>Ghi chú điều phối</span><textarea name="note" rows="3" maxlength="500" placeholder="Ghi chú cho nhân viên giao hàng (không bắt buộc)"></textarea></label><p data-modal-error></p><footer><button type="button" class="shipping-admin-secondary" data-modal-close>Đóng</button><button class="shipping-admin-primary" type="submit">Xác nhận phân công</button></footer></form></section></div>`;
+  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">ASSIGN DELIVERY</p><h2>Phân công shipper</h2><small>Đơn ${escapeHtml(order?.orderCode || orderId)}</small></div><button type="button" data-modal-close>×</button></header><div class="shipping-assignment-destination"><div><small>KHU VỰC GIAO</small><strong>${escapeHtml(addressAreaText(order?.shippingAddress))}</strong></div><p>${escapeHtml(addressText(order?.shippingAddress))}</p></div>${recommendationMarkup}<form data-assign-form><input type="hidden" name="orderId" value="${orderId}"><label><span>Nhân viên giao hàng</span><select name="shipperId" required><option value="">Chọn nhân viên giao hàng</option>${rankedShippers.map(({ shipper, score }) => `<option value="${shipper.id}" ${String(shipper.id) === String(selectedShipperId) ? "selected" : ""}>${escapeHtml(shipper.fullName)}${shipper.serviceArea ? ` · ${escapeHtml(shipper.serviceArea)}` : ""}${score ? " · Khớp khu vực" : ""}${shipper.activeShipments ? ` · ${shipper.activeShipments} đơn đang giao` : ""}</option>`).join("")}</select></label><label><span>Ghi chú điều phối</span><textarea name="note" rows="3" maxlength="500" placeholder="Ghi chú cho nhân viên giao hàng (không bắt buộc)"></textarea></label><p data-modal-error></p><footer><button type="button" class="shipping-admin-secondary" data-modal-close>Đóng</button><button class="shipping-admin-primary" type="submit">Xác nhận phân công</button></footer></form></section></div>`;
   bindModalClose(root); host.querySelector("[data-assign-form]").addEventListener("submit", async (event) => {
     event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const button = form.querySelector('[type="submit"]'); button.disabled = true;
     try { await apiClient.post(`/admin/shipping/orders/${orderId}/assign`, { shipperId: Number(data.get("shipperId")), note: String(data.get("note") || "") }, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess("Đã phân công shipper cho đơn hàng."); await Promise.all([loadOrders(root), loadDashboard(root)]); }
