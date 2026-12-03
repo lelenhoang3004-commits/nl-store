@@ -39,22 +39,17 @@ const contentShape = {
     { title: "Phụ kiện", subtitle: "Phong cách sang trọng nhẹ nhàng", icon: "fa-glasses" },
     { title: "Bộ sưu tập", subtitle: "Lớp phối tối giản", icon: "fa-layer-group" }
   ],
-  reviews: [
-    { quote: "Trải nghiệm mượt mà, tinh tế và phù hợp với phong cách sống hiện đại.", author: "Mina, London" },
-    { quote: "Nhanh chóng, tinh tế và bố cục đẹp mắt từ đầu đến cuối.", author: "Noah, Sydney" },
-    { quote: "Mỗi phần đều được chăm chút kỹ lưỡng và rất đáng tin cậy.", author: "Alicia, Toronto" }
-  ]
 };
 
 const productCatalog = [
-  { id: "s1", name: "Áo khoác linen nhẹ", category: "Áo khoác", image: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=80", price: 1290000, comparePrice: 1590000, discount: 19, rating: 4.8, sold: 184, badge: "MỚI", inStock: true },
-  { id: "s2", name: "Áo len dáng ôm", category: "Lớp phối", image: "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1512436991641-6745cdb1723f?auto=format&fit=crop&w=900&q=80", price: 890000, comparePrice: 1190000, discount: 25, rating: 4.7, sold: 142, badge: "HOT", inStock: true },
-  { id: "s3", name: "Áo khoác trench mềm", category: "Cơ bản", image: "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80", price: 1090000, comparePrice: 1390000, discount: 21, rating: 4.9, sold: 267, badge: "GIẢM GIÁ", inStock: true },
-  { id: "s4", name: "Túi tote tối giản", category: "Phụ kiện", image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80", price: 760000, comparePrice: 920000, discount: 17, rating: 4.6, sold: 92, badge: "MỚI", inStock: true },
-  { id: "s5", name: "Áo khoác tiện dụng đô thị", category: "Áo khoác", image: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80", price: 1490000, comparePrice: 1790000, discount: 16, rating: 4.8, sold: 221, badge: "HOT", inStock: true },
-  { id: "s6", name: "Túi xách sang trọng", category: "Phụ kiện", image: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1523170335258-f5ed11844a49?auto=format&fit=crop&w=900&q=80", price: 1160000, comparePrice: 1380000, discount: 15, rating: 4.7, sold: 111, badge: "GIẢM GIÁ", inStock: true },
-  { id: "s7", name: "Áo sơ mi hiện đại", category: "Nam", image: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=80", price: 940000, comparePrice: 1120000, discount: 16, rating: 4.5, sold: 88, badge: "MỚI", inStock: false },
-  { id: "s8", name: "Bộ knit studio", category: "Bộ sưu tập", image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80", price: 1360000, comparePrice: 1640000, discount: 17, rating: 4.9, sold: 154, badge: "MỚI", inStock: true }
+  { id: "s1", name: "Áo khoác linen nhẹ", category: "Áo khoác", image: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=80", price: 1290000, comparePrice: 1590000, discount: 19, sold: 184, badge: "MỚI", inStock: true },
+  { id: "s2", name: "Áo len dáng ôm", category: "Lớp phối", image: "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1512436991641-6745cdb1723f?auto=format&fit=crop&w=900&q=80", price: 890000, comparePrice: 1190000, discount: 25, sold: 142, badge: "HOT", inStock: true },
+  { id: "s3", name: "Áo khoác trench mềm", category: "Cơ bản", image: "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80", price: 1090000, comparePrice: 1390000, discount: 21, sold: 267, badge: "GIẢM GIÁ", inStock: true },
+  { id: "s4", name: "Túi tote tối giản", category: "Phụ kiện", image: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=80", price: 760000, comparePrice: 920000, discount: 17, sold: 92, badge: "MỚI", inStock: true },
+  { id: "s5", name: "Áo khoác tiện dụng đô thị", category: "Áo khoác", image: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80", price: 1490000, comparePrice: 1790000, discount: 16, sold: 221, badge: "HOT", inStock: true },
+  { id: "s6", name: "Túi xách sang trọng", category: "Phụ kiện", image: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1523170335258-f5ed11844a49?auto=format&fit=crop&w=900&q=80", price: 1160000, comparePrice: 1380000, discount: 15, sold: 111, badge: "GIẢM GIÁ", inStock: true },
+  { id: "s7", name: "Áo sơ mi hiện đại", category: "Nam", image: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=900&q=80", price: 940000, comparePrice: 1120000, discount: 16, sold: 88, badge: "MỚI", inStock: false },
+  { id: "s8", name: "Bộ knit studio", category: "Bộ sưu tập", image: "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=900&q=80", hoverImage: "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=900&q=80", price: 1360000, comparePrice: 1640000, discount: 17, sold: 154, badge: "MỚI", inStock: true }
 ];
 
 
@@ -123,7 +118,8 @@ function mapApiProduct(product = {}) {
     discount: salePrice && price > salePrice
       ? Math.round(((price - salePrice) / price) * 100)
       : 0,
-    rating: Number(product.ratingAverage ?? product.rating_average ?? product.rating ?? 4.8),
+    rating: product.ratingAverage ?? product.rating_average ?? product.rating ?? null,
+    ratingCount: Number(product.ratingCount ?? product.rating_count ?? 0),
     sold: Number(product.sold ?? product.soldCount ?? product.sold_count ?? 0),
     soldCount: Number(product.sold ?? product.soldCount ?? product.sold_count ?? 0),
     sold_count: Number(product.sold ?? product.soldCount ?? product.sold_count ?? 0),
@@ -535,12 +531,6 @@ function createPremiumHomepageMarkup(products = productCatalog, categories = [])
       ${createCustomerReviewsSection({
     title: "Đánh giá",
     description: "Trải nghiệm được thiết kế để cảm giác trực quan, tinh tế và đáng tin cậy.",
-    reviews: [
-      { name: "Mina Lee", role: "Biên tập phong cách", content: "Trải nghiệm thật sự được chăm chút như chính những sản phẩm mình đang mua.", rating: 5 },
-      { name: "Noah Kim", role: "Khách hàng thường xuyên", content: "Mọi thứ dễ duyệt và cảm giác sang trọng vẫn được giữ nguyên từ đầu đến cuối.", rating: 5 },
-      { name: "Alicia Tran", role: "Giám đốc sáng tạo", content: "Một cửa hàng được thiết kế vừa thư thái vừa giúp chọn lựa sản phẩm trở nên dễ dàng.", rating: 5 },
-      { name: "Jules Carter", role: "Người mua cao cấp", content: "Cách kể chuyện về sản phẩm và bố cục đều đẹp, trực quan và dễ hiểu.", rating: 5 }
-    ]
   })}
     </section>
 

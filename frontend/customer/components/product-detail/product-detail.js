@@ -1,6 +1,7 @@
 import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261202-instant-cart-v1";
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
+import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-reviews-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -90,6 +91,7 @@ function renderProductCore(target, product, verified, options) {
   if (core) {
     initProductDetailInteractions(core, product, { ...options, verified });
     initProductGrid(core);
+    initProductReviews(target, product.id);
   }
 }
 
@@ -121,8 +123,6 @@ function createProductDetailMarkup(product, verified = false) {
   const displayPrice = getInitialProductPrice(product, selectableVariants);
   const activePrice = displayPrice.activePrice;
   const comparePrice = displayPrice.comparePrice;
-  const rating = Number(product.rating_average ?? product.ratingAverage ?? product.rating ?? 4.8);
-  const reviews = Array.isArray(product.reviews) ? product.reviews : [];
   const colors = getVariantColors(product, selectableVariants);
   const variantLabels = getVariantLabels(product);
   const hasVariantSizes = selectableVariants.some((variant) => String(variant.size || "").trim());
@@ -206,19 +206,9 @@ function createProductDetailMarkup(product, verified = false) {
               : `<span class="ds-tag">Chưa có thẻ</span>`}
           </div>
         </div>
-
-        <div class="product-detail-reviews">
-          <h2>Đánh giá</h2>
-          <div class="product-rating" aria-label="Đánh giá ${rating} trên 5">
-            <span>${renderStars(rating)}</span>
-            <small>${rating ? rating.toFixed(1) : "Chưa có đánh giá"}</small>
-          </div>
-          ${reviews.length
-            ? reviews.map(createReviewItem).join("")
-            : `<p>Chưa có dữ liệu đánh giá cho sản phẩm này.</p>`}
-        </div>
       </article>
     </section>
+    ${createProductReviewsSection(product.id)}
   `;
 }
 
@@ -275,15 +265,6 @@ function createOptionGroup(label, name, options) {
         `).join("")}
       </div>
     </div>
-  `;
-}
-
-function createReviewItem(review) {
-  return `
-    <article class="product-detail-review">
-      <strong>${escapeHtml(review.name || review.customerName || "Khách hàng")}</strong>
-      <p>${escapeHtml(review.content || review.comment || "")}</p>
-    </article>
   `;
 }
 
@@ -758,7 +739,8 @@ function mapRelatedProduct(product = {}) {
     price: salePrice || price,
     comparePrice: salePrice ? price : null,
     discount: salePrice && price > salePrice ? Math.round(((price - salePrice) / price) * 100) : 0,
-    rating: Number(product.ratingAverage ?? product.rating_average ?? product.rating ?? 4.8),
+    rating: product.ratingAverage ?? product.rating_average ?? product.rating ?? null,
+    ratingCount: Number(product.ratingCount ?? product.rating_count ?? 0),
     sold: Number(product.sold || 0),
     badge: salePrice ? "GIẢM GIÁ" : "MỚI",
     inStock: Number(product.stock || 0) > 0,
@@ -827,10 +809,6 @@ function formatCurrency(value) {
   }).format(value || 0);
 }
 
-function renderStars(rating) {
-  const full = Math.max(0, Math.min(5, Math.round(rating || 0)));
-  return "&#9733;".repeat(full) + "&#9734;".repeat(5 - full);
-}
 
 function escapeHtml(value) {
   return String(value ?? "")

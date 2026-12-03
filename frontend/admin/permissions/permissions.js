@@ -9,6 +9,7 @@ export const PERMISSIONS = Object.freeze({
   PRODUCT_CREATE: "product:create",
   PRODUCT_UPDATE: "product:update",
   PRODUCT_DELETE: "product:delete",
+  REVIEW_MANAGE: "review:manage",
   USER_VIEW: "user:view",
   USER_UPDATE: "user:update",
   USER_MANAGE: "user:manage",

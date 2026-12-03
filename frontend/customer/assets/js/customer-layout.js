@@ -22,6 +22,7 @@ import {
   setCheckoutAttemptStatus
 } from "./checkout-idempotency.js?v=20261202-checkout-intent-v4";
 import { buildOrderTimeline } from "./order-timeline.js";
+import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-reviews-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
@@ -1526,7 +1527,8 @@ function mapApiProductForCard(product = {}) {
     price,
     comparePrice: hasSalePrice ? originalPrice : null,
     discount: hasSalePrice && originalPrice > 0 ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0,
-    rating: Number(product.ratingAverage ?? product.rating_average ?? product.rating ?? 4.8),
+    rating: product.ratingAverage ?? product.rating_average ?? product.rating ?? null,
+    ratingCount: Number(product.ratingCount ?? product.rating_count ?? 0),
     sold: Number(product.sold || 0),
     badge: hasSalePrice ? "GIẢM GIÁ" : "SẢN PHẨM",
     inStock: Number(product.stock || 0) > 0,
@@ -5305,7 +5307,9 @@ async function renderOrderDetailPage(orderId, options = {}) {
                     </div>
                     <div class="customer-order-item-meta">
                       <span>${formatCurrency(item.totalPrice || 0)}</span>
+                      ${item.size || item.color ? `<span>${escapeHtml([item.size, item.color].filter(Boolean).join(" · "))}</span>` : ""}
                     </div>
+                    ${!options.previewOnly && String(order.status).toLowerCase() === "completed" ? `<div class="customer-order-item-review"><button class="customer-button secondary" type="button" data-order-item-review="${escapeHtml(item.id)}" data-review-product-name="${escapeHtml(item.productName || "Sản phẩm")}" disabled>Đang kiểm tra đánh giá…</button></div>` : ""}
                   </div>
                 </article>
               `).join("") : `<div class="customer-empty-state"><p>Không có sản phẩm nào trong đơn hàng này.</p></div>`}
@@ -5356,6 +5360,7 @@ async function renderOrderDetailPage(orderId, options = {}) {
     bindOrderPaymentButtons(layoutState.main);
     bindCustomerOrderReceived(layoutState.main, order.id || orderId);
     bindCustomerOrderCancel(layoutState.main, order.id || orderId);
+    bindCustomerOrderReviews(layoutState.main);
     if (!options.previewOnly && cachedPreview?.orderId === cleanOrderId && cachedPreview.accountId === getCheckoutAccountId()) {
       layoutState.orderDetailPreview = null;
     }
@@ -5409,6 +5414,48 @@ function bindCustomerOrderReceived(root, orderId = null) {
       const id = event.currentTarget.dataset.orderReceived || orderId;
       openCustomerOrderReceivedModal(id);
     });
+  });
+}
+
+function bindCustomerOrderReviews(root) {
+  root?.querySelectorAll("[data-order-item-review]").forEach((button) => {
+    if (button.dataset.reviewBound === "true") return;
+    button.dataset.reviewBound = "true";
+    const refresh = async () => {
+      try {
+        const response = await customerApi(`/reviews/order-items/${encodeURIComponent(button.dataset.orderItemReview)}`);
+        const item = response?.data?.item;
+        if (!item) throw new Error("Không tìm thấy sản phẩm trong đơn hàng.");
+        button.dataset.reviewId = item.reviewId || "";
+        button.dataset.reviewRating = item.rating || "5";
+        button.dataset.reviewComment = item.comment || "";
+        button.textContent = item.reviewId ? "Đã đánh giá · Chỉnh sửa" : "Đánh giá sản phẩm";
+        button.disabled = !item.reviewId && !item.eligible;
+        button.title = button.disabled ? "Chỉ đánh giá được khi đơn hàng đã hoàn tất." : "";
+      } catch (error) {
+        button.textContent = "Không tải được trạng thái đánh giá";
+        button.disabled = true;
+        button.title = error.message || "Thử tải lại trang.";
+      }
+    };
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await openProductReviewDialog({
+          orderDetailId: button.dataset.orderItemReview,
+          reviewId: button.dataset.reviewId || null,
+          rating: button.dataset.reviewRating || 5,
+          comment: button.dataset.reviewComment || "",
+          productName: button.dataset.reviewProductName,
+          onSaved: refresh
+        });
+      } catch (error) {
+        button.title = error.message || "Không mở được biểu mẫu đánh giá.";
+      } finally {
+        if (button.isConnected) button.disabled = false;
+      }
+    });
+    refresh();
   });
 }
 
@@ -6348,7 +6395,8 @@ function mapWishlistProductForCard(product = {}) {
     price,
     comparePrice: discount > 0 ? originalPrice : null,
     discount,
-    rating: Number(product.ratingAverage ?? product.rating_average ?? product.rating ?? 4.8),
+    rating: product.ratingAverage ?? product.rating_average ?? product.rating ?? null,
+    ratingCount: Number(product.ratingCount ?? product.rating_count ?? 0),
     sold: Number(product.sold || 0),
     badge: discount > 0 ? "GIẢM GIÁ" : "YÊU THÍCH",
     inStock: Number(product.stock || product.stock_qty || product.quantity || 0) > 0,

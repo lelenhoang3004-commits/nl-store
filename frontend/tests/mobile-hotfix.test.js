@@ -67,7 +67,8 @@ test("homepage flash sale pagination renders products on every page", async () =
       salePrice: 150000,
       stock: 8,
       sold: index + 1,
-      ratingAverage: 4.8
+      ratingAverage: null,
+      ratingCount: 0
     }));
     await context.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
       const url = new URL(route.request().url());

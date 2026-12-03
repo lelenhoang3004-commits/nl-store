@@ -8,7 +8,8 @@ const defaultProduct = {
   price: 1290000,
   comparePrice: 1590000,
   discount: 19,
-  rating: 4.8,
+  rating: null,
+  ratingCount: 0,
   sold: 184,
   badge: "MỚI",
   inStock: true,
@@ -31,7 +32,8 @@ export function normalizeProductCardData(product = {}) {
     price: product.price ?? defaultProduct.price,
     comparePrice: product.comparePrice ?? defaultProduct.comparePrice,
     discount: product.discount ?? defaultProduct.discount,
-    rating: Number(product.rating_average ?? product.ratingAverage ?? product.rating ?? defaultProduct.rating),
+    rating: product.rating_average ?? product.ratingAverage ?? product.rating ?? null,
+    ratingCount: Number(product.rating_count ?? product.ratingCount ?? 0),
     sold: product.sold ?? defaultProduct.sold,
     badge: product.badge ?? defaultProduct.badge,
     inStock: product.inStock ?? defaultProduct.inStock,
@@ -95,9 +97,8 @@ export function createProductCard(product) {
           <span class="product-stock ${stockState.className}">${stockLabel}</span>
         </div>
         <h3><a href="#product-detail/${item.id}">${escapeHtml(item.name)}</a></h3>
-        <div class="product-rating" aria-label="Đánh giá ${item.rating} trên 5">
-          <span>${renderStars(item.rating)}</span>
-          <small>${item.rating.toFixed(1)}</small>
+        <div class="product-rating${item.ratingCount ? " has-reviews" : " no-reviews"}" aria-label="${item.ratingCount ? `Đánh giá ${Number(item.rating).toFixed(2)} trên 5, ${item.ratingCount} lượt` : "Chưa có đánh giá"}">
+          ${item.ratingCount ? `<span>${renderStars(Number(item.rating))}</span><small>${Number(item.rating).toFixed(2)} · ${item.ratingCount}</small>` : `<small>Chưa có đánh giá</small>`}
         </div>
         <div class="product-price-row">
           <div class="product-price-group">

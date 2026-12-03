@@ -360,7 +360,7 @@ test("admin product create opens immediately and saves without changing the butt
     assert.equal(await submit.getAttribute("aria-busy"), "true");
     assert.equal((await submit.textContent()).trim(), label);
     assert.equal(await submit.locator(".fa-spinner, .loading-spinner").count(), 0);
-    assert.equal(createPayload.rating_average, undefined, "an omitted optional rating should use the backend/database default");
+    assert.equal(createPayload.rating_average, undefined, "product forms cannot assign customer review scores");
 
     releaseCreate();
     await page.locator(".toast-success").waitFor({ state: "visible" });

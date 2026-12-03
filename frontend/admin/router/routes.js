@@ -51,6 +51,7 @@ const pages = {
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
   products: lazyRoute(() => import("../products/products.js"), "createProductsPage", "initProductsPage"),
+  reviews: lazyRoute(() => import("../reviews/reviews.js"), "createReviewsPage", "initReviewsPage"),
   users: lazyRoute(() => import("../users/users.js"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
@@ -149,6 +150,16 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.PRODUCT_VIEW],
     render: pages.products.render,
     init: pages.products.init
+  },
+  {
+    path: "reviews",
+    title: "Quản lý đánh giá",
+    breadcrumb: "Quản lý đánh giá",
+    menuKey: "reviews",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.REVIEW_MANAGE],
+    render: pages.reviews.render,
+    init: pages.reviews.init
   },
   {
     path: "products/:id",
