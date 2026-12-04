@@ -5,8 +5,8 @@ import { createFeaturedProductsSection, initFeaturedProductsSection } from "../c
 import { createNewArrivalSection, initNewArrivalSection } from "../components/new-arrival/new-arrival.js?v=20261203-rating-trim-v1";
 import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js?v=20261203-rating-trim-v1";
 import { createCategoryShowcaseSection } from "../components/category-showcase/category-showcase.js";
-import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js?v=20261202-scroll-performance-v1";
-import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261204-independent-reviews-v2";
+import { createBrandShowcaseSection, initBrandShowcaseSection } from "../components/brand-showcase/brand-showcase.js?v=20261204-no-duplicate-items-v1";
+import { createCustomerReviewsSection, initCustomerReviewsSection } from "../components/customer-reviews/customer-reviews.js?v=20261204-no-duplicate-items-v1";
 import { getCachedPublicJson } from "../assets/js/public-catalog-cache.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (

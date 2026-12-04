@@ -1,5 +1,3 @@
-import { initVisibleMarquee } from "../visible-marquee.js";
-
 export function createBrandShowcaseSection(options = {}) {
   const {
     title = "Thương hiệu nổi bật",
@@ -20,7 +18,6 @@ export function createBrandShowcaseSection(options = {}) {
       <div class="brand-showcase-slider" data-brand-showcase-slider>
         <div class="brand-showcase-track" data-brand-showcase-track>
           ${items.map(createBrandCard).join("")}
-          ${items.length > 1 ? items.map(createBrandCard).join("") : ""}
         </div>
       </div>
     </section>
@@ -39,7 +36,6 @@ export function initBrandShowcaseSection(root = document) {
     slider.innerHTML = '<p class="brand-showcase-empty">Thương hiệu đang được cập nhật.</p>';
     return;
   }
-  return initVisibleMarquee({ slider, track, speed: 0.45 });
 }
 
 function createBrandCard(brand) {

@@ -1,5 +1,3 @@
-import { initVisibleMarquee } from "../visible-marquee.js";
-
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL || "https://nl-store.onrender.com/api/v1";
 
 export function createCustomerReviewsSection(options = {}) {
@@ -23,8 +21,7 @@ export async function initCustomerReviewsSection(root = document) {
     const payload = await response.json(); const reviews = payload?.data?.reviews || [];
     if (!reviews.length) { track.innerHTML = `<div class="customer-review-empty">Chưa có đánh giá từ khách hàng.</div>`; slider.classList.add("is-empty"); return; }
     const cards = reviews.map(createReviewCard).join("");
-    track.innerHTML = `${cards}${cards}`;
-    initVisibleMarquee({ slider, track, speed: 0.35 });
+    track.innerHTML = cards;
   } catch { track.innerHTML = `<div class="customer-review-empty">Chưa có đánh giá từ khách hàng.</div>`; slider.classList.add("is-empty"); }
 }
 

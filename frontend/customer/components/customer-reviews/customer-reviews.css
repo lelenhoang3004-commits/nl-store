@@ -9,15 +9,15 @@
 }
 
 .customer-reviews-slider {
-  overflow: hidden;
+  overflow: visible;
   padding: 6px 0;
 }
 
 .customer-reviews-track {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 14px;
-  width: max-content;
-  will-change: transform;
+  width: min(100%, 1200px);
 }
 
 .customer-review-card {
@@ -79,7 +79,11 @@
 }
 
 @media (max-width: 720px) {
+  .customer-reviews-track {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .customer-review-card {
-    min-width: 240px;
+    min-width: 0;
   }
 }

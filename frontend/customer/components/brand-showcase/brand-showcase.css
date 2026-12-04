@@ -9,15 +9,15 @@
 }
 
 .brand-showcase-slider {
-  overflow: hidden;
+  overflow: visible;
   padding: 8px 0;
 }
 
 .brand-showcase-track {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 220px));
   gap: 14px;
-  width: max-content;
-  will-change: transform;
+  width: 100%;
 }
 
 .brand-showcase-item {
@@ -61,6 +61,6 @@
 
 @media (max-width: 720px) {
   .brand-showcase-item {
-    min-width: 150px;
+    min-width: 0;
   }
 }
