@@ -10,6 +10,7 @@ import { authorizeRoles } from "../middleware/role.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
 import {
   validateAddCartItemRequest,
+  validateAddCartItemsBundleRequest,
   validateBulkDeleteCartItemsRequest,
   validateCheckoutRequest,
   validateCartSelectionRequest,
@@ -22,6 +23,7 @@ const cartController = new CartController();
 router.use(authenticate, authorizeRoles(AUTH_ROLES.CUSTOMER));
 
 router.get("/", cartController.show);
+router.post("/items/bundle", validateRequest(validateAddCartItemsBundleRequest), cartController.addItems);
 router.post("/items", validateRequest(validateAddCartItemRequest), cartController.addItem);
 router.post("/checkout", validateRequest(validateCheckoutRequest), cartController.checkout);
 router.patch("/items/select-all", validateRequest(validateCartSelectionRequest), cartController.selectAll);

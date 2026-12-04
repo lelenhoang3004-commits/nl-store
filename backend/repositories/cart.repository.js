@@ -183,14 +183,14 @@ export class CartRepository extends BaseRepository {
     }, new Map());
   }
 
-  async findItemByVariantKey(cartId, variantKey, connection = null) {
+  async findItemByVariantKey(cartId, variantKey, connection = null, forUpdate = false) {
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(
       `SELECT id, cart_id, product_id, variant_id, variant_key, size, color, product_name,
         product_sku, product_image_url, unit_price, quantity, total_price, is_selected, created_at, updated_at
       FROM cart_items
       WHERE cart_id = ? AND variant_key = ?
-      LIMIT 1`,
+      LIMIT 1 ${forUpdate ? "FOR UPDATE" : ""}`,
       [cartId, variantKey]
     );
 

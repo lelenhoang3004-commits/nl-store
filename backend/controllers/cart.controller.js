@@ -32,6 +32,12 @@ export class CartController extends BaseController {
     }, "Product added to cart.", 201);
   });
 
+  addItems = asyncHandler(async (request, response) => {
+    const cart = await this.service.addItems(request.user.id, request.body);
+
+    return this.sendSuccess(response, { cart }, "Outfit added to cart.", 201);
+  });
+
   updateItem = asyncHandler(async (request, response) => {
     const cart = await this.service.updateItemQuantity(request.user.id, request.params.itemId, request.body.quantity);
 

@@ -6,7 +6,7 @@ import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
 import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
-import { validateChatbotAdminConfigRequest, validateChatbotMessageRequest } from "../validators/chatbot.validator.js";
+import { validateChatbotAdminConfigRequest, validateChatbotMessageRequest, validateStylistRecommendationRequest } from "../validators/chatbot.validator.js";
 import { ApiResponse } from "../utils/api-response.util.js";
 
 const router = Router();
@@ -23,6 +23,13 @@ const chatbotRateLimiter = rateLimit({
       .json(ApiResponse.error("Bạn gửi tin nhắn hơi nhanh. Vui lòng thử lại sau ít phút.", "CHATBOT_RATE_LIMIT_EXCEEDED", null, 429));
   }
 });
+
+router.post(
+  "/stylist/recommend",
+  chatbotRateLimiter,
+  validateRequest(validateStylistRecommendationRequest),
+  chatbotController.stylistRecommend
+);
 
 router.post(
   "/message",

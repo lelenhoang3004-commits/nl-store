@@ -76,6 +76,20 @@ export class ChatbotRepository extends BaseRepository {
     return rows.map(mapProduct);
   }
 
+  async getActiveProductsForStyling(limit = 80) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 80, 1), 80);
+    const rows = await this.executeProductSelect(
+      `SELECT ${PRODUCT_COLUMNS}
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+      WHERE p.deleted_at IS NULL AND p.status = 'active'
+      ORDER BY CASE WHEN p.stock > 0 THEN 0 ELSE 1 END, p.sold DESC, p.created_at DESC
+      LIMIT ${safeLimit}`
+    );
+
+    return rows.map(mapProduct);
+  }
+
   async getNewProducts(limit = 5) {
     const rows = await this.executeProductSelect(
       `SELECT ${PRODUCT_COLUMNS}

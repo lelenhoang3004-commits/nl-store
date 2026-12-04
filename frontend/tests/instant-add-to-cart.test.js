@@ -179,7 +179,7 @@ test("non-variant adds are immediate, preserve repeated clicks, and do not wait 
         initialCartReadGate.resolve();
         await page.waitForTimeout(80);
         const cachedCart = await page.evaluate(async () => {
-          const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+          const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
           return customerCart.getCachedCart();
         });
         assert.equal(cachedCart.totalQuantity, 2, "a stale empty GET cannot overwrite the confirmed adds");
@@ -260,7 +260,7 @@ test("a failed add restores the exact cached quantity and existing cart lines", 
   try {
     await page.goto(`${frontendServer.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
     const result = await page.evaluate(async (snapshot) => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
       customerCart.setCachedCart(snapshot);
       const operation = customerCart.beginOptimisticAdd({ productId: 11, quantity: 1 }, snapshot.product);
       const preview = customerCart.getCachedCart();
@@ -314,7 +314,7 @@ test("an add already sent for an old account cannot populate the next account's 
   try {
     await page.goto(`${frontendServer.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
     await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
       const operation = customerCart.beginOptimisticAdd({ productId: 11, quantity: 1 }, { name: "Old account item", price: 180000 });
       window.__queuedAccountAdd = customerCart.addItem({ productId: 11, quantity: 1 }, { optimisticOperation: operation }).catch((error) => error.code || "failed");
     });
@@ -324,7 +324,7 @@ test("an add already sent for an old account cannot populate the next account's 
     ]);
 
     const beforeSwitch = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
       return customerCart.getCachedCart()?.totalQuantity;
     });
     assert.equal(beforeSwitch, 1);
@@ -334,7 +334,7 @@ test("an add already sent for an old account cannot populate the next account's 
       window.dispatchEvent(new CustomEvent("fashion-customer-auth-changed", { detail: { reason: "login" } }));
     });
     const afterSwitch = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(afterSwitch?.totalQuantity || 0, 0);
@@ -344,7 +344,7 @@ test("an add already sent for an old account cannot populate the next account's 
     const oldAddResult = await page.evaluate(async () => await window.__queuedAccountAdd);
     assert.equal(oldAddResult.totalQuantity, 0, "the old account response is ignored for the active account");
     const afterOldResponse = await page.evaluate(async () => {
-      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href).href);
+      const { customerCart } = await import(new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href).href);
       return customerCart.getCachedCart();
     });
     assert.equal(afterOldResponse?.totalQuantity || 0, 0);

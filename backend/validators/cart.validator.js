@@ -35,6 +35,46 @@ export function validateAddCartItemRequest({ body }) {
   return createValidationResult(errors);
 }
 
+export function validateAddCartItemsBundleRequest({ body }) {
+  const errors = [];
+  const items = Array.isArray(body?.items) ? body.items : [];
+  if (!items.length || items.length > 12) {
+    errors.push(createValidationError("items", "items must contain between 1 and 12 entries.", "body", "CART_BUNDLE_INVALID"));
+    return createValidationResult(errors);
+  }
+
+  items.forEach((item = {}, index) => {
+    errors.push(...validateId(item.productId ?? item.product_id, {
+      required: true,
+      field: `items.${index}.productId`,
+      location: "body"
+    }).errors);
+    const quantity = Number(item.quantity || 1);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+      errors.push(createValidationError(`items.${index}.quantity`, "quantity must be an integer from 1 to 99.", "body", "INVALID_CART_QUANTITY"));
+    }
+    const variantId = item.variantId ?? item.variant_id;
+    if (!isEmpty(variantId) && String(variantId).length > 100) {
+      errors.push(createValidationError(`items.${index}.variantId`, "variantId must not exceed 100 characters.", "body", "INVALID_CART_VARIANT"));
+    }
+    const selectedImageUrl = item.selectedImageUrl ?? item.selected_image_url;
+    if (!isEmpty(selectedImageUrl) && (typeof selectedImageUrl !== "string" || selectedImageUrl.length > 2048)) {
+      errors.push(createValidationError(`items.${index}.selectedImageUrl`, "selectedImageUrl is invalid.", "body", "INVALID_CART_SELECTED_IMAGE"));
+    }
+  });
+
+  if (body?.sourceLook != null) {
+    const source = body.sourceLook;
+    if (!source || typeof source !== "object" || Array.isArray(source)
+      || !/^[a-z0-9][a-z0-9_-]{1,119}$/.test(String(source.contentKey || "").trim().toLowerCase())
+      || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(source.lookKey || "").trim().toLowerCase())) {
+      errors.push(createValidationError("sourceLook", "sourceLook is invalid.", "body", "INVALID_MIX_MATCH_SOURCE"));
+    }
+  }
+
+  return createValidationResult(errors);
+}
+
 export function validateUpdateCartItemRequest({ body }) {
   const errors = [];
   const quantity = Number(body.quantity);

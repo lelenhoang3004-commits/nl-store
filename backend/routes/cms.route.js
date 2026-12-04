@@ -1,5 +1,10 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { CmsController } from "../controllers/cms.controller.js";
+import { validateRequest } from "../middleware/validate-request.middleware.js";
+import { validateMixMatchEventRequest } from "../validators/cms.validator.js";
 const router = Router(); const controller = new CmsController();
+const mixMatchEventLimiter = rateLimit({ windowMs: 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false });
 router.get("/", controller.publicList);
+router.post("/mix-match/events", mixMatchEventLimiter, validateRequest(validateMixMatchEventRequest), controller.mixMatchEvent);
 export default router;

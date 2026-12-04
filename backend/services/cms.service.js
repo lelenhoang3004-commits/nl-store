@@ -2,7 +2,7 @@ import { databaseClient } from "../utils/database.util.js";
 import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { AppError } from "../utils/app-error.util.js";
 
-const TYPES = new Set(["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer"]);
+const TYPES = new Set(["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer", "mix_match_collection"]);
 const STATUSES = new Set(["draft", "published", "archived"]);
 const pool = () => databaseClient.getPool();
 
@@ -16,6 +16,95 @@ export class CmsService {
       FROM cms_contents WHERE status = 'published' AND (starts_at IS NULL OR starts_at <= NOW())
       AND (ends_at IS NULL OR ends_at > NOW()) ${typeSql} ORDER BY sort_order ASC, id ASC`, params);
     return rows.map(normalizeRow);
+  }
+
+  async recordMixMatchEvent({ action, contentKey, lookKey }) {
+    if (action !== "view") throw invalid("Sự kiện phối đồ không hợp lệ.");
+    const safeContentKey = String(contentKey || "").trim().toLowerCase();
+    const safeLookKey = String(lookKey || "").trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9_-]{1,119}$/.test(safeContentKey) || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(safeLookKey)) {
+      throw invalid("Mã bộ phối không hợp lệ.");
+    }
+    const [rows] = await pool().execute(
+      `SELECT content_json AS content FROM cms_contents
+       WHERE content_key = ? AND content_type = 'mix_match_collection' AND status = 'published'
+         AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at > NOW())
+       LIMIT 1`,
+      [safeContentKey]
+    );
+    if (!rows[0]) throw new AppError("Không tìm thấy bộ phối đang hiển thị.", 404, "MIX_MATCH_LOOK_NOT_FOUND");
+    const content = parseJson(rows[0].content);
+    const looks = Array.isArray(content?.looks) ? content.looks : [{ key: "main", productIds: content?.productIds || [] }];
+    if (!looks.some((look, index) => normalizeLookKey(look, index) === safeLookKey)) {
+      throw new AppError("Không tìm thấy bộ phối đang hiển thị.", 404, "MIX_MATCH_LOOK_NOT_FOUND");
+    }
+    await auditLogRepository.recordEvent({
+      actorRole: "GUEST",
+      module: "mix_match",
+      action: "mix_match.view",
+      entityType: "lookbook",
+      entityLabel: `${safeContentKey}:${safeLookKey}`,
+      summary: "Khách đã xem bộ phối mẫu."
+    });
+    return { recorded: true };
+  }
+
+  async getMixMatchStats() {
+    const [contentRows] = await pool().execute(
+      `SELECT id, content_key AS contentKey, title, content_json AS content, status
+       FROM cms_contents WHERE content_type = 'mix_match_collection' ORDER BY sort_order, id`
+    );
+    const [eventRows] = await pool().execute(
+      `SELECT entity_label AS entityLabel, action_code AS action, COUNT(*) AS total
+       FROM audit_logs WHERE module_key = 'mix_match'
+         AND action_code IN ('mix_match.view', 'mix_match.add_cart')
+       GROUP BY entity_label, action_code`
+    );
+    const eventCounts = new Map(eventRows.map((row) => [`${row.entityLabel}|${row.action}`, Number(row.total || 0)]));
+    const collections = [];
+
+    for (const row of contentRows) {
+      const content = parseJson(row.content);
+      const looks = Array.isArray(content?.looks) ? content.looks : [{ key: "main", name: row.title, productIds: content?.productIds || [] }];
+      const stats = [];
+      for (const [index, look] of looks.entries()) {
+        const key = normalizeLookKey(look, index);
+        const productIds = [...new Set(lookProductIds(look)
+          .map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 12);
+        let ordersContainingLook = 0;
+        if (productIds.length) {
+          const marks = productIds.map(() => "?").join(",");
+          const [purchaseRows] = await pool().execute(
+            `SELECT COUNT(*) AS total FROM (
+               SELECT od.order_id FROM order_details od
+               INNER JOIN orders o ON o.id = od.order_id AND o.deleted_at IS NULL
+               WHERE od.product_id IN (${marks})
+                 AND LOWER(COALESCE(o.status, '')) NOT IN ('cancelled', 'refunded', 'failed')
+               GROUP BY od.order_id HAVING COUNT(DISTINCT od.product_id) = ?
+             ) matched_orders`,
+            [...productIds, productIds.length]
+          );
+          ordersContainingLook = Number(purchaseRows[0]?.total || 0);
+        }
+        const eventKey = `${row.contentKey}:${key}`;
+        stats.push({
+          key,
+          name: String(look?.name || look?.title || row.title).slice(0, 220),
+          views: eventCounts.get(`${eventKey}|mix_match.view`) || 0,
+          addToCart: eventCounts.get(`${eventKey}|mix_match.add_cart`) || 0,
+          ordersContainingLook,
+          purchaseCountAvailable: productIds.length > 0
+        });
+      }
+      collections.push({
+        id: Number(row.id),
+        contentKey: row.contentKey,
+        title: row.title,
+        status: row.status,
+        looks: stats
+      });
+    }
+    return { collections };
   }
 
   async listAdmin(query = {}) {
@@ -76,6 +165,13 @@ function normalizePayload(raw = {}) {
 }
 function sqlValues(d) { return [d.contentKey, d.type, d.title, d.subtitle, d.body, d.imageUrl, d.linkUrl, d.content, d.status, d.startsAt, d.endsAt, d.sortOrder]; }
 function normalizeRow(row) { if (!row) return null; let content = row.content_json ?? row.content ?? null; if (typeof content === "string") { try { content = JSON.parse(content); } catch { content = null; } } return { id: Number(row.id), contentKey: row.contentKey || row.content_key, type: row.type || row.content_type, title: row.title || "", subtitle: row.subtitle || null, body: row.body || null, imageUrl: row.imageUrl || row.image_url || null, linkUrl: row.linkUrl || row.link_url || null, content, status: row.status, startsAt: row.startsAt || row.starts_at || null, endsAt: row.endsAt || row.ends_at || null, sortOrder: Number(row.sortOrder ?? row.sort_order ?? 0), updatedAt: row.updated_at || row.updatedAt || null }; }
+function parseJson(value) { if (!value) return {}; if (typeof value === "object") return value; try { return JSON.parse(value) || {}; } catch { return {}; } }
+function normalizeLookKey(look, index) { return String(look?.key || look?.slug || (index === 0 ? "main" : `look-${index + 1}`)).trim().toLowerCase().slice(0, 64); }
+function lookProductIds(look = {}) {
+  if (Array.isArray(look.productIds)) return look.productIds;
+  if (Array.isArray(look.items)) return look.items.map((item) => typeof item === "number" ? item : item?.productId ?? item?.product_id).filter(Boolean);
+  return [];
+}
 function containsUnsafeKey(value, depth = 0) { if (!value || typeof value !== "object") return false; if (depth > 24) return true; return Object.entries(value).some(([key, child]) => /^(html|rawhtml|markup|script|style|javascript)$/i.test(key) || containsUnsafeKey(child, depth + 1)); }
 function safeUrl(value, image) { const textValue = String(value || "").trim(); if (!textValue) return null; if (/^(\/|#)/.test(textValue) && !textValue.startsWith("//")) return textValue.slice(0, 1000); try { const url = new URL(textValue); if (!/^(https?):$/.test(url.protocol)) throw new Error(); return url.toString().slice(0, image ? 1000 : 1000); } catch { throw invalid("Đường dẫn ảnh hoặc liên kết không hợp lệ."); } }
 function text(value, max, required = false) { const output = String(value || "").trim(); if (required && !output) throw invalid("Tiêu đề là bắt buộc."); return output ? output.slice(0, max) : null; }

@@ -1,5 +1,5 @@
 import { createValidationError, createValidationResult } from "./base.validator.js";
-const TYPES = ["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer"];
+const TYPES = ["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer", "mix_match_collection"];
 const STATUSES = ["draft", "published", "archived"];
 export function validateCmsBody({ body }) {
   const errors = [];
@@ -11,3 +11,10 @@ export function validateCmsBody({ body }) {
   return createValidationResult(errors);
 }
 export function validateCmsId({ params }) { return createValidationResult(/^[1-9]\d*$/.test(String(params.id || "")) ? [] : [createValidationError("id", "id is invalid.", "params")]); }
+export function validateMixMatchEventRequest({ body }) {
+  const errors = [];
+  if (body?.action !== "view") errors.push(createValidationError("action", "Only public view events can be recorded here."));
+  if (!/^[a-z0-9][a-z0-9_-]{1,119}$/.test(String(body?.contentKey || "").trim().toLowerCase())) errors.push(createValidationError("contentKey", "Content key is invalid."));
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(String(body?.lookKey || "").trim().toLowerCase())) errors.push(createValidationError("lookKey", "Look key is invalid."));
+  return createValidationResult(errors);
+}

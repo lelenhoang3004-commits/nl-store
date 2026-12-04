@@ -19,6 +19,11 @@ export class ChatbotController extends BaseController {
     return this.sendSuccess(response, result, "Chatbot reply generated.");
   });
 
+  stylistRecommend = asyncHandler(async (request, response) => {
+    const result = await this.service.recommendOutfit(request.body?.preferences || {});
+    return this.sendSuccess(response, result, "Stylist outfit recommendation generated.");
+  });
+
   stream = asyncHandler(async (request, response) => {
     const abortController = new AbortController();
     response.on("close", () => {

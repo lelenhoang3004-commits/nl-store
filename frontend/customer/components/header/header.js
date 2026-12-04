@@ -1,4 +1,4 @@
-import { createCustomerNavigation, initCustomerNavigation } from "../navigation/navigation.js";
+import { createCustomerNavigation, initCustomerNavigation } from "../navigation/navigation.js?v=20261206-mix-match-v1";
 import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
 
 let activeHeaderRoot = null;

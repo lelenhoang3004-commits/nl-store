@@ -8,6 +8,7 @@ import { validateCmsBody, validateCmsId } from "../validators/cms.validator.js";
 const router = Router(); const controller = new CmsController(); const roles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
 router.use(authenticate);
 router.get("/", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_VIEW] }), controller.adminList);
+router.get("/mix-match/stats", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_VIEW] }), controller.adminMixMatchStats);
 router.post("/", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsBody), controller.create);
 router.patch("/:id", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsId), validateRequest(validateCmsBody), controller.update);
 router.delete("/:id", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsId), controller.remove);

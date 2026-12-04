@@ -11,7 +11,8 @@ const navigationItems = [
   { label: "Trang chủ", href: "#home" },
   { label: "Hàng mới", href: "#new-arrival" },
   { label: "Bán chạy", href: "#best-seller" },
-  { label: "Thương hiệu", href: "#brand" }
+  { label: "Thương hiệu", href: "#brand" },
+  { label: "Phối đồ", href: "#mix-match" }
 ];
 
 const promoHighlights = [

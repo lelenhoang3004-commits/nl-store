@@ -212,7 +212,7 @@ test("a delayed cart response from a previous account cannot replace the current
     await initialCartRead;
     await page.waitForTimeout(50);
     const result = await page.evaluate(async () => {
-      const moduleUrl = new URL("./assets/js/customer-cart.js?v=20261205-logout-security-v1", location.href);
+      const moduleUrl = new URL("./assets/js/customer-cart.js?v=20261206-mix-match-v1", location.href);
       const { customerCart } = await import(moduleUrl.href);
       const oldAccountRequest = customerCart.load();
       localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 88, fullName: "Second Customer" }));

@@ -18,6 +18,7 @@ import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 import { logger } from "../utils/logger.util.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { FlashSaleService } from "./flash-sale.service.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 
 export class CartService extends BaseService {
   constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null) {
@@ -111,6 +112,88 @@ export class CartService extends BaseService {
         quantity: normalizedPayload.quantity,
         totalPrice: unitPrice * normalizedPayload.quantity
       }, connection);
+    });
+
+    return this.getCart(userId);
+  }
+
+  async addItems(userId, payload = []) {
+    const items = Array.isArray(payload) ? payload : payload?.items;
+    const sourceLook = Array.isArray(payload) ? null : payload?.sourceLook;
+    if (!Array.isArray(items) || !items.length || items.length > 12) {
+      throw new AppError("A complete outfit must contain between 1 and 12 items.", 422, "CART_BUNDLE_INVALID");
+    }
+
+    const combined = new Map();
+    for (const rawItem of items) {
+      const item = this.normalizeAddItemPayload(rawItem);
+      const key = [
+        item.productId,
+        item.variantId || "base",
+        String(item.size || "").toLowerCase(),
+        String(item.color || "").toLowerCase(),
+        String(item.selectedImageUrl || "")
+      ].join("|");
+      const existing = combined.get(key);
+      const quantity = Number(existing?.quantity || 0) + item.quantity;
+      this.normalizeQuantity(quantity);
+      combined.set(key, { ...item, quantity });
+    }
+
+    const normalizedItems = [...combined.values()];
+    const productIds = uniquePositiveIds(normalizedItems.map((item) => item.productId)).sort((a, b) => a - b);
+
+    await this.transactionRunner(async (connection) => {
+      const products = await this.repository.findProductsForUpdate(productIds, connection);
+      const variantsByProduct = new Map();
+      for (const productId of productIds) {
+        variantsByProduct.set(productId, await this.variantRepository.findByProductId(productId, {
+          connection,
+          forUpdate: true
+        }));
+      }
+
+      const cartId = await this.repository.createActiveCart(userId, connection);
+      for (const item of normalizedItems) {
+        const product = products.get(Number(item.productId));
+        const variants = variantsByProduct.get(Number(item.productId)) || [];
+        if (item.variantId && !variants.some((variant) => String(variant.id) === String(item.variantId))) {
+          throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
+        }
+        const variant = this.resolveVariant(variants, item, product);
+        const productImageUrl = variant
+          ? product.thumbnailUrl
+          : this.resolveProductImage(product, item.selectedImageUrl);
+        const variantKey = createVariantKey({ ...item, size: variant?.size || item.size, color: variant?.color || item.color });
+        const existingItem = await this.repository.findItemByVariantKey(cartId, variantKey, connection, true);
+        const unitPrice = variant
+          ? Number(variant.salePrice ?? variant.price ?? product.salePrice ?? product.price)
+          : Number(product?.salePrice ?? product?.price ?? 0);
+        const nextQuantity = Number(existingItem?.quantity || 0) + item.quantity;
+
+        if (variant) this.ensureVariantCanBeAdded(variant, nextQuantity);
+        else this.ensureProductCanBeAdded(product, nextQuantity);
+
+        if (existingItem) {
+          await this.repository.updateItemQuantity(existingItem.id, nextQuantity, unitPrice, connection);
+          continue;
+        }
+
+        await this.repository.addItem(cartId, {
+          productId: product.id,
+          variantId: variant?.id || null,
+          variantKey,
+          size: variant?.size || null,
+          color: variant?.color || null,
+          productName: product.name,
+          productSku: variant?.sku || product.sku,
+          productImageUrl,
+          unitPrice,
+          quantity: item.quantity,
+          totalPrice: unitPrice * item.quantity
+        }, connection);
+      }
+      await recordMixMatchCartEvent(sourceLook, normalizedItems.map((item) => item.productId), connection);
     });
 
     return this.getCart(userId);
@@ -877,6 +960,46 @@ function uniquePositiveIds(ids) {
   return [...new Set(ids
     .map((id) => Number(id))
     .filter((id) => Number.isInteger(id) && id > 0))];
+}
+async function recordMixMatchCartEvent(sourceLook, productIds, connection) {
+  const contentKey = String(sourceLook?.contentKey || "").trim().toLowerCase();
+  const lookKey = String(sourceLook?.lookKey || "").trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9_-]{1,119}$/.test(contentKey) || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(lookKey)) return;
+  try {
+    const [rows] = await connection.execute(
+      `SELECT content_json AS content FROM cms_contents
+       WHERE content_key = ? AND content_type = 'mix_match_collection' AND status = 'published'
+         AND (starts_at IS NULL OR starts_at <= NOW()) AND (ends_at IS NULL OR ends_at > NOW())
+       LIMIT 1`,
+      [contentKey]
+    );
+    if (!rows[0]) return;
+    let content = rows[0].content || {};
+    if (typeof content === "string") {
+      try { content = JSON.parse(content) || {}; } catch { return; }
+    }
+    const looks = Array.isArray(content.looks) ? content.looks : [{ key: "main", productIds: content.productIds || [] }];
+    const selected = looks.find((look, index) => String(look?.key || look?.slug || (index === 0 ? "main" : `look-${index + 1}`)).toLowerCase() === lookKey);
+    if (!selected) return;
+    const configuredIds = Array.isArray(selected.productIds)
+      ? selected.productIds
+      : Array.isArray(selected.items)
+        ? selected.items.map((item) => typeof item === "number" ? item : item?.productId ?? item?.product_id)
+        : [];
+    const expected = uniquePositiveIds(configuredIds.map(Number));
+    const actual = uniquePositiveIds(productIds.map(Number));
+    if (!expected.length || expected.length !== actual.length || expected.some((id) => !actual.includes(id))) return;
+    await auditLogRepository.recordEvent({
+      actorRole: "CUSTOMER",
+      module: "mix_match",
+      action: "mix_match.add_cart",
+      entityType: "lookbook",
+      entityLabel: `${contentKey}:${lookKey}`,
+      summary: "Khách đã thêm đủ sản phẩm của bộ phối vào giỏ."
+    }, connection);
+  } catch {
+    // Analytics must not fail a valid cart update.
+  }
 }
 function normalizeRequiredString(value, message, code) {
   const normalizedValue = String(value || "").trim();

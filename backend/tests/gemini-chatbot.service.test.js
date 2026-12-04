@@ -201,3 +201,52 @@ test("redacts volunteered names, sizing measurements, birth dates, and Gemini ke
   assert.doesNotMatch(result, /Nguyễn Văn A|1m65|58kg|01\/02\/2000|AIza123/);
   assert.match(result, /tư vấn size/);
 });
+
+test("AI stylist only returns in-stock catalog products and passes its grounding instruction", async () => {
+  let request;
+  const products = [
+    { id: 1, name: "Áo thun", categoryName: "Áo", brand: "N&L", price: 200000, finalPrice: 200000, stock: 4, sold: 2, status: "active", thumbnailUrl: "/top.webp" },
+    { id: 2, name: "Quần jeans", categoryName: "Quần", brand: "N&L", price: 350000, finalPrice: 350000, stock: 3, sold: 1, status: "active", thumbnailUrl: "/pants.webp" }
+  ];
+  const service = new GeminiChatbotService({
+    fallbackService: { ...makeFallback(), repository: { getActiveProductsForStyling: async () => products } },
+    variantRepository: { async findByProductIds() { return new Map([[1, [{ id: 11, productId: 1, status: "active", stock: 4, size: "M", color: "Đen", price: 200000, sku: "TOP-M" }]]]); } },
+    apiKey: "test-key", enabled: true, freeTierConfirmed: true, usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async (parameters) => {
+      request = parameters;
+      return (async function* () { yield { text: '{"items":[{"productId":1,"variantId":11},{"productId":2}],"reason":"Phối áo và quần theo phong cách casual trong ngân sách.","alternatives":[]}' }; })();
+    })
+  });
+
+  const result = await service.recommendOutfit({ style: "casual", budget: 600000, colors: ["black"] });
+
+  assert.equal(result.aiUsed, true, JSON.stringify(result));
+  assert.deepEqual(result.items.map((item) => item.productId), [1, 2]);
+  assert.equal(result.items[0].stock, 4);
+  assert.equal(result.items[0].finalPrice, 200000);
+  assert.match(request.config.systemInstruction, /không đoán chất liệu/);
+  assert.equal(request.config.store, false);
+});
+
+test("AI stylist falls back to deterministic in-stock recommendations without consuming Gemini", async () => {
+  let generated = 0;
+  const products = [
+    { id: 1, name: "Áo thun basic", category_name: "Áo", brand: "N&L", price: 200000, finalPrice: 200000, stock: 4, sold: 2, status: "active" },
+    { id: 2, name: "Quần jeans", category_name: "Quần", brand: "N&L", price: 300000, finalPrice: 300000, stock: 3, sold: 1, status: "active" },
+    { id: 3, name: "Áo hết hàng", category_name: "Áo", brand: "N&L", price: 100000, finalPrice: 100000, stock: 0, sold: 20, status: "active" }
+  ];
+  const service = new GeminiChatbotService({
+    fallbackService: { ...makeFallback(), repository: { getActiveProductsForStyling: async () => products } },
+    variantRepository: { async findByProductIds() { return new Map(); } },
+    enabled: false, usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async () => { generated += 1; return (async function* () { yield { text: "{}" }; })(); })
+  });
+
+  const result = await service.recommendOutfit({ budget: 600000 });
+
+  assert.equal(result.aiUsed, false);
+  assert.equal(generated, 0);
+  assert.deepEqual(result.items.map((item) => item.productId), [1, 2]);
+  assert.ok(result.items.every((item) => item.stock > 0));
+  assert.ok(result.items.reduce((sum, item) => sum + item.finalPrice, 0) <= 600000);
+});

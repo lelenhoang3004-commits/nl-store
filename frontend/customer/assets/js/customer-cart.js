@@ -267,6 +267,31 @@ export const customerCart = {
     return request;
   },
 
+  addItems(items, sourceLook = null) {
+    const requestedAccountId = getAccountId();
+    const previous = cartAddQueues.get(requestedAccountId) || Promise.resolve();
+    const request = previous.catch(() => {}).then(async () => {
+      if (!customerAuth.isAuthenticated() || !requestedAccountId || requestedAccountId !== getAccountId()) {
+        const error = new Error("Vui lòng đăng nhập lại để thêm bộ phối vào giỏ hàng.");
+        error.code = "CART_ACCOUNT_CHANGED";
+        throw error;
+      }
+      const response = await customerApi("/cart/items/bundle", {
+        method: "POST",
+        body: { items, ...(sourceLook ? { sourceLook } : {}) }
+      });
+      cartMutationRevision += 1;
+      const confirmedCart = rememberCartAfterAdd(response.data.cart || createEmptyCart(), requestedAccountId);
+      return this.getCachedCart() || confirmedCart;
+    });
+    const queueBarrier = request.then(() => undefined, () => undefined);
+    cartAddQueues.set(requestedAccountId, queueBarrier);
+    queueBarrier.then(() => {
+      if (cartAddQueues.get(requestedAccountId) === queueBarrier) cartAddQueues.delete(requestedAccountId);
+    });
+    return request;
+  },
+
   async updateQuantity(itemId, quantity) {
     const requestedAccountId = getAccountId();
     const response = await customerApi(`/cart/items/${itemId}`, {

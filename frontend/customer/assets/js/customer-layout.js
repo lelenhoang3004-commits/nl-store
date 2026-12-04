@@ -1,6 +1,6 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20261203-customer-support-v1";
 import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-customer-support-v1";
-import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261203-header-refresh-v1";
+import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261206-mix-match-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-cms-flash-sales-v1";
@@ -10,7 +10,7 @@ import { customerAddressBook } from "./customer-address-book.js?v=20261205-logou
 import { resolveAdministrativeAddress } from "./administrative-address.js";
 import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
-import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261205-logout-security-v1";
+import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261206-mix-match-v1";
 import {
   clearCheckoutAttemptStatus,
   clearCheckoutIdempotencyKey,
@@ -1071,6 +1071,21 @@ function renderRoute() {
     if (route === "flash-sales") {
       currentRoute = route;
       void renderFlashSalesPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);
+      return;
+    }
+
+    if (route === "mix-match") {
+      currentRoute = route;
+      const routeGeneration = customerRouteGeneration;
+      void import("../../mix-match/mix-match.js?v=20261206-mix-match-v1")
+        .then(({ renderMixMatchPage }) => {
+          if (routeGeneration !== customerRouteGeneration || currentRoute !== "mix-match") return;
+          return renderMixMatchPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);
+        })
+        .catch((error) => {
+          console.error("[mix-match] Failed to open styling room.", error);
+          if (routeGeneration === customerRouteGeneration) layoutState.main.innerHTML = '<div class="customer-container"><p>Chưa thể mở phòng phối đồ. Vui lòng thử tải lại trang.</p></div>';
+        });
       return;
     }
 
@@ -7379,6 +7394,7 @@ function getRouteParam(hash = '') {
 function isAppRoute(route) {
   return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
     || route === 'flash-sales'
+    || route === 'mix-match'
     || POLICY_ROUTES.has(route)
     || route.startsWith('orders/')
     || route.startsWith('product-detail/')

@@ -51,3 +51,21 @@ export function validateChatbotAdminConfigRequest({ body }) {
   }
   return createValidationResult(errors);
 }
+
+export function validateStylistRecommendationRequest({ body }) {
+  const errors = [];
+  const styles = ["streetwear", "minimalist", "casual", "luxury", "office", "sporty", "dating"];
+  const occasions = ["daily", "office", "date", "travel", "sport", "event"];
+  const colors = ["black", "white", "blue", "navy", "red", "green", "beige", "brown", "pink", "gray"];
+  const preferences = body?.preferences || {};
+  if (!preferences || typeof preferences !== "object" || Array.isArray(preferences)) {
+    errors.push(createValidationError("preferences", "Preferences must be an object.", VALIDATION_LOCATIONS.BODY, "INVALID_TYPE"));
+    return createValidationResult(errors);
+  }
+  if (preferences.style != null && !styles.includes(String(preferences.style).toLowerCase())) errors.push(createValidationError("preferences.style", "Style is not supported.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+  if (preferences.occasion != null && !occasions.includes(String(preferences.occasion).toLowerCase())) errors.push(createValidationError("preferences.occasion", "Occasion is not supported.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+  if (preferences.budget != null && (!Number.isFinite(Number(preferences.budget)) || Number(preferences.budget) < 1 || Number(preferences.budget) > 50_000_000)) errors.push(createValidationError("preferences.budget", "Budget must be between 1 and 50,000,000 VND.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+  if (preferences.colors != null && (!Array.isArray(preferences.colors) || preferences.colors.length > 4 || preferences.colors.some((color) => !colors.includes(String(color).toLowerCase())))) errors.push(createValidationError("preferences.colors", "Choose up to four supported colors.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+  if (preferences.notes != null && (typeof preferences.notes !== "string" || preferences.notes.length > 200)) errors.push(createValidationError("preferences.notes", "Notes must be text under 200 characters.", VALIDATION_LOCATIONS.BODY, "MAX_LENGTH"));
+  return createValidationResult(errors);
+}
