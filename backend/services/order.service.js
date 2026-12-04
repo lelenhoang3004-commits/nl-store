@@ -495,6 +495,9 @@ function normalizeOrderItem(item) {
 
   return {
     productId: item.productId || null,
+    variantId: item.variantId || null,
+    size: item.size || null,
+    color: item.color || null,
     productName: String(item.productName).trim(),
     productSku: String(item.productSku).trim(),
     productImageUrl: item.productImageUrl ? String(item.productImageUrl).trim() : null,

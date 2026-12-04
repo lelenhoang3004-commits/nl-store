@@ -1,0 +1,20 @@
+<section class="suppliers-page" aria-labelledby="suppliers-title">
+  <header class="suppliers-hero">
+    <div><p class="suppliers-eyebrow">N&amp;L STORE · PROCUREMENT</p><h1 id="suppliers-title">Nhà cung cấp</h1><p>Quản lý đối tác, giá nhập và phiếu nhập kho trên cùng nguồn tồn kho của cửa hàng.</p></div>
+    <button type="button" class="suppliers-primary" data-supplier-create><i class="fa-solid fa-plus"></i> Thêm nhà cung cấp</button>
+  </header>
+  <section class="suppliers-stats" aria-label="Tổng quan nhà cung cấp">
+    <article><span class="is-blue"><i class="fa-solid fa-address-book"></i></span><div><small>Nhà cung cấp đang hợp tác</small><strong data-supplier-stat="activeSuppliers">—</strong><em data-supplier-total>Đang đồng bộ danh sách</em></div></article>
+    <article><span class="is-violet"><i class="fa-solid fa-boxes-stacked"></i></span><div><small>Giá trị hàng đã nhập</small><strong data-supplier-stat="totalReceivedValue">—</strong><em data-supplier-stat-sub="confirmedReceipts">Phiếu nhập đã xác nhận</em></div></article>
+    <article><span class="is-amber"><i class="fa-solid fa-file-invoice-dollar"></i></span><div><small>Công nợ nhà cung cấp</small><strong data-supplier-stat="outstandingDebt">—</strong><em data-supplier-stat-sub="draftReceipts">Phiếu nháp chờ xác nhận</em></div></article>
+    <article><span class="is-green"><i class="fa-solid fa-arrow-right-arrow-left"></i></span><div><small>Phiếu nhập đã ghi kho</small><strong data-supplier-stat="confirmedReceipts">—</strong><em>Tồn kho được cập nhật cùng giao dịch</em></div></article>
+  </section>
+  <section class="suppliers-card">
+    <div class="suppliers-tabs" role="tablist"><button type="button" class="is-active" data-supplier-tab="suppliers" role="tab" aria-selected="true">Đối tác cung ứng</button><button type="button" data-supplier-tab="receipts" role="tab" aria-selected="false">Phiếu nhập hàng</button></div>
+    <header class="suppliers-list-heading"><div><h2 data-list-title>Danh sách nhà cung cấp</h2><p data-list-description>Liên kết SKU, theo dõi giá nhập và công nợ theo từng đối tác.</p></div><div class="suppliers-actions"><button class="suppliers-secondary" type="button" data-supplier-export><i class="fa-regular fa-file-excel"></i> Xuất Excel</button><button class="suppliers-primary" type="button" data-receipt-create hidden><i class="fa-solid fa-file-circle-plus"></i> Tạo phiếu nhập</button></div></header>
+    <form class="suppliers-filters" data-supplier-filters><label class="suppliers-search"><i class="fa-solid fa-magnifying-glass"></i><input name="search" type="search" maxlength="150" placeholder="Tìm mã, nhà cung cấp, người liên hệ..."></label><label><span data-filter-label>Trạng thái hợp tác</span><select name="status"><option value="all">Tất cả</option><option value="active">Đang hợp tác</option><option value="inactive">Đã ngừng</option></select></label><button type="submit"><i class="fa-solid fa-filter"></i> Lọc</button></form>
+    <div class="suppliers-table-wrap"><table class="suppliers-table"><thead data-table-head><tr><th>Nhà cung cấp</th><th>Liên hệ</th><th>Sản phẩm</th><th>Giá trị nhập</th><th>Công nợ</th><th>Hợp tác</th><th></th></tr></thead><tbody data-table-body><tr><td colspan="7" class="suppliers-empty">Đang tải dữ liệu…</td></tr></tbody></table></div>
+    <nav class="suppliers-pagination" data-supplier-pagination aria-label="Phân trang nhà cung cấp"></nav>
+  </section>
+  <div data-supplier-modal-host></div>
+</section>

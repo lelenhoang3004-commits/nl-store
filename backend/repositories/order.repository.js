@@ -174,19 +174,38 @@ export class OrderRepository extends BaseRepository {
   async createDetails(orderId, items, connection = null) {
     const startedAt = Date.now();
 
+    const productIds = [...new Set(items.map((item) => Number(item.productId)).filter((id) => Number.isSafeInteger(id) && id > 0))];
+    const costsByProduct = new Map();
+    if (productIds.length) {
+      const [costRows] = await this.execute(
+        `SELECT p.id AS product_id, p.cost_price AS product_cost, pv.id AS variant_id, pv.cost_price AS variant_cost
+         FROM products p LEFT JOIN product_variants pv ON pv.product_id = p.id AND pv.deleted_at IS NULL
+         WHERE p.id IN (${productIds.map(() => "?").join(",")})`, productIds, connection
+      );
+      for (const row of costRows) {
+        const id = Number(row.product_id);
+        if (!costsByProduct.has(id)) costsByProduct.set(id, { product: row.product_cost == null ? null : Number(row.product_cost), variants: new Map() });
+        if (row.variant_id) costsByProduct.get(id).variants.set(Number(row.variant_id), row.variant_cost == null ? null : Number(row.variant_cost));
+      }
+    }
+
     for (const item of items) {
       await this.execute(
         `INSERT INTO order_details
-          (order_id, product_id, product_name, product_sku, product_image_url, quantity, unit_price, discount_amount, total_price)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            (order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color, quantity, unit_price, unit_cost_snapshot, discount_amount, total_price)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           orderId,
           item.productId,
           item.productName,
           item.productSku,
           item.productImageUrl,
+          item.variantId || null,
+          item.size || null,
+          item.color || null,
           item.quantity,
           item.unitPrice,
+          snapshotOrderCost(costsByProduct.get(Number(item.productId)), item.variantId),
           item.discountAmount,
           item.totalPrice
         ],
@@ -532,4 +551,10 @@ export class OrderRepository extends BaseRepository {
       ? connection.execute(sql, safeParams)
       : this.client.getPool().execute(sql, safeParams);
   }
+}
+
+function snapshotOrderCost(costEntry, variantId) {
+  if (!costEntry) return null;
+  const variantCost = Number(variantId) > 0 ? costEntry.variants.get(Number(variantId)) : null;
+  return variantCost ?? costEntry.product;
 }

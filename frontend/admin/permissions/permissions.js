@@ -11,6 +11,8 @@ export const PERMISSIONS = Object.freeze({
   PRODUCT_DELETE: "product:delete",
   INVENTORY_VIEW: "inventory:view",
   INVENTORY_MANAGE: "inventory:manage",
+  SUPPLIER_VIEW: "supplier:view",
+  SUPPLIER_MANAGE: "supplier:manage",
   SHIPPING_VIEW: "shipping:view",
   SHIPPING_MANAGE: "shipping:manage",
   RETURNS_VIEW: "returns:view",

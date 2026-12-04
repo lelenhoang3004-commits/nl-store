@@ -34,9 +34,13 @@ export function canAccessRoute(route, user = getCurrentUser()) {
     return false;
   }
 
-  return hasAllPermissions(route.permissions ?? [], user);
+  return route.permissionMode === "any"
+    ? hasAnyPermission(route.permissions ?? [], user)
+    : hasAllPermissions(route.permissions ?? [], user);
 }
 
 export function filterMenuByPermission(menuItems = [], user = getCurrentUser()) {
-  return menuItems.filter((item) => hasAllPermissions(item.permissions ?? [], user));
+  return menuItems.filter((item) => item.permissionMode === "any"
+    ? hasAnyPermission(item.permissions ?? [], user)
+    : hasAllPermissions(item.permissions ?? [], user));
 }

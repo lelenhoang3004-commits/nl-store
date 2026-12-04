@@ -48,6 +48,7 @@ const pages = {
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
+  suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
   shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-delivery-attempt-label-v1"), "createShippingPage", "initShippingPage"),
   orders: lazyRoute(() => import("../orders/orders.js"), "createOrdersPage", "initOrdersPage"),
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
@@ -163,6 +164,17 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.INVENTORY_VIEW],
     render: pages.inventory.render,
     init: pages.inventory.init
+  },
+  {
+    path: "suppliers",
+    title: "Quản lý nhà cung cấp",
+    breadcrumb: "Quản lý nhà cung cấp",
+    menuKey: "suppliers",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW],
+    permissionMode: "any",
+    render: pages.suppliers.render,
+    init: pages.suppliers.init
   },
   {
     path: "reviews",

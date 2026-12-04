@@ -45,6 +45,8 @@ export const adminMenuItems = [
 
 const productMenuIndex = adminMenuItems.findIndex((item) => item.page === "products");
 if (productMenuIndex >= 0) adminMenuItems.splice(productMenuIndex + 1, 0, { page: "inventory", icon: "fa-warehouse", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] });
+const inventoryMenuIndex = adminMenuItems.findIndex((item) => item.page === "inventory");
+if (inventoryMenuIndex >= 0) adminMenuItems.splice(inventoryMenuIndex + 1, 0, { page: "suppliers", icon: "fa-truck-field", label: "Nhà cung cấp", permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" });
 const orderMenuIndex = adminMenuItems.findIndex((item) => item.page === "orders");
 if (orderMenuIndex >= 0) adminMenuItems.splice(orderMenuIndex + 1, 0, { page: "shipping", icon: "fa-truck-fast", label: "Quản lý vận chuyển", permissions: [PERMISSIONS.SHIPPING_VIEW] });
 

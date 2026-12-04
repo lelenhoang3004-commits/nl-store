@@ -458,11 +458,26 @@ export class CartRepository extends BaseRepository {
   async createOrderDetails(orderId, items, connection) {
     if (!items.length) return;
 
+    const productIds = [...new Set(items.map((item) => Number(item.productId)).filter((id) => Number.isSafeInteger(id) && id > 0))];
+    const costsByProduct = new Map();
+    if (productIds.length) {
+      const [costRows] = await connection.execute(
+        `SELECT p.id AS product_id, p.cost_price AS product_cost, pv.id AS variant_id, pv.cost_price AS variant_cost
+         FROM products p LEFT JOIN product_variants pv ON pv.product_id = p.id AND pv.deleted_at IS NULL
+         WHERE p.id IN (${productIds.map(() => "?").join(",")})`, productIds
+      );
+      for (const row of costRows) {
+        const productId = Number(row.product_id);
+        if (!costsByProduct.has(productId)) costsByProduct.set(productId, { product: row.product_cost == null ? null : Number(row.product_cost), variants: new Map() });
+        if (row.variant_id) costsByProduct.get(productId).variants.set(Number(row.variant_id), row.variant_cost == null ? null : Number(row.variant_cost));
+      }
+    }
+
     const batchSize = 100;
-    const columns = "order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color, quantity, unit_price, discount_amount, total_price";
+    const columns = "order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color, quantity, unit_price, unit_cost_snapshot, discount_amount, total_price";
     for (let offset = 0; offset < items.length; offset += batchSize) {
       const batch = items.slice(offset, offset + batchSize);
-      const placeholders = batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
+      const placeholders = batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ");
       const values = batch.flatMap((item) => [
         orderId,
         item.productId,
@@ -474,6 +489,7 @@ export class CartRepository extends BaseRepository {
         item.color,
         item.quantity,
         item.unitPrice,
+          snapshotCost(costsByProduct.get(Number(item.productId)), item.variantId),
         0,
         item.totalPrice
       ]);
@@ -657,4 +673,10 @@ function normalizeInventoryUpdates(updates = [], idField = "id") {
     totals.set(id, Number(totals.get(id) || 0) + quantity);
   }
   return [...totals].map(([id, quantity]) => ({ id, quantity })).sort((left, right) => left.id - right.id);
+}
+
+function snapshotCost(costEntry, variantId) {
+  if (!costEntry) return null;
+  const variantCost = Number(variantId) > 0 ? costEntry.variants.get(Number(variantId)) : null;
+  return variantCost ?? costEntry.product;
 }

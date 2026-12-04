@@ -59,7 +59,8 @@ test("order detail inserts are batched without dropping or reordering cart lines
   const connection = {
     async execute(sql, values) {
       calls.push({ sql, values });
-      return [{ affectedRows: values.length / 12 }];
+      if (/SELECT p\.id AS product_id/.test(sql)) return [values.map((productId) => ({ product_id: productId, product_cost: 125, variant_id: null, variant_cost: null }))];
+      return [{ affectedRows: values.length / 13 }];
     }
   };
   const items = Array.from({ length: 101 }, (_, index) => ({
@@ -77,12 +78,12 @@ test("order detail inserts are batched without dropping or reordering cart lines
 
   await repository.createOrderDetails(77, items, connection);
 
-  assert.equal(calls.length, 2, "101 line items should use two bounded SQL statements");
-  assert.equal(calls[0].values.length, 1200);
-  assert.equal(calls[1].values.length, 12);
-  assert.match(calls[0].sql, /^INSERT INTO order_details/);
-  assert.deepEqual(calls[0].values.slice(0, 12), [77, 1, "Product 1", "SKU-1", "/image-1.webp", null, null, null, 1, 1000, 0, 1000]);
-  assert.deepEqual(calls[1].values, [77, 101, "Product 101", "SKU-101", "/image-101.webp", null, null, null, 1, 1100, 0, 1100]);
+  assert.equal(calls.length, 3, "101 line items use one cost snapshot lookup and two bounded inserts");
+  assert.equal(calls[1].values.length, 1300);
+  assert.equal(calls[2].values.length, 13);
+  assert.match(calls[1].sql, /^INSERT INTO order_details/);
+  assert.deepEqual(calls[1].values.slice(0, 13), [77, 1, "Product 1", "SKU-1", "/image-1.webp", null, null, null, 1, 1000, 125, 0, 1000]);
+  assert.deepEqual(calls[2].values, [77, 101, "Product 101", "SKU-101", "/image-101.webp", null, null, null, 1, 1100, 125, 0, 1100]);
 });
 
 test("active cart upsert returns the existing id in one statement", async () => {

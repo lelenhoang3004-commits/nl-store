@@ -31,6 +31,7 @@ frontend/.env.*
 !database/migrations/20261203_inventory_movements.sql
 !database/migrations/20261203_shipping_management.sql
 !database/migrations/20261205_return_refund_management.sql
+!database/migrations/20261204_supplier_management.sql
 n_l_shop.sql
 fashion_shop_backup.sql
 
