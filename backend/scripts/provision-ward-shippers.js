@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile, unlink, chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIETNAM_ADMINISTRATIVE_2025 } from "../../frontend/assets/data/vietnam-administrative-2025.js";
+import { createWardShipperNameMap } from "../utils/ward-shipper-names.js";
 
 const projectRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const privateDirectory = resolve(projectRoot, ".private");
@@ -18,15 +19,16 @@ if (!process.argv.includes("--provision") || process.env.SHIPPER_WARD_PROVISION_
 }
 
 const provinces = validateCatalog(VIETNAM_ADMINISTRATIVE_2025);
-const wards = provinces.flatMap((province) => province.wards.map((ward) => ({
+const wardRows = provinces.flatMap((province) => province.wards.map((ward) => ({
   provinceCode: String(province.code),
   provinceName: province.name,
   wardCode: String(ward.code),
   wardName: ward.name,
   email: `shipper-ward-${ward.code}@${accountDomain}`,
-  fullName: `N&L Shipper - ${ward.name}`,
   serviceArea: `${ward.name}, ${province.name}`
 })));
+const shipperNameByWard = createWardShipperNameMap(wardRows.map((ward) => ({ code: ward.wardCode, name: ward.wardName })));
+const wards = wardRows.map((ward) => ({ ...ward, fullName: shipperNameByWard.get(ward.wardCode) }));
 
 const { databaseConfig } = await import("../config/database.config.js");
 const { databaseClient, closeDatabasePool } = await import("../utils/database.util.js");
