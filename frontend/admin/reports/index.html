@@ -1,0 +1,61 @@
+<section class="reports-page" aria-labelledby="reports-title">
+  <header class="reports-hero">
+    <div class="reports-hero-copy">
+      <span class="reports-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> N&amp;L STORE · BUSINESS INTELLIGENCE</span>
+      <h1 id="reports-title">Báo cáo &amp; thống kê</h1>
+      <p>Theo dõi doanh thu, đơn hàng, khách hàng, kho và vận chuyển từ dữ liệu thực tế.</p>
+    </div>
+    <div class="reports-actions">
+      <button type="button" class="reports-button reports-button-secondary" data-report-export><i class="fa-regular fa-file-excel" aria-hidden="true"></i> Xuất CSV (Excel)</button>
+      <button type="button" class="reports-button reports-button-secondary" data-report-print><i class="fa-regular fa-file-pdf" aria-hidden="true"></i> Lưu PDF</button>
+      <button type="button" class="reports-button reports-button-primary" data-report-refresh><i class="fa-solid fa-rotate" aria-hidden="true"></i> Cập nhật</button>
+    </div>
+  </header>
+
+  <section class="reports-filter-card" aria-label="Bộ lọc báo cáo">
+    <div class="reports-filter-heading"><div><strong>Khoảng thời gian</strong><span data-report-range-label>30 ngày gần nhất</span></div><div class="reports-quick-ranges" role="group" aria-label="Chọn nhanh khoảng thời gian">
+      <button type="button" data-report-days="7">7 ngày</button><button type="button" class="is-active" data-report-days="30">30 ngày</button><button type="button" data-report-days="90">90 ngày</button><button type="button" data-report-days="365">12 tháng</button>
+    </div></div>
+    <div class="reports-filter-controls">
+      <label><span>Từ ngày</span><input type="date" data-report-from></label>
+      <label><span>Đến ngày</span><input type="date" data-report-to></label>
+      <label><span>Nhóm biểu đồ</span><select data-report-period><option value="day">Theo ngày</option><option value="week">Theo tuần</option><option value="month" selected>Theo tháng</option><option value="quarter">Theo quý</option><option value="year">Theo năm</option></select></label>
+      <button type="button" class="reports-button reports-button-primary" data-report-apply><i class="fa-solid fa-filter" aria-hidden="true"></i> Áp dụng</button>
+    </div>
+  </section>
+
+  <div class="reports-status" data-report-status role="status" aria-live="polite" hidden></div>
+  <section class="reports-kpis" data-report-kpis aria-label="Chỉ số kinh doanh"></section>
+
+  <section class="reports-grid reports-grid-main">
+    <article class="reports-card reports-trend-card">
+      <header class="reports-card-heading"><div><span class="reports-card-icon is-blue"><i class="fa-solid fa-chart-column" aria-hidden="true"></i></span><div><h2>Xu hướng doanh thu</h2><p>Đơn hoàn tất và đã thanh toán, cùng chuẩn với Dashboard.</p></div></div><span class="reports-live-badge"><i></i> Dữ liệu thực</span></header>
+      <div class="reports-chart" data-report-trend></div>
+    </article>
+    <article class="reports-card reports-finance-card">
+      <header class="reports-card-heading"><div><span class="reports-card-icon is-violet"><i class="fa-solid fa-scale-balanced" aria-hidden="true"></i></span><div><h2>Giá vốn &amp; lợi nhuận gộp</h2><p>Chỉ hiển thị khi có đủ snapshot giá vốn.</p></div></div></header>
+      <div data-report-cost></div>
+      <div class="reports-finance-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Đơn cũ chưa có giá vốn sẽ không được ước tính hoặc cộng vào lợi nhuận.</span></div>
+    </article>
+  </section>
+
+  <section class="reports-grid reports-grid-three">
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-green"><i class="fa-solid fa-ranking-star" aria-hidden="true"></i></span><div><h2>Sản phẩm bán chạy</h2><p>Theo số lượng trong kỳ.</p></div></div></header><div class="reports-rank-list" data-report-best></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-violet"><i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i></span><div><h2>Sản phẩm bán chậm</h2><p>Sản phẩm có lượng bán thấp nhất trong kỳ.</p></div></div></header><div class="reports-rank-list" data-report-slow></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-orange"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i></span><div><h2>Tồn kho cao</h2><p>SKU/biến thể đang có nhiều hàng.</p></div></div></header><div class="reports-rank-list" data-report-stock></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-pink"><i class="fa-solid fa-repeat" aria-hidden="true"></i></span><div><h2>Khách hàng quay lại</h2><p>Khách có tài khoản, trong kỳ đã mua nhiều lần.</p></div></div></header><div data-report-customers></div></article>
+  </section>
+
+  <section class="reports-grid reports-grid-two">
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-blue"><i class="fa-solid fa-tags" aria-hidden="true"></i></span><div><h2>Doanh thu theo danh mục</h2><p>Đơn hoàn tất, theo danh mục hiện gắn với sản phẩm.</p></div></div></header><div class="reports-dimension-list" data-report-categories></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-violet"><i class="fa-solid fa-copyright" aria-hidden="true"></i></span><div><h2>Doanh thu theo thương hiệu</h2><p>Theo thương hiệu hiện gắn với sản phẩm.</p></div></div></header><div class="reports-dimension-list" data-report-brands></div></article>
+  </section>
+
+  <section class="reports-grid reports-grid-three">
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-green"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i></span><div><h2>Hiệu suất giao hàng</h2><p>Theo đơn được phân công trong kỳ.</p></div></div></header><div data-report-shippers></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-orange"><i class="fa-solid fa-money-bill-transfer" aria-hidden="true"></i></span><div><h2>COD &amp; đối soát</h2><p>Tiền shipper xác nhận đã thu.</p></div></div></header><div data-report-cod></div></article>
+    <article class="reports-card"><header class="reports-card-heading"><div><span class="reports-card-icon is-pink"><i class="fa-solid fa-arrow-rotate-left" aria-hidden="true"></i></span><div><h2>Đổi trả &amp; hoàn tiền</h2><p>Yêu cầu và giao dịch đã xác nhận.</p></div></div></header><div data-report-returns></div></article>
+  </section>
+
+  <footer class="reports-footnote"><i class="fa-solid fa-lock" aria-hidden="true"></i> Báo cáo cập nhật từ dữ liệu hệ thống lúc <time data-report-updated></time>. Các chỉ số chưa có nguồn dữ liệu được đánh dấu riêng.</footer>
+</section>

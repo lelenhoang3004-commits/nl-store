@@ -114,15 +114,21 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.route("**/api/v1/**", (route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ success: true, data: {} })
-    }));
+    await page.route("**/api/v1/**", (route) => {
+      const url = new URL(route.request().url());
+      const section = url.searchParams.get("section");
+      const data = url.pathname.endsWith("/admin/reports") ? {
+        period: { dateFrom: "2026-11-05", dateTo: "2026-12-04" },
+        ...(section === "overview" ? { overview: { revenue: 0, totalOrders: 0, completedOrders: 0, cancelledOrders: 0, paidCompletedOrders: 0 }, previous: { revenue: 0, totalOrders: 0, completedOrders: 0, cancelledOrders: 0, paidCompletedOrders: 0 }, trend: [], cost: null, purchases: null } : {}),
+        ...(section === "products" ? { products: { bestSelling: [], slowSelling: [], byBrand: [], byCategory: [] }, customers: { top: [], total: 0, returning: 0, repeatRate: 0 }, inventory: [] } : {}),
+        ...(section === "operations" ? { shipments: null, cod: null, returns: null } : {})
+      } : {};
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data }) });
+    });
 
     const adminRoutes = [
       "dashboard", "categories", "products", "products/1", "users", "orders", "orders/1",
-      "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline"
+      "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline", "reports"
     ];
     const adminWidths = [320, 360, 390, 430, 768, 1024, 1280, 1440];
     for (const route of adminRoutes) {

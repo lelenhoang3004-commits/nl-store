@@ -47,6 +47,7 @@ const pages = {
   auditLog: lazyRoute(() => import("../audit-log/audit-log.js"), "createAuditLogPage", "initAuditLogPage"),
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
+  reports: lazyRoute(() => import("../reports/reports.js?v=20261204-business-analytics-v1"), "createReportsPage", "initReportsPage"),
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
   suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
   shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-delivery-attempt-label-v1"), "createShippingPage", "initShippingPage"),
@@ -132,6 +133,16 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.DASHBOARD_VIEW],
     render: pages.dashboard.render,
     init: pages.dashboard.init
+  },
+  {
+    path: "reports",
+    title: "Báo cáo & thống kê",
+    breadcrumb: "Báo cáo & thống kê",
+    menuKey: "reports",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.DASHBOARD_VIEW],
+    render: pages.reports.render,
+    init: pages.reports.init
   },
   {
     path: "categories",

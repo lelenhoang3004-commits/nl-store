@@ -31,6 +31,7 @@ const BADGE_CONFIG = Object.freeze({
 
 export const adminMenuItems = [
   { page: "dashboard", icon: "fa-chart-line", label: "Dashboard", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
+  { page: "reports", icon: "fa-chart-pie", label: "Báo cáo & thống kê", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
   { page: "products", icon: "fa-shirt", label: "Qu\u1ea3n l\u00fd s\u1ea3n ph\u1ea9m", badgeKey: "products", permissions: [PERMISSIONS.PRODUCT_VIEW] },
   { page: "reviews", icon: "fa-star", label: "Qu\u1ea3n l\u00fd \u0111\u00e1nh gi\u00e1", permissions: [PERMISSIONS.REVIEW_MANAGE] },
   { page: "categories", icon: "fa-tags", label: "Qu\u1ea3n l\u00fd danh m\u1ee5c", permissions: [PERMISSIONS.CATEGORY_VIEW] },

@@ -16,6 +16,7 @@ import returnRoutes from "./return.routes.js";
 import adminUserRoutes from "./admin-user.route.js";
 import adminVoucherRoutes from "./admin-voucher.route.js";
 import adminDashboardRoutes from "./admin-dashboard.route.js";
+import adminReportsRoutes from "./admin-reports.route.js";
 import adminNewsletterRoutes from "./admin-newsletter.route.js";
 import adminNotificationRoutes from "./admin-notification.route.js";
 import adminSidebarRoutes from "./admin-sidebar.route.js";
@@ -39,6 +40,7 @@ import wishlistRoutes from "./wishlist.routes.js";
 const router = Router();
 
 router.use("/admin/dashboard", adminDashboardRoutes);
+router.use("/admin/reports", adminReportsRoutes);
 router.use("/admin/newsletter", adminNewsletterRoutes);
 router.use("/admin/notifications", adminNotificationRoutes);
 router.use("/admin", adminSidebarRoutes);
