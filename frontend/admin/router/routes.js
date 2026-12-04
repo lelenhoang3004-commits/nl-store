@@ -54,6 +54,7 @@ const pages = {
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
   products: lazyRoute(() => import("../products/products.js?v=20261203-rating-trim-v1"), "createProductsPage", "initProductsPage"),
   reviews: lazyRoute(() => import("../reviews/reviews.js?v=20261203-rating-trim-v1"), "createReviewsPage", "initReviewsPage"),
+  returns: lazyRoute(() => import("../returns/returns.js?v=20261205-return-refund-v1"), "createReturnsPage", "initReturnsPage"),
   users: lazyRoute(() => import("../users/users.js"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
@@ -214,6 +215,16 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.SHIPPING_VIEW],
     render: pages.shipping.render,
     init: pages.shipping.init
+  },
+  {
+    path: "returns",
+    title: "\u0110\u1ed5i tr\u1ea3 & ho\u00e0n ti\u1ec1n",
+    breadcrumb: "\u0110\u1ed5i tr\u1ea3 & ho\u00e0n ti\u1ec1n",
+    menuKey: "returns",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.RETURNS_VIEW],
+    render: pages.returns.render,
+    init: pages.returns.init
   },
   {
     path: "orders/:id",

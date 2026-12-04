@@ -1,0 +1,24 @@
+<section class="returns-admin-page" aria-labelledby="returns-title">
+  <header class="returns-hero">
+    <div><p class="returns-eyebrow">N&amp;L STORE · CUSTOMER CARE</p><h1 id="returns-title">Đổi trả &amp; hoàn tiền</h1><p>Tiếp nhận yêu cầu, điều phối lấy hàng, kiểm tra tại kho và đối soát giao dịch hoàn tiền.</p></div>
+    <button type="button" class="returns-refresh" data-returns-refresh><i class="fa-solid fa-rotate"></i> Làm mới</button>
+  </header>
+  <section class="returns-stats" aria-label="Thống kê đổi trả">
+    <article><span class="is-blue"><i class="fa-solid fa-inbox"></i></span><div><small>Chờ tiếp nhận</small><strong data-return-stat="requested">—</strong><em>Yêu cầu mới từ khách hàng</em></div></article>
+    <article><span class="is-amber"><i class="fa-solid fa-truck-fast"></i></span><div><small>Đang xử lý</small><strong data-return-stat="inProgress">—</strong><em>Nhận hàng và kiểm tra</em></div></article>
+    <article><span class="is-violet"><i class="fa-solid fa-wallet"></i></span><div><small>Đã hoàn tiền</small><strong data-return-stat="completedRefundAmount">—</strong><em>Đã xác nhận giao dịch</em></div></article>
+    <article><span class="is-green"><i class="fa-solid fa-circle-check"></i></span><div><small>Đã hoàn tất</small><strong data-return-stat="resolved">—</strong><em>Đổi hàng hoặc hoàn tiền xong</em></div></article>
+  </section>
+  <section class="returns-card">
+    <header class="returns-list-header"><div><h2>Danh sách yêu cầu</h2><p>Từng yêu cầu có tiến trình, shipper, kiểm tra hàng và lịch sử thanh toán riêng.</p></div></header>
+    <form class="returns-filters" data-returns-filters>
+      <label class="returns-search"><i class="fa-solid fa-magnifying-glass"></i><input name="search" type="search" maxlength="120" placeholder="Mã yêu cầu, đơn hàng, tên hoặc số điện thoại..."></label>
+      <label><span>Trạng thái</span><select name="status"><option value="all">Tất cả trạng thái</option><option value="requested">Chờ tiếp nhận</option><option value="approved">Đã duyệt</option><option value="pickup_assigned">Đã phân công nhận hàng</option><option value="pickup_accepted">Shipper đã nhận nhiệm vụ</option><option value="pickup_in_progress">Đang nhận hàng</option><option value="pickup_failed">Nhận hàng chưa thành công</option><option value="awaiting_warehouse">Đang chuyển về cửa hàng</option><option value="inspected">Đã kiểm tra</option><option value="refund_prepared">Chờ hoàn tiền</option><option value="exchange_delivery_assigned">Đã phân công giao hàng đổi</option><option value="exchange_delivery_in_progress">Đang giao hàng đổi</option><option value="exchange_delivery_failed">Giao hàng đổi chưa thành công</option><option value="resolved">Đã xử lý xong</option><option value="rejected">Từ chối</option></select></label>
+      <label><span>Loại yêu cầu</span><select name="requestType"><option value="all">Tất cả loại</option><option value="refund">Trả hàng / hoàn tiền</option><option value="exchange">Đổi sản phẩm</option></select></label>
+      <button type="submit"><i class="fa-solid fa-filter"></i> Lọc</button>
+    </form>
+    <div class="returns-table-wrap"><table class="returns-table"><thead><tr><th>Yêu cầu / đơn</th><th>Khách hàng</th><th>Loại</th><th>Sản phẩm</th><th>Trạng thái</th><th>Tiếp nhận</th><th></th></tr></thead><tbody data-return-rows><tr><td colspan="7" class="returns-empty">Đang tải yêu cầu…</td></tr></tbody></table></div>
+    <nav class="returns-pagination" data-return-pagination aria-label="Phân trang yêu cầu đổi trả"></nav>
+  </section>
+  <div data-return-modal-host></div>
+</section>

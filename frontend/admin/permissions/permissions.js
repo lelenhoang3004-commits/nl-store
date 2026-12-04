@@ -13,6 +13,8 @@ export const PERMISSIONS = Object.freeze({
   INVENTORY_MANAGE: "inventory:manage",
   SHIPPING_VIEW: "shipping:view",
   SHIPPING_MANAGE: "shipping:manage",
+  RETURNS_VIEW: "returns:view",
+  RETURNS_MANAGE: "returns:manage",
   SHIPPER_MANAGE: "shipper:manage",
   REVIEW_MANAGE: "review:manage",
   USER_VIEW: "user:view",

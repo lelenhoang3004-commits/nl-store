@@ -113,7 +113,7 @@ export class InventoryService {
 
 function normalizeSearch(value) { return String(value || "").trim().slice(0, 150); }
 function normalizeStatus(value) { return ["low", "out", "available"].includes(String(value || "")) ? String(value) : "all"; }
-function normalizeMovementFilter(value) { return ["inbound", "outbound", "stocktake", "sale", "cancellation", "return", "opening"].includes(String(value || "")) ? String(value) : "all"; }
+function normalizeMovementFilter(value) { return ["inbound", "outbound", "stocktake", "sale", "cancellation", "return", "exchange", "opening"].includes(String(value || "")) ? String(value) : "all"; }
 function normalizeOptionalId(value) { const parsed = positiveId(value); return parsed || null; }
 function positiveId(value) { const parsed = Number(value); return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null; }
 function normalizeDate(value) { const text = String(value || ""); return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null; }

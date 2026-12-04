@@ -1,16 +1,21 @@
 import { Router } from "express";
 import { AuthController } from "../controllers/auth.controller.js";
 import { ShipperController } from "../controllers/shipper.controller.js";
+import { ReturnController } from "../controllers/return.controller.js";
 import { authenticateShipper } from "../middleware/authentication.middleware.js";
 import { authRateLimiter } from "../middleware/rate-limit.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
 import { validateLoginRequest } from "../validators/auth.validator.js";
 import { validateShipmentIdRequest } from "../validators/admin-shipping.validator.js";
+import { validateReturnTaskId, validateShipperReturnStatus } from "../validators/return.validator.js";
 import { createValidationError, createValidationResult } from "../validators/base.validator.js";
 import { uploadRateLimiter } from "../middleware/rate-limit.middleware.js";
 import { handleUploadError, uploadImage, validateUploadedImages } from "../middleware/upload.middleware.js";
+import multer from "multer";
 
-const router = Router(); const auth = new AuthController(); const controller = new ShipperController();
+const router = Router(); const auth = new AuthController(); const controller = new ShipperController(); const returnController = new ReturnController();
+const returnProofUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+const receiveReturnProof = (request, response, next) => returnProofUpload.single("image")(request, response, (error) => error ? handleUploadError(error, request, response, next) : next());
 router.post("/auth/login", authRateLimiter, validateRequest(validateLoginRequest), auth.shipperLogin);
 router.post("/auth/refresh", authRateLimiter, auth.shipperRefresh);
 router.post("/auth/logout", auth.shipperLogout);
@@ -22,6 +27,9 @@ router.get("/shipments/:id", validateRequest(validateShipmentIdRequest), control
 router.patch("/shipments/:id/status", validateRequest(validateShipmentIdRequest), validateRequest(validateStatusRequest), controller.update);
 router.post("/shipments/:id/cod", validateRequest(validateShipmentIdRequest), validateRequest(validateCodRequest), controller.collectCod);
 router.post("/shipments/:id/proof", validateRequest(validateShipmentIdRequest), uploadRateLimiter, uploadImage.fields([{ name: "image", maxCount: 1 }]), validateUploadedImages, handleUploadError, controller.proof);
+router.get("/returns", returnController.shipperTasks);
+router.patch("/returns/:taskId/status", validateRequest(validateReturnTaskId), validateRequest(validateShipperReturnStatus), returnController.updateShipperTask);
+router.post("/returns/:taskId/proof", validateRequest(validateReturnTaskId), uploadRateLimiter, receiveReturnProof, returnController.uploadShipperProof);
 export default router;
 
 function validateStatusRequest({ body = {} }) {

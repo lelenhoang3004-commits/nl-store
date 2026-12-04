@@ -3,7 +3,7 @@ import { getCsrfToken } from "../assets/js/csrf-token.js?v=20261202-csrf-v1";
 const API = globalThis.FASHION_API_BASE_URL || "https://nl-store.onrender.com/api/v1";
 const TOKEN_KEY = "nl_shipper_access_token_v1";
 const USER_KEY = "nl_shipper_user_v1";
-const state = { token: localStorage.getItem(TOKEN_KEY) || "", user: readUser(), jobs: [], filter: "all", busy: false };
+const state = { token: localStorage.getItem(TOKEN_KEY) || "", user: readUser(), jobs: [], returnTasks: [], filter: "all", busy: false };
 const app = document.querySelector("[data-shipper-app]");
 
 init();
@@ -25,12 +25,15 @@ function bindGlobalEvents() {
   });
   app.querySelector("[data-logout]").addEventListener("click", () => void logout());
   app.querySelector("[data-refresh]").addEventListener("click", () => void loadWorkspace());
+  app.querySelector("[data-return-refresh]").addEventListener("click", () => void loadWorkspace());
   app.querySelectorAll("[data-job-filter]").forEach((button) => button.addEventListener("click", () => {
     state.filter = button.dataset.jobFilter;
     app.querySelectorAll("[data-job-filter]").forEach((item) => item.classList.toggle("is-active", item === button));
     renderJobs();
   }));
   app.querySelector("[data-shipper-jobs]").addEventListener("click", (event) => void handleJobAction(event));
+  app.querySelector("[data-shipper-returns]").addEventListener("click", (event) => void handleReturnAction(event));
+  app.querySelector("[data-shipper-returns]").addEventListener("change", (event) => { const input = event.target.closest("[data-return-proof]"); if (input?.files?.[0]) void uploadReturnProof(input.dataset.returnProof, input.files[0]); });
 }
 
 async function login(event) {
@@ -49,14 +52,16 @@ async function loadWorkspace() {
   if (state.busy) return; state.busy = true;
   const refresh = app.querySelector("[data-refresh]"); refresh?.classList.add("is-loading");
   try {
-    const [dashboard, shipments] = await Promise.all([
-      api("/shipper/dashboard"), api("/shipper/shipments", { params: { page: 1, limit: 100 } })
+    const [dashboard, shipments, returnTasks] = await Promise.all([
+      api("/shipper/dashboard"), api("/shipper/shipments", { params: { page: 1, limit: 100 } }), api("/shipper/returns")
     ]);
     const stats = dashboard.data?.stats || {};
     setStat("active", stats.active || 0); setStat("delivered", stats.delivered || 0); setStat("codPendingAmount", currency(stats.codPendingAmount || 0));
     app.querySelector("[data-shipper-cod-count]").innerHTML = `<i class="fa-solid fa-wallet"></i> ${number(stats.codPendingCount || 0)} khoản cần bàn giao`;
     state.jobs = shipments.data?.items || [];
+    state.returnTasks = returnTasks.data?.tasks || [];
     renderJobs();
+    renderReturnTasks();
   } catch (error) {
     if (error.status === 401 || error.status === 403) { clearSession(); showLogin(); }
     else app.querySelector("[data-shipper-jobs]").innerHTML = `<article class="shipper-list-empty is-error">${escape(error.message || "Không thể tải đơn giao.")} <button type="button" data-refresh>Thử lại</button></article>`;
@@ -89,6 +94,60 @@ function renderJob(job) {
     ? job.codStatus === "collected" ? `<div class="shipper-cod-confirmed"><i class="fa-solid fa-circle-check"></i><span>Đã ghi nhận thu ${currency(job.codCollected)} · Chờ cửa hàng đối soát</span></div>` : `<form class="shipper-cod-form" data-cod-form="${job.id}"><strong><i class="fa-solid fa-wallet"></i> Thu hộ COD · ${currency(job.codExpected)}</strong><label>Số tiền thực thu<input name="amount" type="number" min="0" step="1000" value="${Number(job.codExpected)}" required inputmode="numeric"></label><button class="shipper-button is-cod" type="submit"><i class="fa-solid fa-check"></i> Xác nhận đã thu tiền</button></form>`
     : job.codExpected > 0 ? `<div class="shipper-cod-info"><i class="fa-solid fa-wallet"></i><span>COD cần thu: <strong>${currency(job.codExpected)}</strong></span><small>${job.codStatus === "void" ? "Không phát sinh tiền COD" : job.codStatus === "reconciled" ? "Đã đối soát" : "Chỉ xác nhận sau khi thực thu"}</small></div>` : "";
   return `<article class="shipper-job-card" data-job-card="${job.id}"><header><div><span class="shipper-order-label">MÃ ĐƠN</span><h3>${escape(job.orderCode || `#${job.orderId}`)}</h3></div><span class="shipper-status is-${escape(status)}"><i></i>${statusLabel(status)}</span></header><div class="shipper-job-recipient"><span class="shipper-recipient-avatar">${escape((job.customerName || "K").trim().slice(0,1).toUpperCase())}</span><div><small>NGƯỜI NHẬN</small><strong>${escape(job.customerName || "Khách hàng")}</strong></div><a class="shipper-call-button" href="tel:${escape(job.customerPhone || "")}" aria-label="Gọi người nhận"><i class="fa-solid fa-phone"></i><span>Gọi</span></a></div><div class="shipper-job-address"><i class="fa-solid fa-location-dot"></i><div><small>ĐỊA CHỈ GIAO HÀNG</small><strong>${escape(address)}</strong></div></div><a class="shipper-map-link" href="${mapUrl}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Mở chỉ đường Google Maps <i class="fa-solid fa-arrow-up-right-from-square"></i></a><div class="shipper-job-meta"><span><small>Giá trị đơn</small><strong>${currency(job.grandTotal)}</strong></span><span><small>Thanh toán</small><strong>${job.paymentMethod === "cod" ? "Thanh toán COD" : job.paymentStatus === "paid" ? "Đã thanh toán online" : "Chưa thanh toán"}</strong></span><span><small>Cập nhật</small><strong>${formatDate(job.updatedAt)}</strong></span></div>${job.estimatedDeliveryDate ? `<div class="shipper-delivery-promise"><i class="fa-regular fa-calendar-check"></i><span>Dự kiến giao ${formatDate(job.estimatedDeliveryDate)} · ${Number(job.estimatedDeliveryDays || 0)} ngày làm việc</span></div>` : ""}${Number(job.failedAttempts) > 0 ? `<div class="shipper-delivery-attempts"><i class="fa-solid fa-rotate"></i> Đã giao ${Math.min(Number(job.failedAttempts), 3)}/3 lần</div>` : ""}${job.proofImageUrl ? `<a class="shipper-proof-preview" href="${escape(job.proofImageUrl)}" target="_blank" rel="noopener"><i class="fa-regular fa-image"></i> Xem ảnh xác nhận đã tải lên</a>` : ""}<details class="shipper-proof"><summary><i class="fa-solid fa-camera"></i> Ảnh xác nhận giao hàng <small>(không bắt buộc)</small></summary><label class="shipper-file-pick"><input type="file" accept="image/jpeg,image/png,image/webp" data-proof-file="${job.id}"><span><i class="fa-solid fa-cloud-arrow-up"></i> Chụp hoặc chọn ảnh</span></label><small>JPEG, PNG hoặc WEBP · tối đa 5 MB</small></details>${codAction}${status === "in_transit" ? `<div class="shipper-failure-panel" data-failure-panel="${job.id}" hidden><label>Lý do giao thất bại<textarea rows="2" maxlength="500" minlength="5" placeholder="Ví dụ: Khách hẹn giao lại vào ngày mai"></textarea></label><button class="shipper-button is-danger" type="button" data-submit-failure="${job.id}">Lưu kết quả thất bại</button></div>` : ""}<footer class="shipper-job-actions">${steps[status] || (status === "delivered" ? '<span class="shipper-complete-message"><i class="fa-solid fa-circle-check"></i> Chuyến giao đã hoàn tất</span>' : status === "returning" ? '<span class="shipper-complete-message"><i class="fa-solid fa-arrow-rotate-left"></i> Đơn đang được hoàn về cửa hàng</span>' : status === "returned" ? '<span class="shipper-complete-message"><i class="fa-solid fa-box-open"></i> Hàng đã được cửa hàng nhận lại</span>' : "")}</footer></article>`;
+}
+
+function renderReturnTasks() {
+  const target = app.querySelector("[data-shipper-returns]");
+  if (!state.returnTasks.length) {
+    target.innerHTML = '<article class="shipper-list-empty"><span><i class="fa-solid fa-arrow-rotate-left"></i></span><strong>Chưa có nhiệm vụ đổi trả</strong><small>Nhiệm vụ được phân công sẽ hiển thị tại đây.</small></article>';
+    return;
+  }
+  target.innerHTML = state.returnTasks.map((task) => {
+    const exchange = task.taskType === "exchange_delivery";
+    const address = addressText(task.shippingAddress);
+    const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+    let actions = "";
+    if (task.status === "assigned") actions = `<button class="shipper-button is-primary" data-return-status="accepted" data-return-id="${task.id}"><i class="fa-solid fa-hand"></i> Nhận nhiệm vụ</button>`;
+    else if (task.status === "accepted") actions = `<button class="shipper-button is-primary" data-return-status="picked_up" data-return-id="${task.id}"><i class="fa-solid fa-box"></i> ${exchange ? "Nhận hàng từ kho" : "Đã nhận hàng hoàn"}</button><button class="shipper-button is-danger" data-return-status="failed" data-return-id="${task.id}">Không thể thực hiện</button>`;
+    else if (task.status === "picked_up" && exchange) actions = `<button class="shipper-button is-primary" data-return-status="delivered" data-return-id="${task.id}"><i class="fa-solid fa-circle-check"></i> Giao hàng đổi thành công</button><button class="shipper-button is-danger" data-return-status="failed" data-return-id="${task.id}">Giao không thành công</button>`;
+    else if (task.status === "picked_up") actions = `<button class="shipper-button is-primary" data-return-status="delivered" data-return-id="${task.id}"><i class="fa-solid fa-warehouse"></i> Bàn giao tại cửa hàng</button>`;
+    else if (task.status === "failed" && exchange && task.inventoryIssuedAt) actions = `<button class="shipper-button is-primary" data-return-status="returning" data-return-id="${task.id}">Mang hàng về cửa hàng</button>`;
+    else if (task.status === "returning") actions = `<button class="shipper-button is-primary" data-return-status="returned_to_store" data-return-id="${task.id}">Bàn giao lại cho cửa hàng</button>`;
+    else actions = `<span class="shipper-complete-message"><i class="fa-solid fa-circle-check"></i> ${task.status === "delivered" ? (exchange ? "Đã giao hàng đổi" : "Đã bàn giao hàng hoàn") : task.status === "returned" ? "Cửa hàng đã nhận lại hàng đổi" : task.status === "failed" ? "Đã ghi nhận nhiệm vụ thất bại" : "Đang chờ xử lý"}</span>`;
+    const items = (task.items || []).map((item) => `<div><strong>${escape(item.productName)}</strong><small>${escape([item.size, item.color].filter(Boolean).join(" · ") || item.productSku || "")} · ${Number(item.quantityReceived || item.quantityApproved || item.quantityRequested)} sản phẩm</small>${exchange && item.replacementName ? `<small>Đổi sang: ${escape([item.replacementName, item.replacementSize, item.replacementColor].filter(Boolean).join(" · "))}</small>` : ""}</div>`).join("");
+    return `<article class="shipper-job-card shipper-return-card"><header><div><span class="shipper-order-label">${exchange ? "GIAO SẢN PHẨM ĐỔI" : "NHẬN HÀNG ĐỔI TRẢ"}</span><h3>${escape(task.requestCode || "Yêu cầu đổi trả")}</h3><small>${escape(task.orderCode || "")}</small></div><span class="shipper-status is-${escape(task.status)}"><i></i>${escape(returnTaskStatus(task.status))}</span></header><div class="shipper-job-recipient"><span class="shipper-recipient-avatar">${escape((task.customerName || "K").trim().slice(0, 1).toUpperCase())}</span><div><small>KHÁCH HÀNG</small><strong>${escape(task.customerName || "Khách hàng")}</strong></div><a class="shipper-call-button" href="tel:${escape(task.customerPhone || "")}"><i class="fa-solid fa-phone"></i><span>Gọi</span></a></div><div class="shipper-job-address"><i class="fa-solid fa-location-dot"></i><div><small>ĐỊA CHỈ ${exchange ? "GIAO" : "NHẬN HÀNG"}</small><strong>${escape(address)}</strong></div></div><a class="shipper-map-link" href="${mapUrl}" target="_blank" rel="noopener"><i class="fa-solid fa-diamond-turn-right"></i> Mở Google Maps</a><div class="shipper-return-items">${items}</div>${task.failureReason ? `<p class="shipper-return-reason">${escape(task.failureReason)}</p>` : ""}${task.proofImageUrl ? `<a class="shipper-proof-preview" href="${escape(task.proofImageUrl)}" target="_blank" rel="noopener"><i class="fa-regular fa-image"></i> Xem ảnh bàn giao</a>` : ""}<details class="shipper-proof"><summary><i class="fa-solid fa-camera"></i> Ảnh bàn giao <small>(bắt buộc khi xác nhận)</small></summary><label class="shipper-file-pick"><input type="file" accept="image/jpeg,image/png,image/webp" data-return-proof="${task.id}"><span><i class="fa-solid fa-cloud-arrow-up"></i> Chụp hoặc chọn ảnh</span></label><small>JPEG, PNG hoặc WEBP · tối đa 5 MB</small></details><footer class="shipper-job-actions">${actions}</footer></article>`;
+  }).join("");
+}
+
+function returnTaskStatus(status) { return ({ assigned: "Được phân công", accepted: "Đã nhận nhiệm vụ", picked_up: "Đã nhận hàng", failed: "Thất bại", returning: "Đang mang về kho", returned_to_store: "Đã bàn giao lại", returned: "Kho đã nhận", delivered: "Hoàn tất" })[status] || status; }
+
+async function handleReturnAction(event) {
+  const button = event.target.closest("[data-return-status]");
+  if (!button) return;
+  const taskId = button.dataset.returnId;
+  const status = button.dataset.returnStatus;
+  let reason = "";
+  if (status === "failed") {
+    reason = window.prompt("Nhập lý do không thể thực hiện (tối thiểu 5 ký tự):", "")?.trim() || "";
+    if (reason.length < 5) return;
+  }
+  if (["delivered", "returned_to_store"].includes(status)) {
+    const task = state.returnTasks.find((item) => String(item.id) === String(taskId));
+    if (!task?.proofImageUrl) { toast("Hãy tải ảnh bằng chứng trước khi xác nhận bàn giao.", "error"); return; }
+  }
+  button.disabled = true;
+  try {
+    await api(`/shipper/returns/${taskId}/status`, { method: "PATCH", data: { status, reason } });
+    toast("Đã cập nhật nhiệm vụ đổi trả.");
+    await loadWorkspace();
+  } catch (error) { toast(error.message || "Không thể cập nhật nhiệm vụ.", "error"); button.disabled = false; }
+}
+
+async function uploadReturnProof(taskId, file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 5 * 1024 * 1024) { toast("Chọn ảnh JPEG, PNG hoặc WEBP tối đa 5 MB.", "error"); return; }
+  const formData = new FormData(); formData.append("image", file);
+  try { await api(`/shipper/returns/${taskId}/proof`, { method: "POST", formData }); toast("Đã tải ảnh bàn giao lên."); await loadWorkspace(); }
+  catch (error) { toast(error.message || "Không thể tải ảnh.", "error"); }
 }
 
 async function toggleShipmentHistory(trigger) {

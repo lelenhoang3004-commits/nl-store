@@ -27,6 +27,7 @@ import { buildOrderTimeline } from "./order-timeline.js";
 import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-rating-trim-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
+import { mountCustomerReturnCenter } from "./return-center.js?v=20261205-return-refund-v1";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 
@@ -5512,6 +5513,7 @@ async function renderOrderDetailPage(orderId, options = {}) {
     bindCustomerOrderReceived(layoutState.main, order.id || orderId);
     bindCustomerOrderCancel(layoutState.main, order.id || orderId);
     bindCustomerOrderReviews(layoutState.main);
+    mountCustomerReturnCenter(layoutState.main, order);
     if (!options.previewOnly && cachedPreview?.orderId === cleanOrderId && cachedPreview.accountId === getCheckoutAccountId()) {
       layoutState.orderDetailPreview = null;
     }

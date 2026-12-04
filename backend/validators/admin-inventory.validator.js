@@ -12,7 +12,7 @@ export function validateInventoryListRequest({ query = {} }) {
 export function validateInventoryMovementListRequest({ query = {} }) {
   const errors = [];
   if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
-  if (query.type && !["all", "inbound", "outbound", "stocktake", "sale", "cancellation", "return", "opening"].includes(String(query.type))) errors.push(error("type", "Movement type is invalid.", "query"));
+  if (query.type && !["all", "inbound", "outbound", "stocktake", "sale", "cancellation", "return", "exchange", "opening"].includes(String(query.type))) errors.push(error("type", "Movement type is invalid.", "query"));
   for (const field of ["dateFrom", "dateTo"]) if (query[field] && !/^\d{4}-\d{2}-\d{2}$/.test(String(query[field]))) errors.push(error(field, `${field} must use YYYY-MM-DD.`, "query"));
   return createValidationResult(errors);
 }

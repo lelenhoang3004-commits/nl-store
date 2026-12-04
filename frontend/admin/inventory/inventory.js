@@ -175,7 +175,7 @@ async function exportCurrentReport() {
 
 function closeMovementModal(root) { const host = root?.querySelector("[data-inventory-modal-host]"); if (host) host.innerHTML = ""; }
 function itemKey(item) { return `${item.productId}:${item.variantId || 0}`; }
-function movementLabel(type) { const labels = { inbound: "Nhập kho", outbound: "Xuất kho", stocktake: "Kiểm kê", sale: "Đơn hàng", cancellation: "Hủy đơn", opening: "Tồn đầu kỳ", return: "Nhận hàng hoàn" }; return `<span class="inventory-movement-badge is-${escapeHtml(type)}">${labels[type] || escapeHtml(type)}</span>`; }
+function movementLabel(type) { const labels = { inbound: "Nhập kho", outbound: "Xuất kho", stocktake: "Kiểm kê", sale: "Đơn hàng", cancellation: "Hủy đơn", opening: "Tồn đầu kỳ", return: "Nhận hàng hoàn", exchange: "Hàng đổi" }; return `<span class="inventory-movement-badge is-${escapeHtml(type)}">${labels[type] || escapeHtml(type)}</span>`; }
 function formatNumber(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
 function formatDate(value, time = false) { const date = new Date(value); if (Number.isNaN(date.getTime())) return "—"; return new Intl.DateTimeFormat("vi-VN", time ? { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric" }).format(date); }
 function createRequestKey() { return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 15)}`; }

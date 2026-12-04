@@ -36,6 +36,7 @@ export const adminMenuItems = [
   { page: "categories", icon: "fa-tags", label: "Qu\u1ea3n l\u00fd danh m\u1ee5c", permissions: [PERMISSIONS.CATEGORY_VIEW] },
   { page: "users", icon: "fa-users", label: "Qu\u1ea3n l\u00fd ng\u01b0\u1eddi d\u00f9ng", permissions: [PERMISSIONS.USER_VIEW] },
   { page: "orders", icon: "fa-box-open", label: "Qu\u1ea3n l\u00fd \u0111\u01a1n h\u00e0ng", badgeKey: "orders", permissions: [PERMISSIONS.ORDER_VIEW] },
+  { page: "returns", icon: "fa-arrow-rotate-left", label: "\u0110\u1ed5i tr\u1ea3 & ho\u00e0n ti\u1ec1n", permissions: [PERMISSIONS.RETURNS_VIEW] },
   { page: "payments", icon: "fa-credit-card", label: "Qu\u1ea3n l\u00fd thanh to\u00e1n", badgeKey: "payments", permissions: [PERMISSIONS.PAYMENT_VIEW] },
   { page: "vouchers", icon: "fa-ticket", label: "Qu\u1ea3n l\u00fd m\u00e3 gi\u1ea3m gi\u00e1", permissions: [PERMISSIONS.VOUCHER_VIEW] },
   { page: "emails", icon: "fa-envelope-open-text", label: "\u0110\u0103ng k\u00fd Email", badgeKey: "emails", permissions: [PERMISSIONS.EMAIL_VIEW] },

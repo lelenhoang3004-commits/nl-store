@@ -75,7 +75,7 @@ export class InventoryRepository extends BaseRepository {
       const term = `%${search}%`;
       params.push(term, term, term, term);
     }
-    if (["inbound", "outbound", "stocktake", "sale", "cancellation", "return", "opening"].includes(type)) {
+    if (["inbound", "outbound", "stocktake", "sale", "cancellation", "return", "exchange", "opening"].includes(type)) {
       where.push("m.movement_type = ?"); params.push(type);
     }
     if (dateFrom) { where.push("m.created_at >= ?"); params.push(`${dateFrom} 00:00:00`); }

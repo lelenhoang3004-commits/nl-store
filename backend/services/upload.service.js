@@ -101,6 +101,38 @@ export class UploadService extends BaseService {
     return { mediaType, url, objectKey, mimeType, sizeBytes: body.length };
   }
 
+  async createReturnMediaPayload(file, mediaType) {
+    if (!this.s3Client || !isR2Configured()) {
+      throw new AppError("Cloudflare R2 upload storage is not configured.", 503, "UPLOAD_STORAGE_NOT_CONFIGURED");
+    }
+    const isImage = mediaType === "image";
+    const extension = isImage ? ".webp" : (file.mimetype === "video/webm" ? ".webm" : ".mp4");
+    const root = String(appConfig.r2Folder || "products").replace(/^\/+|\/+$/g, "") || "products";
+    const objectKey = `${root}/returns/${Date.now()}-${crypto.randomUUID()}${extension}`;
+    let body = file.buffer;
+    const mimeType = isImage ? "image/webp" : file.mimetype;
+    if (isImage) {
+      body = await sharp(file.buffer, { failOn: "error" })
+        .rotate()
+        .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 80, effort: 4 })
+        .toBuffer();
+    }
+    await this.uploadR2Object(objectKey, body, mimeType);
+    const url = createR2PublicUrl(objectKey);
+    if (!isHttpsUrl(url)) {
+      await this.deleteReturnMedia(objectKey);
+      throw new AppError("Upload failed because storage did not return a valid HTTPS URL.", 502, "UPLOAD_STORAGE_URL_INVALID");
+    }
+    return { mediaType, url, objectKey, mimeType, sizeBytes: body.length };
+  }
+
+  async deleteReturnMedia(objectKey) {
+    if (!this.s3Client || !isR2Configured() || !String(objectKey).includes("/returns/")) return false;
+    await this.s3Client.send(new DeleteObjectCommand({ Bucket: appConfig.r2BucketName, Key: objectKey }));
+    return true;
+  }
+
   async deleteReviewMedia(objectKey) {
     if (!this.s3Client || !isR2Configured() || !String(objectKey).includes("/reviews/")) return false;
     await this.s3Client.send(new DeleteObjectCommand({ Bucket: appConfig.r2BucketName, Key: objectKey }));

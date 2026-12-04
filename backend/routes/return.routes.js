@@ -1,0 +1,40 @@
+import { Router } from "express";
+import multer from "multer";
+import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
+import { ReturnController } from "../controllers/return.controller.js";
+import { authenticate } from "../middleware/authentication.middleware.js";
+import { authorize } from "../middleware/authorization.middleware.js";
+import { authorizeRoles } from "../middleware/role.middleware.js";
+import { uploadRateLimiter } from "../middleware/rate-limit.middleware.js";
+import { handleUploadError } from "../middleware/upload.middleware.js";
+import { validateRequest } from "../middleware/validate-request.middleware.js";
+import { validateExchangeCatalog, validateRefundCompletion, validateRefundPrepare, validateReturnAssignment, validateReturnDecision, validateReturnInspection, validateReturnList, validateReturnOrderId, validateReturnRefundId, validateReturnRequestId, validateReturnTaskId } from "../validators/return.validator.js";
+
+const router = Router();
+const controller = new ReturnController();
+const memoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 6 } });
+const receiveMedia = (request, response, next) => memoryUpload.array("media", 6)(request, response, (error) => error ? handleUploadError(error, request, response, next) : next());
+const receiveRefundProof = (request, response, next) => memoryUpload.single("proof")(request, response, (error) => error ? handleUploadError(error, request, response, next) : next());
+const customer = [authenticate, authorizeRoles(AUTH_ROLES.CUSTOMER)];
+const staffRoles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
+const view = authorize({ roles: staffRoles, permissions: [AUTH_PERMISSIONS.RETURNS_VIEW] });
+const manage = authorize({ roles: staffRoles, permissions: [AUTH_PERMISSIONS.RETURNS_MANAGE] });
+
+router.get("/catalog", ...customer, validateRequest(validateExchangeCatalog), controller.catalog);
+router.get("/order/:orderId/eligibility", ...customer, validateRequest(validateReturnOrderId), controller.eligibility);
+router.get("/order/:orderId", ...customer, validateRequest(validateReturnOrderId), controller.customerList);
+router.post("/", ...customer, uploadRateLimiter, receiveMedia, controller.create);
+router.get("/admin/dashboard", authenticate, view, controller.dashboard);
+router.get("/admin/shippers", authenticate, view, controller.adminShippers);
+router.get("/admin", authenticate, view, validateRequest(validateReturnList), controller.adminList);
+router.get("/admin/:requestId", authenticate, view, validateRequest(validateReturnRequestId), controller.adminDetail);
+router.post("/admin/:requestId/decision", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnDecision), controller.decide);
+router.post("/admin/:requestId/assign-pickup", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnAssignment), controller.assignPickup);
+router.post("/admin/:requestId/inspect", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnInspection), controller.inspect);
+router.post("/admin/:requestId/refunds", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRequestId), validateRequest(validateRefundPrepare), controller.prepareRefund);
+router.post("/admin/refunds/:refundId/complete", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRefundId), validateRequest(validateRefundCompletion), uploadRateLimiter, receiveRefundProof, controller.completeRefund);
+router.post("/admin/:requestId/assign-exchange-delivery", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnAssignment), controller.assignExchangeDelivery);
+router.post("/admin/tasks/:taskId/receive-exchange-return", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnTaskId), controller.receiveExchangeReturn);
+router.get("/:requestId", ...customer, validateRequest(validateReturnRequestId), controller.customerDetail);
+
+export default router;
