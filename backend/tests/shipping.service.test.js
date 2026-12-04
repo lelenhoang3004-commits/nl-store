@@ -12,21 +12,25 @@ test("assignment locks the order first and creates its shipment and COD ledger",
     async findOrderForUpdate() { calls.push("order"); return { id: 31, order_code: "NL-31", status: "confirmed", payment_method: "cod", payment_status: "unpaid", grand_total: 125000 }; },
     async findShipperById() { calls.push("shipper"); return { id: 8, fullName: "Linh", status: "active", isAvailable: true }; },
     async findShipmentByOrderForUpdate() { calls.push("shipment"); return null; },
-    async createShipment(orderId, shipperId) { assignedShipmentId = 61; calls.push("create"); assert.equal(orderId, 31); assert.equal(shipperId, 8); return assignedShipmentId; },
+    async createShipment(orderId, shipperId, estimate) { assignedShipmentId = 61; calls.push("create"); assert.equal(orderId, 31); assert.equal(shipperId, 8); assert.ok(estimate.days >= 2 && estimate.days <= 4); assert.match(estimate.date, /^\d{4}-\d{2}-\d{2}$/); return assignedShipmentId; },
     async createPendingCod(shipmentId, orderId, amount) { calls.push("cod"); assert.deepEqual([shipmentId, orderId, amount], [61, 31, 125000]); },
     async recordEvent(event) { calls.push("event"); assert.equal(event.type, "assigned"); }
   };
   const service = new ShippingService(repository, {}, {}, {}, transactionRunner, {});
   const result = await service.assign(31, 8, { id: 2, role: "ADMIN" });
   assert.deepEqual(calls.slice(0, 3), ["order", "shipper", "shipment"]);
-  assert.deepEqual(result, { shipmentId: assignedShipmentId, shipperId: 8, status: "assigned" });
+  assert.equal(result.shipmentId, assignedShipmentId);
+  assert.equal(result.shipperId, 8);
+  assert.equal(result.status, "assigned");
+  assert.ok(result.estimatedDeliveryDays >= 2 && result.estimatedDeliveryDays <= 4);
+  assert.match(result.estimatedDeliveryDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(calls.includes("cod"));
   assert.ok(calls.includes("event"));
 });
 
 test("admin can reassign a failed shipment to an available shipper for another delivery attempt", async () => {
   const calls = [];
-  const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "failed" };
+  const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "failed", estimated_delivery_days: 3, estimated_delivery_date: "2026-12-09" };
   const repository = {
     async findOrderForUpdate() { return { id: 31, status: "shipping", payment_method: "cod", payment_status: "unpaid", grand_total: 125000 }; },
     async findShipperById(id) { return { id, fullName: "Mai", status: "active", isAvailable: true }; },
@@ -75,13 +79,34 @@ test("failed delivery requires a reason and remains a shipment event", async () 
     async findOrderForUpdate() { return { id: 31 }; },
     async findShipmentForUpdate() { return shipment; },
     async updateShipmentStatus(current, status, values) { current.status = status; current.failure_reason = values.reason; },
-    async recordEvent(event) { events.push(event); }
+    async recordEvent(event) { events.push(event); },
+    async countShipmentFailures() { return 1; }
   };
   const service = new ShippingService(repository, {}, {}, {}, transactionRunner, {});
   await assert.rejects(service.updateMyShipment(61, { status: "failed", reason: "No" }, { id: 8 }), (error) => error.code === "SHIPMENT_FAILURE_REASON_REQUIRED");
   await service.updateMyShipment(61, { status: "failed", reason: "Khách hẹn giao lại ngày mai" }, { id: 8 });
   assert.equal(shipment.status, "failed");
   assert.equal(events[0].type, "failed");
+});
+
+test("third failed delivery attempt starts return and notifies the customer in the same transaction", async () => {
+  const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "in_transit", order_status: "shipping", customer_id: 17, order_code: "NL-31" };
+  const calls = [];
+  const repository = {
+    async getShipperShipment() { return { id: 61, orderId: 31 }; },
+    async findOrderForUpdate() { return { id: 31 }; },
+    async findShipmentForUpdate() { return shipment; },
+    async updateShipmentStatus(current, status) { current.status = status; calls.push(`status:${status}`); },
+    async recordEvent(event) { calls.push(`event:${event.type}`); },
+    async countShipmentFailures() { return 3; },
+    async markShipmentReturning(current) { current.status = "returning"; calls.push("status:returning"); }
+  };
+  const notifications = { async notifyCustomer(_id, message) { calls.push(`notification:${message.type}`); } };
+  const service = new ShippingService(repository, {}, {}, notifications, transactionRunner, {});
+
+  const result = await service.updateMyShipment(61, { status: "failed", reason: "Khách không nghe điện thoại" }, { id: 8 });
+  assert.deepEqual(result, { shipmentId: 61, status: "returning", failedAttempts: 3, replayed: false });
+  assert.deepEqual(calls, ["status:failed", "event:failed", "status:returning", "event:return_started", "notification:ORDER_RETURNING"]);
 });
 
 test("COD is separate from delivery and is recorded only after the exact amount is confirmed", async () => {
@@ -109,7 +134,7 @@ test("COD is separate from delivery and is recorded only after the exact amount 
 });
 
 test("returned goods are added to stock once, only after an admin confirms receipt", async () => {
-  const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "failed", order_status: "shipping" };
+  const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "returning", order_status: "shipping" };
   const stock = { product: 4, variant: 2 };
   const movements = [];
   const calls = [];
@@ -132,6 +157,11 @@ test("returned goods are added to stock once, only after an admin confirms recei
     async insertMovement(movement) { movements.push(movement); }
   };
   const service = new ShippingService(repository, orderRepository, inventoryRepository, {}, transactionRunner, {});
+  shipment.status = "failed";
+  await assert.rejects(service.receiveReturnedShipment(61, { id: 2, role: "ADMIN" }), (error) => error.code === "SHIPMENT_NOT_RETURNABLE");
+  assert.equal(stock.variant, 2);
+
+  shipment.status = "returning";
   const result = await service.receiveReturnedShipment(61, { id: 2, role: "ADMIN" });
   assert.equal(result.status, "returned");
   assert.equal(stock.variant, 4);

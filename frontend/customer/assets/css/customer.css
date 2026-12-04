@@ -1731,6 +1731,9 @@
 .customer-shipment-heading p { margin: 0 0 4px; color: #8a98ae; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
 .customer-shipment-icon { width: 38px; height: 38px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid #dce7ff; border-radius: 12px; color: #2864de; background: #eff4ff; }
 .customer-shipment-summary > p { margin: 14px 0; color: #687893; font-size: 12px; line-height: 1.65; }
+.customer-shipment-eta, .customer-shipment-attempts { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: 12px; color: #315cb4; background: #f1f6ff; font-size: 10px; line-height: 1.5; }
+.customer-shipment-eta strong { color: #244a9c; }
+.customer-shipment-attempts { color: #94641d; background: #fff8e9; }
 .customer-shipment-shipper { display: flex; align-items: center; gap: 10px; margin: 0 0 15px; padding: 12px; border: 1px solid #e8edf5; border-radius: 14px; background: linear-gradient(110deg, #f8faff, #fff); }
 .customer-shipment-avatar { width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 12px; color: #3165c4; background: #e9f1ff; }
 .customer-shipment-shipper > div { min-width: 0; flex: 1; }

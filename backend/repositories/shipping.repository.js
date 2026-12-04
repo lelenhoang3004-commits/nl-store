@@ -30,7 +30,7 @@ export class ShippingRepository extends BaseRepository {
     const safePage = Math.max(Number(page) || 1, 1);
     const [rows] = await this.client.getPool().execute(
       `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.service_area, sp.is_available,
-         (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed')) AS active_shipments,
+         (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed','returning')) AS active_shipments,
          (SELECT COUNT(*) FROM shipment_events e WHERE e.actor_id = u.id AND e.next_status = 'delivered') AS delivered_count,
          (SELECT COUNT(*) FROM shipment_events e WHERE e.actor_id = u.id AND e.next_status = 'failed') AS failed_count
        FROM users u LEFT JOIN shipper_profiles sp ON sp.user_id = u.id ${whereSql}
@@ -46,7 +46,7 @@ export class ShippingRepository extends BaseRepository {
     const executor = connection || this.client.getPool();
     const [rows] = await executor.execute(
       `SELECT u.id, u.full_name, u.email, u.phone, u.status, sp.vehicle_type, sp.vehicle_plate, sp.service_area, sp.is_available,
-        (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed')) AS active_shipments
+        (SELECT COUNT(*) FROM shipments s WHERE s.shipper_id = u.id AND s.status IN ('assigned','accepted','picked_up','in_transit','failed','returning')) AS active_shipments
        FROM users u LEFT JOIN shipper_profiles sp ON sp.user_id = u.id
        WHERE u.id = ? AND u.role = 'SHIPPER' AND u.deleted_at IS NULL LIMIT 1 ${forUpdate ? "FOR UPDATE" : ""}`, [id]
     );
@@ -59,7 +59,8 @@ export class ShippingRepository extends BaseRepository {
   async findShipmentForUpdateRead(shipmentId) {
     const [rows] = await this.client.getPool().execute(
       `SELECT sh.id AS shipment_id, sh.order_id, sh.shipper_id, sh.status, sh.failure_reason, sh.attempt_count,
-        sh.assigned_at, sh.updated_at, o.order_code, o.status AS order_status, o.payment_status, o.payment_method,
+        (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
+        sh.assigned_at, sh.updated_at, sh.estimated_delivery_days, sh.estimated_delivery_date, o.order_code, o.status AS order_status, o.payment_status, o.payment_method,
         o.grand_total, o.customer_name, o.customer_phone, o.shipping_address, u.full_name AS shipper_name
        FROM shipments sh JOIN orders o ON o.id = sh.order_id LEFT JOIN users u ON u.id = sh.shipper_id
        WHERE sh.id = ? AND o.deleted_at IS NULL LIMIT 1`, [shipmentId]
@@ -131,6 +132,8 @@ export class ShippingRepository extends BaseRepository {
          o.grand_total, o.customer_name, o.customer_phone, o.shipping_address, o.created_at,
          sh.id AS shipment_id, COALESCE(sh.status, 'unassigned') AS shipment_status, sh.failure_reason,
          sh.assigned_at, sh.updated_at AS shipment_updated_at, sh.attempt_count,
+         sh.estimated_delivery_days, sh.estimated_delivery_date,
+         (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
          s.id AS shipper_id, s.full_name AS shipper_name, s.phone AS shipper_phone,
          cod.expected_amount AS cod_expected, cod.collected_amount AS cod_collected, cod.status AS cod_status
        ${joins} ${whereSql} ORDER BY o.created_at DESC, o.id DESC LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}`,
@@ -157,11 +160,19 @@ export class ShippingRepository extends BaseRepository {
     return rows[0] ? Number(rows[0].order_id) : null;
   }
 
-  async createShipment(orderId, shipperId, connection) {
+  async createShipment(orderId, shipperId, estimate, connection) {
     const [result] = await connection.execute(
-      `INSERT INTO shipments (order_id, shipper_id, status, assigned_at) VALUES (?, ?, 'assigned', CURRENT_TIMESTAMP)`, [orderId, shipperId]
+      `INSERT INTO shipments (order_id, shipper_id, status, assigned_at, estimated_delivery_days, estimated_delivery_date)
+       VALUES (?, ?, 'assigned', CURRENT_TIMESTAMP, ?, ?)`, [orderId, shipperId, estimate.days, estimate.date]
     );
     return Number(result.insertId);
+  }
+
+  async setShipmentEstimate(shipmentId, estimate, connection) {
+    await connection.execute(
+      `UPDATE shipments SET estimated_delivery_days = ?, estimated_delivery_date = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND estimated_delivery_date IS NULL`, [estimate.days, estimate.date, shipmentId]
+    );
   }
 
   async reassignShipment(id, shipperId, connection) {
@@ -194,10 +205,11 @@ export class ShippingRepository extends BaseRepository {
     const safePage = Math.max(Number(page) || 1, 1);
     const [rows] = await this.client.getPool().execute(
       `SELECT sh.id AS shipment_id, sh.order_id, sh.status AS shipment_status, sh.failure_reason,
-        sh.proof_image_url, sh.attempt_count, sh.updated_at, o.order_code, o.customer_name,
+        sh.proof_image_url, sh.attempt_count, sh.estimated_delivery_days, sh.estimated_delivery_date, sh.updated_at, o.order_code, o.customer_name,
+        (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
         o.customer_phone, o.shipping_address, o.payment_method, o.payment_status, o.grand_total,
         cod.expected_amount AS cod_expected, cod.collected_amount AS cod_collected, cod.status AS cod_status
-       ${joins} ${whereSql} ORDER BY FIELD(sh.status,'assigned','accepted','picked_up','in_transit','failed','delivered','returned'), sh.updated_at DESC
+       ${joins} ${whereSql} ORDER BY FIELD(sh.status,'assigned','accepted','picked_up','in_transit','failed','returning','delivered','returned'), sh.updated_at DESC
        LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}`,
       params
     );
@@ -207,7 +219,8 @@ export class ShippingRepository extends BaseRepository {
   async getShipperShipment(shipmentId, shipperId) {
     const [rows] = await this.client.getPool().execute(
       `SELECT sh.id AS shipment_id, sh.order_id, sh.status AS shipment_status, sh.failure_reason,
-        sh.proof_image_url, sh.attempt_count, sh.updated_at, o.order_code, o.customer_name,
+        sh.proof_image_url, sh.attempt_count, sh.estimated_delivery_days, sh.estimated_delivery_date, sh.updated_at, o.order_code, o.customer_name,
+        (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
         o.customer_phone, o.shipping_address, o.payment_method, o.payment_status, o.grand_total,
         cod.expected_amount AS cod_expected, cod.collected_amount AS cod_collected, cod.status AS cod_status
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
@@ -220,7 +233,9 @@ export class ShippingRepository extends BaseRepository {
   async getCustomerTracking(orderId, customerId) {
     const [rows] = await this.client.getPool().execute(
       `SELECT sh.id AS shipment_id, sh.order_id, sh.status AS shipment_status, sh.failure_reason,
-        sh.updated_at, sh.delivered_at, s.full_name AS shipper_name, s.phone AS shipper_phone,
+        sh.updated_at, sh.delivered_at, sh.estimated_delivery_days, sh.estimated_delivery_date,
+        (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
+        s.full_name AS shipper_name, s.phone AS shipper_phone,
         sp.vehicle_type, sp.vehicle_plate
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
        LEFT JOIN users s ON s.id = sh.shipper_id AND s.role = 'SHIPPER'
@@ -230,7 +245,7 @@ export class ShippingRepository extends BaseRepository {
     if (!rows[0]) return null;
     const [events] = await this.client.getPool().execute(
       `SELECT event_type, previous_status, next_status, created_at
-       FROM shipment_events WHERE order_id = ? AND event_type IN ('assigned', 'reassigned', 'accepted', 'picked_up', 'in_transit', 'delivered', 'failed', 'returned', 'return_received')
+       FROM shipment_events WHERE order_id = ? AND event_type IN ('assigned', 'reassigned', 'accepted', 'picked_up', 'in_transit', 'delivered', 'failed', 'return_started', 'returned', 'return_received')
        ORDER BY created_at ASC, id ASC`, [orderId]
     );
     const row = rows[0];
@@ -238,6 +253,9 @@ export class ShippingRepository extends BaseRepository {
       id: Number(row.shipment_id), orderId: Number(row.order_id), status: row.shipment_status,
       failureReason: row.shipment_status === "failed" ? row.failure_reason : null,
       updatedAt: row.updated_at, deliveredAt: row.delivered_at,
+      estimatedDeliveryDays: row.estimated_delivery_days === null ? null : Number(row.estimated_delivery_days),
+      estimatedDeliveryDate: row.estimated_delivery_date,
+      failedAttempts: Number(row.failed_attempts || 0),
       shipper: row.shipper_name ? { name: row.shipper_name, phone: row.shipper_phone, vehicleType: row.vehicle_type || null, vehiclePlate: row.vehicle_plate || null } : null,
       events: events.map((event) => ({ type: event.event_type, from: event.previous_status, to: event.next_status, createdAt: event.created_at }))
     };
@@ -271,6 +289,20 @@ export class ShippingRepository extends BaseRepository {
       `UPDATE shipments SET status = ?, failure_reason = ?, proof_image_url = COALESCE(?, proof_image_url)${timestampSql}${attemptSql}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [status, status === "failed" ? reason : null, proofImageUrl, shipment.id]
     );
+  }
+
+  async countShipmentFailures(shipmentId, connection) {
+    const [rows] = await connection.execute(
+      "SELECT COUNT(*) AS failed_attempts FROM shipment_events WHERE shipment_id = ? AND event_type = 'failed'", [shipmentId]
+    );
+    return Number(rows[0]?.failed_attempts || 0);
+  }
+
+  async markShipmentReturning(shipment, connection) {
+    await connection.execute(
+      "UPDATE shipments SET status = 'returning', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'failed'", [shipment.id]
+    );
+    shipment.status = "returning";
   }
 
   async saveShipmentProof(shipmentId, proofImageUrl, connection) {
@@ -352,7 +384,7 @@ export class ShippingRepository extends BaseRepository {
 
   async getDashboardStats() {
     const [rows] = await this.client.getPool().execute(
-      `SELECT COUNT(*) AS total, SUM(status IN ('assigned','accepted','picked_up','in_transit')) AS active,
+      `SELECT COUNT(*) AS total, SUM(status IN ('assigned','accepted','picked_up','in_transit','returning')) AS active,
         SUM(status = 'delivered') AS delivered, SUM(status = 'failed') AS failed, SUM(status = 'returned') AS returned
        FROM shipments`
     );
@@ -382,7 +414,7 @@ export class ShippingRepository extends BaseRepository {
 
   async getShipperStats(shipperId) {
     const [rows] = await this.client.getPool().execute(
-      `SELECT COUNT(*) AS total, SUM(status IN ('assigned','accepted','picked_up','in_transit')) AS active,
+      `SELECT COUNT(*) AS total, SUM(status IN ('assigned','accepted','picked_up','in_transit','returning')) AS active,
         SUM(status = 'delivered') AS delivered, SUM(status = 'failed') AS failed
        FROM shipments WHERE shipper_id = ?`, [shipperId]
     );
@@ -405,11 +437,11 @@ function mapShipperServiceArea(row) {
 }
 
 function mapAdminShipment(row) {
-  return { orderId: Number(row.order_id), orderCode: row.order_code, orderStatus: row.order_status, paymentStatus: row.payment_status, paymentMethod: row.payment_method, grandTotal: Number(row.grand_total || 0), customerName: row.customer_name, customerPhone: row.customer_phone, shippingAddress: parseJson(row.shipping_address), createdAt: row.created_at, shipmentId: row.shipment_id ? Number(row.shipment_id) : null, status: row.shipment_status, failureReason: row.failure_reason, assignedAt: row.assigned_at, updatedAt: row.shipment_updated_at, attemptCount: Number(row.attempt_count || 0), shipperId: row.shipper_id ? Number(row.shipper_id) : null, shipperName: row.shipper_name, shipperPhone: row.shipper_phone, codExpected: Number(row.cod_expected || 0), codCollected: Number(row.cod_collected || 0), codStatus: row.cod_status || null };
+  return { orderId: Number(row.order_id), orderCode: row.order_code, orderStatus: row.order_status, paymentStatus: row.payment_status, paymentMethod: row.payment_method, grandTotal: Number(row.grand_total || 0), customerName: row.customer_name, customerPhone: row.customer_phone, shippingAddress: parseJson(row.shipping_address), createdAt: row.created_at, shipmentId: row.shipment_id ? Number(row.shipment_id) : null, status: row.shipment_status, failureReason: row.failure_reason, assignedAt: row.assigned_at, updatedAt: row.shipment_updated_at, attemptCount: Number(row.attempt_count || 0), failedAttempts: Number(row.failed_attempts || 0), estimatedDeliveryDays: row.estimated_delivery_days === null || row.estimated_delivery_days === undefined ? null : Number(row.estimated_delivery_days), estimatedDeliveryDate: row.estimated_delivery_date || null, shipperId: row.shipper_id ? Number(row.shipper_id) : null, shipperName: row.shipper_name, shipperPhone: row.shipper_phone, codExpected: Number(row.cod_expected || 0), codCollected: Number(row.cod_collected || 0), codStatus: row.cod_status || null };
 }
 
 function mapShipperShipment(row) {
-  return { id: Number(row.shipment_id), orderId: Number(row.order_id), orderCode: row.order_code, status: row.shipment_status, failureReason: row.failure_reason, proofImageUrl: row.proof_image_url, attemptCount: Number(row.attempt_count || 0), updatedAt: row.updated_at, customerName: row.customer_name, customerPhone: row.customer_phone, shippingAddress: parseJson(row.shipping_address), paymentMethod: row.payment_method, paymentStatus: row.payment_status, grandTotal: Number(row.grand_total || 0), codExpected: Number(row.cod_expected || 0), codCollected: Number(row.cod_collected || 0), codStatus: row.cod_status || null };
+  return { id: Number(row.shipment_id), orderId: Number(row.order_id), orderCode: row.order_code, status: row.shipment_status, failureReason: row.failure_reason, proofImageUrl: row.proof_image_url, attemptCount: Number(row.attempt_count || 0), failedAttempts: Number(row.failed_attempts || 0), estimatedDeliveryDays: row.estimated_delivery_days === null || row.estimated_delivery_days === undefined ? null : Number(row.estimated_delivery_days), estimatedDeliveryDate: row.estimated_delivery_date || null, updatedAt: row.updated_at, customerName: row.customer_name, customerPhone: row.customer_phone, shippingAddress: parseJson(row.shipping_address), paymentMethod: row.payment_method, paymentStatus: row.payment_status, grandTotal: Number(row.grand_total || 0), codExpected: Number(row.cod_expected || 0), codCollected: Number(row.cod_collected || 0), codStatus: row.cod_status || null };
 }
 
 function parseJson(value) {

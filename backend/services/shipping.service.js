@@ -8,10 +8,11 @@ import { AppError } from "../utils/app-error.util.js";
 import { databaseClient } from "../utils/database.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
 import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
+import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 
 const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
-  in_transit: ["delivered", "failed"], failed: ["in_transit"], delivered: [], returned: []
+  in_transit: ["delivered", "failed"], failed: ["in_transit"], delivered: [], returning: [], returned: []
 });
 
 export class ShippingService {
@@ -99,8 +100,15 @@ export class ShippingService {
       const previousShipper = shipment?.shipper_id || null;
       if (shipment) await this.repository.reassignShipment(shipment.id, assignedId, connection);
       else {
-        const shipmentId = await this.repository.createShipment(orderKey, assignedId, connection);
-        shipment = { id: shipmentId, order_id: orderKey };
+        const estimate = createDeliveryEstimate();
+        const shipmentId = await this.repository.createShipment(orderKey, assignedId, estimate, connection);
+        shipment = { id: shipmentId, order_id: orderKey, estimated_delivery_days: estimate.days, estimated_delivery_date: estimate.date };
+      }
+      if (!shipment.estimated_delivery_date) {
+        const estimate = createDeliveryEstimate();
+        await this.repository.setShipmentEstimate(shipment.id, estimate, connection);
+        shipment.estimated_delivery_days = estimate.days;
+        shipment.estimated_delivery_date = estimate.date;
       }
       const expectedCod = String(order.payment_method || "").toLowerCase() === "cod" && String(order.payment_status || "").toLowerCase() !== "paid" ? Number(order.grand_total || 0) : 0;
       await this.repository.createPendingCod(shipment.id, orderKey, expectedCod, connection);
@@ -110,13 +118,13 @@ export class ShippingService {
         from: previousStatus, to: "assigned", note: String(note || "").trim() || `Đã phân công cho ${shipper.fullName}.`,
         metadata: { shipperId: assignedId }
       }, connection);
-      return { shipmentId: shipment.id, shipperId: assignedId, status: "assigned" };
+      return { shipmentId: shipment.id, shipperId: assignedId, status: "assigned", estimatedDeliveryDays: Number(shipment.estimated_delivery_days), estimatedDeliveryDate: shipment.estimated_delivery_date };
     });
   }
 
   async listMyShipments(shipperId, query = {}) {
     const page = parsePagination(query);
-    const status = ["assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returned"].includes(query.status) ? query.status : "all";
+    const status = ["assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returning", "returned"].includes(query.status) ? query.status : "all";
     const result = await this.repository.listShipperShipments(shipperId, { ...page, status });
     return { items: result.items, pagination: createPaginationMeta(page, result.totalItems) };
   }
@@ -142,6 +150,21 @@ export class ShippingService {
       const previous = shipment.status;
       await this.repository.updateShipmentStatus(shipment, nextStatus, { reason: failureReason, proofImageUrl }, connection);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: shipper.id, actorRole: "SHIPPER", type: nextStatus, from: previous, to: nextStatus, note: nextStatus === "failed" ? failureReason : null, metadata: proofImageUrl ? { proofImageUrl } : null }, connection);
+      let failedAttempts = null;
+      if (nextStatus === "failed") {
+        failedAttempts = await this.repository.countShipmentFailures(shipment.id, connection);
+        if (failedAttempts >= 3) {
+          await this.repository.markShipmentReturning(shipment, connection);
+          await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: null, actorRole: "SYSTEM", type: "return_started", from: "failed", to: "returning", note: "Đã giao không thành công đủ 3 lần; đơn đang được hoàn về cửa hàng.", metadata: { failedAttempts } }, connection);
+          await this.notificationService.notifyCustomer(shipment.customer_id, {
+            type: "ORDER_RETURNING", title: "Đơn hàng đang được hoàn về cửa hàng",
+            message: `Đơn ${shipment.order_code} đã được giao thử 3 lần nhưng chưa thành công. Cửa hàng sẽ cập nhật khi nhận lại hàng.`,
+            link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id,
+            eventKey: `shipment-return-started:${shipment.id}`
+          }, connection);
+          return { shipmentId: Number(shipment.id), status: "returning", failedAttempts, replayed: false };
+        }
+      }
       if (nextStatus === "in_transit" && shipment.order_status !== "shipping") {
         await this.repository.updateOrderStatus(shipment.order_id, "shipping", "Đơn hàng bắt đầu được giao.", shipper.id, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_SHIPPING", title: "Đơn hàng đang được giao", message: `Đơn ${shipment.order_code} đang trên đường đến bạn.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-in-transit:${shipment.id}` }, connection);
@@ -150,7 +173,7 @@ export class ShippingService {
         await this.repository.updateOrderStatus(shipment.order_id, "completed", "Đơn hàng được giao thành công.", shipper.id, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_DELIVERED", title: "Đơn hàng đã giao thành công", message: `Đơn ${shipment.order_code} đã được giao.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-delivered:${shipment.id}` }, connection);
       }
-      return { shipmentId: Number(shipment.id), status: nextStatus, replayed: false };
+      return { shipmentId: Number(shipment.id), status: nextStatus, ...(failedAttempts === null ? {} : { failedAttempts }), replayed: false };
     });
   }
 
@@ -220,7 +243,7 @@ export class ShippingService {
       if (!shipment) throw new AppError("Không tìm thấy chuyến giao.", 404, "SHIPMENT_NOT_FOUND");
       if (shipment.status === "returned") return { status: "returned", replayed: true };
       if (["completed", "cancelled"].includes(String(shipment.order_status || "").toLowerCase())) throw new AppError("Đơn hàng đã kết thúc; không thể nhận hoàn và cộng lại tồn kho.", 409, "SHIPMENT_ORDER_ALREADY_CLOSED");
-      if (shipment.status !== "failed") throw new AppError("Chỉ nhận hàng hoàn sau khi giao thất bại và hàng đã về kho.", 409, "SHIPMENT_NOT_RETURNABLE");
+      if (shipment.status !== "returning") throw new AppError("Chỉ xác nhận nhận hàng hoàn sau khi đơn đã đủ 3 lần giao thất bại và chuyển sang trạng thái đang hoàn.", 409, "SHIPMENT_NOT_RETURNABLE");
       const cod = await this.repository.findCodForUpdate(shipment.id, connection);
       if (cod?.status === "collected" || cod?.status === "reconciled") throw new AppError("COD đã thu; cần xử lý hoàn tiền trước khi nhận hàng hoàn.", 409, "SHIPMENT_COD_ALREADY_COLLECTED");
       const items = await this.orderRepository.findDetailsByOrderId(shipment.order_id, connection);
@@ -230,7 +253,7 @@ export class ShippingService {
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", "Đơn giao thất bại và hàng đã được nhận lại tại kho.", admin.id, connection);
       }
       await this.repository.voidPendingCod(shipment.id, connection);
-      await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: admin.id, actorRole: "ADMIN", type: "return_received", from: "failed", to: "returned", note: "Kho xác nhận đã nhận lại hàng hoàn.", metadata: { inventoryRestored: true } }, connection);
+      await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: admin.id, actorRole: "ADMIN", type: "return_received", from: "returning", to: "returned", note: "Kho xác nhận đã nhận lại hàng hoàn.", metadata: { inventoryRestored: true } }, connection);
       await connection.execute("INSERT INTO order_histories (order_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [shipment.order_id, shipment.order_status, "Kho đã nhận hàng hoàn; tồn kho được cộng lại một lần.", admin.id]);
       return { status: "returned", replayed: false, itemCount: items.length };
     });
@@ -336,5 +359,5 @@ function normalizeProofUrl(value) {
 }
 function searchTerm(value) { return String(value || "").trim().slice(0, 150); }
 function positiveId(value) { const number = Number(value); return Number.isSafeInteger(number) && number > 0 ? number : null; }
-function normalizeAdminStatus(value) { return ["unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returned"].includes(String(value || "")) ? String(value) : "all"; }
+function normalizeAdminStatus(value) { return ["unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returning", "returned"].includes(String(value || "")) ? String(value) : "all"; }
 function isDuplicate(error) { return error?.code === "ER_DUP_ENTRY" || error?.errno === 1062; }

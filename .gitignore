@@ -62,3 +62,4 @@ ROOT_CAUSE_SUMMARY.md
 test-results/
 !database/migrations/20261204_shipper_service_area.sql
 !database/migrations/20261204_shipper_service_regions.sql
+!database/migrations/20261204_shipping_delivery_estimates.sql

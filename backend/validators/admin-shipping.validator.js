@@ -3,7 +3,7 @@ import { createValidationError, createValidationResult } from "./base.validator.
 export function validateShippingListRequest({ query = {} }) {
   const errors = [];
   if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
-  if (query.status && !["all", "unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returned"].includes(String(query.status))) errors.push(error("status", "Shipment status is invalid.", "query"));
+  if (query.status && !["all", "unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returning", "returned"].includes(String(query.status))) errors.push(error("status", "Shipment status is invalid.", "query"));
   return createValidationResult(errors);
 }
 
