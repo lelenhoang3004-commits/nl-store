@@ -1,298 +1,77 @@
 import { loadTemplate } from "../router/template-cache.js";
+import { apiClient } from "../services/api/index.js";
+import { notifyError } from "../../assets/js/notify.js";
 
-const auditLogs = [
-  {
-    id: "AUD-1001",
-    type: "login",
-    module: "auth",
-    severity: "info",
-    actor: "Admin",
-    action: "Đăng nhập",
-    target: "Admin Panel",
-    detail: "Đăng nhập thành công từ thiết bị Windows.",
-    ip: "192.168.1.24",
-    time: "2026-07-06T09:42:00+07:00"
-  },
-  {
-    id: "AUD-1002",
-    type: "product_create",
-    module: "product",
-    severity: "success",
-    actor: "Store Manager",
-    action: "Thêm sản phẩm",
-    target: "Linen Blazer nữ dáng rộng",
-    detail: "Tạo sản phẩm mới SKU FS-BLZ-001.",
-    ip: "192.168.1.24",
-    time: "2026-07-06T09:30:00+07:00"
-  },
-  {
-    id: "AUD-1003",
-    type: "payment",
-    module: "payment",
-    severity: "success",
-    actor: "System",
-    action: "Thanh toán",
-    target: "Đơn hàng #FS1024",
-    detail: "Ghi nhận giao dịch COD chờ xác nhận.",
-    ip: "system",
-    time: "2026-07-06T09:12:00+07:00"
-  },
-  {
-    id: "AUD-1004",
-    type: "order",
-    module: "order",
-    severity: "warning",
-    actor: "Staff",
-    action: "Đổi trạng thái",
-    target: "Đơn hàng #FS1023",
-    detail: "Chuyển trạng thái từ Chờ xác nhận sang Đang xử lý.",
-    ip: "192.168.1.33",
-    time: "2026-07-06T08:55:00+07:00"
-  },
-  {
-    id: "AUD-1005",
-    type: "product_update",
-    module: "product",
-    severity: "info",
-    actor: "Admin",
-    action: "Sửa",
-    target: "Áo sơ mi Oxford nam",
-    detail: "Cập nhật giá khuyến mãi và mô tả ngắn.",
-    ip: "192.168.1.24",
-    time: "2026-07-05T17:22:00+07:00"
-  },
-  {
-    id: "AUD-1006",
-    type: "product_delete",
-    module: "product",
-    severity: "danger",
-    actor: "Admin",
-    action: "Xóa",
-    target: "Sản phẩm nháp FS-DRAFT-022",
-    detail: "Xóa sản phẩm nháp khỏi danh sách quản trị.",
-    ip: "192.168.1.24",
-    time: "2026-07-05T16:08:00+07:00"
-  },
-  {
-    id: "AUD-1007",
-    type: "logout",
-    module: "auth",
-    severity: "info",
-    actor: "Admin",
-    action: "Đăng xuất",
-    target: "Admin Panel",
-    detail: "Đăng xuất chủ động khỏi giao diện quản trị.",
-    ip: "192.168.1.24",
-    time: "2026-07-05T12:14:00+07:00"
-  },
-  {
-    id: "AUD-1008",
-    type: "status_change",
-    module: "product",
-    severity: "warning",
-    actor: "Store Manager",
-    action: "Đổi trạng thái",
-    target: "Đầm midi satin",
-    detail: "Chuyển trạng thái từ Chờ duyệt sang Đang bán.",
-    ip: "192.168.1.28",
-    time: "2026-07-04T15:40:00+07:00"
-  },
-  {
-    id: "AUD-1009",
-    type: "order",
-    module: "order",
-    severity: "success",
-    actor: "Staff",
-    action: "Đơn hàng",
-    target: "Đơn hàng #FS1019",
-    detail: "Xác nhận đóng gói và bàn giao vận chuyển.",
-    ip: "192.168.1.33",
-    time: "2026-07-04T10:18:00+07:00"
-  }
-];
+const state = { rows: [], pagination: null, query: { page: 1, limit: 20, search: "", module: "all", action: "all", severity: "all", outcome: "all", actorId: "", dateFrom: "", dateTo: "" }, timer: null, root: null };
+const MODULES = [["all", "Tất cả phân hệ"], ["auth", "Đăng nhập"], ["product", "Sản phẩm"], ["inventory", "Kho hàng"], ["order", "Đơn hàng"], ["shipping", "Vận chuyển"], ["payment", "Thanh toán"], ["returns", "Đổi trả"], ["promotion", "Khuyến mãi"], ["user", "Tài khoản & quyền"], ["settings", "Cấu hình"], ["supplier", "Nhà cung cấp"], ["system", "Hệ thống"]];
+const ACTIONS = ["login.success", "login.failure", "logout", "product.create", "product.update", "product.delete", "inventory.adjust", "order.status_change", "order.cancel", "shipping.assign", "shipping.status_change", "payment.cod_reconcile", "payment.status_change", "refund.complete", "promotion.change", "user.permission_change", "settings.change"];
+const LABEL = Object.freeze({ success: "Thành công", failure: "Thất bại", info: "Thông tin", warning: "Cảnh báo", critical: "Nghiêm trọng" });
 
-const filters = {
-  type: "all",
-  module: "all",
-  severity: "all",
-  query: ""
-};
-
-const filterOptions = {
-  type: [
-    ["all", "Tất cả hành động"],
-    ["login", "Đăng nhập"],
-    ["logout", "Đăng xuất"],
-    ["product_create", "Thêm sản phẩm"],
-    ["product_update", "Sửa"],
-    ["product_delete", "Xóa"],
-    ["status_change", "Đổi trạng thái"],
-    ["payment", "Thanh toán"],
-    ["order", "Đơn hàng"]
-  ],
-  module: [
-    ["all", "Tất cả module"],
-    ["auth", "Auth"],
-    ["product", "Product"],
-    ["order", "Order"],
-    ["payment", "Payment"]
-  ],
-  severity: [
-    ["all", "Tất cả mức độ"],
-    ["success", "Success"],
-    ["info", "Info"],
-    ["warning", "Warning"],
-    ["danger", "Danger"]
-  ]
-};
-
-export async function createAuditLogPage() {
-  const templateUrl = new URL("./index.html", import.meta.url);
-  return loadTemplate(templateUrl);
-}
-
+export async function createAuditLogPage() { return loadTemplate(new URL("./index.html?v=20261204-audit-api-v1", import.meta.url)); }
 export function initAuditLogPage(root = document) {
-  renderStats(root);
-  renderFilterOptions(root);
-  bindAuditEvents(root);
-  renderAuditTimeline(root);
+  state.root = root; state.query = { page: 1, limit: 20, search: "", module: "all", action: "all", severity: "all", outcome: "all", actorId: "", dateFrom: "", dateTo: "" };
+  fillFilters(root); bindEvents(root); renderRows(root); void loadAudit(root); void loadSummary(root);
+  return () => { clearTimeout(state.timer); state.root = null; };
 }
-
-function bindAuditEvents(root) {
-  root.querySelector("[data-audit-search]")?.addEventListener("input", (event) => {
-    filters.query = event.target.value;
-    renderAuditTimeline(root);
-  });
-
-  root.querySelectorAll("[data-audit-filter]").forEach((select) => {
-    select.addEventListener("change", () => {
-      filters[select.dataset.auditFilter] = select.value;
-      renderAuditTimeline(root);
-    });
-  });
-}
-
-function renderFilterOptions(root) {
-  root.querySelectorAll("[data-audit-filter]").forEach((select) => {
-    const key = select.dataset.auditFilter;
-    select.innerHTML = filterOptions[key]
-      .map(([value, label]) => `<option value="${value}">${label}</option>`)
-      .join("");
-  });
-}
-
-function renderStats(root) {
-  const total = auditLogs.length;
-  const security = auditLogs.filter((log) => log.module === "auth").length;
-  const commerce = auditLogs.filter((log) => ["order", "payment"].includes(log.module)).length;
-  const danger = auditLogs.filter((log) => log.severity === "danger").length;
-
-  const stats = {
-    total: { label: "Tổng log", value: total, icon: "fa-list-check" },
-    security: { label: "Bảo mật", value: security, icon: "fa-shield-halved" },
-    commerce: { label: "Giao dịch", value: commerce, icon: "fa-receipt" },
-    danger: { label: "Cảnh báo đỏ", value: danger, icon: "fa-triangle-exclamation" }
+function fillFilters(root) {
+  const options = {
+    module: MODULES,
+    action: [["all", "Tất cả hành động"], ...ACTIONS.map((action) => [action, actionLabel(action)])],
+    severity: [["all", "Tất cả mức độ"], ["info", "Thông tin"], ["success", "Thành công"], ["warning", "Cảnh báo"], ["critical", "Nghiêm trọng"]],
+    outcome: [["all", "Tất cả kết quả"], ["success", "Thành công"], ["failure", "Thất bại"]]
   };
-
-  Object.entries(stats).forEach(([key, stat]) => {
-    const card = root.querySelector(`[data-audit-stat="${key}"]`);
-
-    if (!card) {
-      return;
-    }
-
-    card.innerHTML = `
-      <span>
-        <i class="fa-solid ${stat.icon}" aria-hidden="true"></i>
-      </span>
-      <div>
-        <strong>${stat.value}</strong>
-        <small>${stat.label}</small>
-      </div>
-    `;
-  });
+  for (const select of root.querySelectorAll("select[data-audit-filter]")) select.innerHTML = (options[select.dataset.auditFilter] || []).map(([value, label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join("");
 }
-
-function renderAuditTimeline(root) {
-  const logs = getFilteredLogs();
-  const timeline = root.querySelector("[data-audit-timeline]");
-  const empty = root.querySelector("[data-audit-empty]");
-  const summary = root.querySelector("[data-audit-summary]");
-
-  summary.textContent = `${logs.length} kết quả phù hợp trên ${auditLogs.length} audit log.`;
-  timeline.innerHTML = logs.map(createTimelineItem).join("");
-  empty.classList.toggle("is-visible", logs.length === 0);
+function bindEvents(root) {
+  root.querySelector("[data-audit-search]")?.addEventListener("input", (event) => { state.query.search = event.currentTarget.value.trim(); scheduleLoad(root); });
+  root.querySelectorAll("[data-audit-filter]").forEach((input) => input.addEventListener("change", () => { state.query[input.dataset.auditFilter] = input.value; state.query.page = 1; void loadAudit(root); void loadSummary(root); }));
+  root.querySelector("[data-audit-export]")?.addEventListener("click", () => void exportAudit());
+  root.querySelector("[data-audit-pagination]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-page]"); if (!button || button.disabled) return; state.query.page = Number(button.dataset.page); void loadAudit(root); });
+  root.addEventListener("click", (event) => { if (event.target.closest("[data-audit-retry]")) void loadAudit(root); });
 }
-
-function getFilteredLogs() {
-  const query = filters.query.trim().toLowerCase();
-
-  return auditLogs.filter((log) => {
-    const matchesType = filters.type === "all" || log.type === filters.type;
-    const matchesModule = filters.module === "all" || log.module === filters.module;
-    const matchesSeverity = filters.severity === "all" || log.severity === filters.severity;
-    const matchesQuery = !query || `${log.actor} ${log.action} ${log.target} ${log.detail} ${log.ip}`.toLowerCase().includes(query);
-
-    return matchesType && matchesModule && matchesSeverity && matchesQuery;
-  });
+function scheduleLoad(root) { clearTimeout(state.timer); state.query.page = 1; state.timer = setTimeout(() => { void loadAudit(root); void loadSummary(root); }, 250); }
+async function loadSummary(root) {
+  try { const result = await apiClient.get("/admin/audit-logs/summary", { ...silent(), params: { dateFrom: state.query.dateFrom, dateTo: state.query.dateTo } }); if (!root.isConnected) return; renderStats(root, result.data || {}); }
+  catch (error) { if (root.isConnected) notifyError(error.message || "Không thể tải tổng quan nhật ký."); }
 }
-
+async function loadAudit(root) {
+  const timeline = root.querySelector("[data-audit-timeline]"); if (!state.rows.length) timeline.innerHTML = '<div class="audit-log-loading">Đang tải nhật ký hoạt động…</div>';
+  try {
+    const result = await apiClient.get("/admin/audit-logs", { ...silent(), params: state.query }); if (!root.isConnected) return;
+    state.rows = result.data?.items || []; state.pagination = result.data?.pagination || result.meta?.pagination || null;
+    renderRows(root); renderPagination(root);
+  } catch (error) {
+    if (!root.isConnected) return;
+    timeline.innerHTML = `<div class="audit-log-empty is-visible"><i class="fa-solid fa-triangle-exclamation"></i><strong>${escape(error.message || "Không thể tải nhật ký.")}</strong><button type="button" data-audit-retry>Thử lại</button></div>`;
+  }
+}
+function renderStats(root, stats) {
+  const values = { total: [stats.total, "Tổng sự kiện", "fa-list-check"], security: [stats.security, "Bảo mật", "fa-shield-halved"], commerce: [stats.commerce, "Nghiệp vụ", "fa-receipt"], danger: [stats.alerts, "Cảnh báo", "fa-triangle-exclamation"] };
+  for (const [key, [value, label, icon]] of Object.entries(values)) { const card = root.querySelector(`[data-audit-stat="${key}"]`); if (card) card.innerHTML = `<span><i class="fa-solid ${icon}" aria-hidden="true"></i></span><div><strong>${number(value)}</strong><small>${label}</small></div>`; }
+}
+function renderRows(root) {
+  const timeline = root.querySelector("[data-audit-timeline]"); const empty = root.querySelector("[data-audit-empty]");
+  const summary = root.querySelector("[data-audit-summary]"); summary.textContent = `${number(state.pagination?.totalItems || 0)} sự kiện phù hợp · dữ liệu thật từ nhật ký hệ thống.`;
+  empty.classList.toggle("is-visible", state.rows.length === 0); timeline.innerHTML = state.rows.map(createTimelineItem).join("");
+  if (!state.rows.length) timeline.innerHTML = "";
+}
+function renderPagination(root) {
+  const host = root.querySelector("[data-audit-pagination]"); const meta = state.pagination; if (!meta) { host.innerHTML = ""; return; }
+  const page = Number(meta.page || 1), pages = Number(meta.totalPages || 0);
+  host.innerHTML = pages > 1 ? `<button type="button" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Trước</button><span>${page} / ${pages}</span><button type="button" data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Sau</button>` : "";
+}
 function createTimelineItem(log) {
-  return `
-    <article class="audit-timeline-item audit-${log.severity}">
-      <div class="audit-timeline-marker">
-        <i class="fa-solid ${getAuditIcon(log.type)}" aria-hidden="true"></i>
-      </div>
-      <div class="audit-timeline-card">
-        <header>
-          <div>
-            <strong>${escapeHtml(log.action)}</strong>
-            <span>${escapeHtml(log.target)}</span>
-          </div>
-          <time datetime="${log.time}">${formatDateTime(log.time)}</time>
-        </header>
-        <p>${escapeHtml(log.detail)}</p>
-        <footer>
-          <span><i class="fa-regular fa-user" aria-hidden="true"></i>${escapeHtml(log.actor)}</span>
-          <span><i class="fa-solid fa-cube" aria-hidden="true"></i>${escapeHtml(log.module)}</span>
-          <span><i class="fa-solid fa-network-wired" aria-hidden="true"></i>${escapeHtml(log.ip)}</span>
-          <span class="audit-severity">${escapeHtml(log.severity)}</span>
-        </footer>
-      </div>
-    </article>
-  `;
+  const tone = log.outcome === "failure" ? "critical" : log.severity;
+  return `<article class="audit-timeline-item audit-${escape(tone)}"><div class="audit-timeline-marker"><i class="fa-solid ${iconFor(log.module)}" aria-hidden="true"></i></div><div class="audit-timeline-card"><header><div><strong>${escape(actionLabel(log.action))}</strong><span>${escape(log.entityLabel || log.entityId || log.entityType || "Hệ thống")}</span></div><time datetime="${escape(log.createdAt)}">${formatDate(log.createdAt)}</time></header><p>${escape(log.summary || actionLabel(log.action))}</p>${Object.keys(log.changes || {}).length ? `<small class="audit-change-keys">Trường đã thay đổi: ${escape(Object.keys(log.changes).join(", "))}</small>` : ""}<footer><span><i class="fa-regular fa-user"></i>${escape(log.actorName || "Hệ thống")}${log.actorId ? ` · #${log.actorId}` : ""}</span><span><i class="fa-solid fa-cube"></i>${escape(moduleLabel(log.module))}</span><span><i class="fa-solid fa-user-shield"></i>${escape(log.actorRole || "SYSTEM")}</span>${log.ipAddress ? `<span><i class="fa-solid fa-network-wired"></i>${escape(log.ipAddress)}</span>` : ""}<span class="audit-severity is-${escape(log.outcome)}">${LABEL[log.outcome] || escape(log.outcome)}</span></footer></div></article>`;
 }
-
-function getAuditIcon(type) {
-  const icons = {
-    login: "fa-right-to-bracket",
-    logout: "fa-right-from-bracket",
-    product_create: "fa-plus",
-    product_update: "fa-pen",
-    product_delete: "fa-trash",
-    status_change: "fa-toggle-on",
-    payment: "fa-credit-card",
-    order: "fa-box-open"
-  };
-
-  return icons[type] ?? "fa-clock-rotate-left";
+async function exportAudit() {
+  try { const result = await apiClient.download("/admin/audit-logs/export", { ...silent(), params: state.query }); const url = URL.createObjectURL(result.blob); const link = document.createElement("a"); link.href = url; link.download = result.fileName || "system-audit-log.csv"; link.click(); URL.revokeObjectURL(url); }
+  catch (error) { notifyError(error.message || "Không thể xuất nhật ký."); }
 }
-
-function formatDateTime(value) {
-  return new Intl.DateTimeFormat("vi-VN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric"
-  }).format(new Date(value));
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
+function moduleLabel(module) { return MODULES.find(([key]) => key === module)?.[1] || module; }
+function actionLabel(action) { return ({ "login.success": "Đăng nhập thành công", "login.failure": "Đăng nhập thất bại", logout: "Đăng xuất", "product.create": "Thêm sản phẩm", "product.update": "Cập nhật sản phẩm", "product.delete": "Ngừng sản phẩm", "inventory.adjust": "Điều chỉnh tồn kho", "order.status_change": "Cập nhật đơn hàng", "order.cancel": "Hủy đơn hàng", "shipping.assign": "Phân công giao hàng", "shipping.status_change": "Cập nhật vận chuyển", "payment.cod_reconcile": "Đối soát COD", "payment.status_change": "Cập nhật thanh toán", "refund.complete": "Xác nhận hoàn tiền", "promotion.change": "Thay đổi khuyến mãi", "user.permission_change": "Thay đổi quyền", "settings.change": "Thay đổi cấu hình" })[action] || String(action || "Hoạt động").replaceAll(".", " · "); }
+function iconFor(module) { return ({ auth: "fa-shield-halved", product: "fa-shirt", inventory: "fa-warehouse", order: "fa-box", shipping: "fa-truck-fast", payment: "fa-credit-card", returns: "fa-arrow-rotate-left", user: "fa-users", system: "fa-gear" })[module] || "fa-clock-rotate-left"; }
+function formatDate(value) { const date = new Date(value); return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short" }).format(date); }
+function number(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
+function escape(value) { return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[character])); }
+function silent() { return { showLoading: false, showErrorToast: false }; }

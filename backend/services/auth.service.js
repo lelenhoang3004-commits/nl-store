@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import { appConfig } from "../config/app.config.js";
 import { AUTH_ROLES } from "../config/auth.config.js";
 import { AuthRepository } from "../repositories/auth.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { UserService } from "./user.service.js";
 import { NotificationService } from "./notification.service.js";
 import { BaseService } from "./base.service.js";
@@ -21,6 +22,16 @@ export class AuthService extends BaseService {
     this.notificationService = notificationService;
     this.mailSender = mailSender;
     this.addressService = addressService;
+    this.auditRepository = repository instanceof AuthRepository ? auditLogRepository : null;
+  }
+
+  async recordAuthenticationEvent({ actorId = null, actorRole = "UNKNOWN", action, outcome = "success", audience = "customer", ipAddress = null, userAgent = null }) {
+    if (!this.auditRepository) return;
+    try {
+      await this.auditRepository.recordEvent({ actorId, actorRole, module: "auth", action, outcome, severity: outcome === "failure" ? "warning" : "info", entityType: "session", entityLabel: `${audience} session`, summary: action === "logout" ? "Tài khoản đã đăng xuất." : outcome === "failure" ? "Có lần đăng nhập không thành công." : "Tài khoản đã đăng nhập thành công.", ipAddress, userAgent });
+    } catch (error) {
+      logger.warn("Authentication audit event could not be recorded.", { code: error?.code || error?.name });
+    }
   }
 
   async register(payload) {
@@ -278,6 +289,7 @@ export class AuthService extends BaseService {
       const matches = audience === "admin" ? [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) : audience === "shipper" ? role === AUTH_ROLES.SHIPPER : role === AUTH_ROLES.CUSTOMER;
       if (!user || sessionAudience !== audience || !matches) return;
       await this.repository.revokeRefreshToken(payload.sub);
+      await this.recordAuthenticationEvent({ actorId: user.id, actorRole: user.role, action: "logout", audience });
     }
     catch (error) { logger.warn("Logout received an invalid refresh token.", { code: error.code || error.name }); }
   }

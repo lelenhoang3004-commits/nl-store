@@ -16,22 +16,22 @@ export class AdminVoucherController extends BaseController {
   });
 
   store = asyncHandler(async (request, response) => {
-    const voucher = await this.service.createVoucher(request.body);
+    const voucher = await this.service.createVoucher(request.body, request.user);
     return this.sendSuccess(response, { voucher }, "Voucher created successfully.", 201);
   });
 
   update = asyncHandler(async (request, response) => {
-    const voucher = await this.service.updateVoucher(request.params.id, request.body);
+    const voucher = await this.service.updateVoucher(request.params.id, request.body, request.user);
     return this.sendSuccess(response, { voucher }, "Voucher updated successfully.");
   });
 
   updateStatus = asyncHandler(async (request, response) => {
-    const voucher = await this.service.updateVoucherStatus(request.params.id, request.body?.status);
+    const voucher = await this.service.updateVoucherStatus(request.params.id, request.body?.status, request.user);
     return this.sendSuccess(response, { voucher }, "Voucher status updated successfully.");
   });
 
   destroy = asyncHandler(async (request, response) => {
-    const voucher = await this.service.deleteVoucher(request.params.id);
+    const voucher = await this.service.deleteVoucher(request.params.id, request.user);
     return this.sendSuccess(response, { voucher }, "Voucher deleted successfully.");
   });
 }

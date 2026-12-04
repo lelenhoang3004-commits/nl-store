@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { SupplierRepository } from "../repositories/supplier.repository.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
@@ -8,6 +9,7 @@ import { createPaginationMeta, parsePagination } from "../utils/query-options.ut
 export class SupplierService {
   constructor(repository = new SupplierRepository(), inventoryRepository = new InventoryRepository(), transactionRunner = (callback) => databaseClient.withTransaction(callback)) {
     this.repository = repository; this.inventory = inventoryRepository; this.transactionRunner = transactionRunner;
+    this.auditRepository = repository instanceof SupplierRepository ? auditLogRepository : null;
   }
 
   dashboard() { return this.repository.dashboard(); }
@@ -163,6 +165,7 @@ export class SupplierService {
         await this.repository.updateCurrentCost(item.productId, item.variantId, item.unitCost, connection);
       }
       await this.repository.updateReceiptConfirmed(receiptId, positiveId(actor?.id), connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "inventory", action: "inventory.adjust", entityType: "purchase_receipt", entityId: receiptId, entityLabel: receipt.code || String(receiptId), severity: "success", summary: "Phiếu nhập đã xác nhận; tồn kho và lịch sử được cập nhật cùng giao dịch.", changes: { movementType: "inbound", itemCount: ordered.length, status: "draft -> confirmed" } }, connection);
       return { id: receiptId, replayed: false };
     });
     return { ...(await this.getReceipt(receiptId)), replayed: result.replayed };

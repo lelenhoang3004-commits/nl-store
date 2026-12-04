@@ -6,6 +6,7 @@ import { AUTH_PERMISSIONS, AUTH_ROLES, getPermissionsByRole } from "../config/au
 import bcrypt from "bcrypt";
 import crypto from "node:crypto";
 import { UserRepository } from "../repositories/user.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { BaseService } from "./base.service.js";
 import { UploadService } from "./upload.service.js";
 import { AppError } from "../utils/app-error.util.js";
@@ -33,6 +34,7 @@ export class UserService extends BaseService {
   constructor(repository = new UserRepository(), uploadService = new UploadService()) {
     super(repository);
     this.uploadService = uploadService;
+    this.auditRepository = repository instanceof UserRepository ? auditLogRepository : null;
   }
 
   async getUsers(query) {
@@ -94,7 +96,13 @@ export class UserService extends BaseService {
       await this.ensureUniqueEmail(normalizedPayload.email, id);
     }
 
-    const user = await this.repository.patchFields(id, normalizedPayload);
+    const changeSet = {};
+    if (normalizedPayload.role !== undefined && normalizedPayload.role !== currentUser.role) changeSet.role = `${currentUser.role} -> ${normalizedPayload.role}`;
+    if (normalizedPayload.status !== undefined && normalizedPayload.status !== currentUser.status) changeSet.status = `${currentUser.status} -> ${normalizedPayload.status}`;
+    if (normalizedPayload.permissions !== undefined) changeSet.permissionCount = normalizedPayload.permissions.length;
+    const user = Object.keys(changeSet).length
+      ? await this.patchUserWithAudit(id, normalizedPayload, actor, changeSet)
+      : await this.repository.patchFields(id, normalizedPayload);
     return user.toJSON();
   }
 
@@ -162,7 +170,7 @@ export class UserService extends BaseService {
   }
 
   async updateUserStatus(id, status, actor = {}) {
-    await this.getUserById(id);
+    const current = await this.getUserById(id);
     const normalizedStatus = String(status || "").trim().toLowerCase();
 
     if (!Object.values(USER_STATUS).includes(normalizedStatus)) {
@@ -173,12 +181,11 @@ export class UserService extends BaseService {
       throw new AppError("Không thể tự khóa tài khoản đang đăng nhập.", 409, "USER_SELF_LOCK_NOT_ALLOWED");
     }
 
-    const user = await this.repository.patchFields(id, { status: normalizedStatus });
+    const user = await this.patchUserWithAudit(id, { status: normalizedStatus }, actor, { status: `${current.status} -> ${normalizedStatus}` });
     return user.toJSON();
   }
 
   async updateUserRole(id, role, actor = {}) {
-    await this.getUserById(id);
     const normalizedRole = String(role || "").trim().toUpperCase();
 
     if (!Object.values(AUTH_ROLES).includes(normalizedRole) || normalizedRole === AUTH_ROLES.GUEST) {
@@ -193,10 +200,11 @@ export class UserService extends BaseService {
       throw new AppError("Only ADMIN can assign ADMIN role.", 403, "ADMIN_ROLE_ASSIGNMENT_FORBIDDEN");
     }
 
-    const user = await this.repository.patchFields(id, {
+    const current = await this.getUserById(id);
+    const user = await this.patchUserWithAudit(id, {
       role: normalizedRole,
       permissions: getPermissionsByRole(normalizedRole)
-    });
+    }, actor, { role: `${current.role} -> ${normalizedRole}`, permissionCount: getPermissionsByRole(normalizedRole).length });
     return user.toJSON();
   }
 
@@ -207,10 +215,18 @@ export class UserService extends BaseService {
       throw new AppError("Only ADMIN can update ADMIN permissions.", 403, "ADMIN_PERMISSION_UPDATE_FORBIDDEN");
     }
 
-    const user = await this.repository.patchFields(id, {
-      permissions: normalizePermissions(permissions, currentUser.role)
-    });
+    const normalized = normalizePermissions(permissions, currentUser.role);
+    const user = await this.patchUserWithAudit(id, { permissions: normalized }, actor, { permissionCount: normalized.length });
     return user.toJSON();
+  }
+
+  async patchUserWithAudit(id, fields, actor, changes) {
+    if (!this.auditRepository) return this.repository.patchFields(id, fields);
+    return this.repository.client.withTransaction(async (connection) => {
+      const updated = await this.repository.patchFields(id, fields, connection);
+      await this.auditRepository.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "user", action: "user.permission_change", entityType: "user", entityId: id, entityLabel: `user #${id}`, summary: "Đã thay đổi vai trò, trạng thái hoặc quyền truy cập tài khoản.", changes }, connection);
+      return updated;
+    });
   }
 
   async deleteUser(id, currentUserId) {

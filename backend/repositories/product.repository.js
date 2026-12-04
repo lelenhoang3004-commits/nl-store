@@ -512,13 +512,13 @@ export class ProductRepository extends BaseRepository {
     return this.findById(id);
   }
 
-  async updateStatus(id, status) {
+  async updateStatus(id, status, connection = null) {
     const startedAt = Date.now();
     await this.execute(
       `UPDATE products
       SET status = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL`,
-      [status, id]
+      [status, id], connection
     );
 
     logger.sql("Product status update query executed.", {
@@ -526,17 +526,17 @@ export class ProductRepository extends BaseRepository {
       operation: "updateStatus",
       durationMs: Date.now() - startedAt
     });
-    return this.findById(id);
+    return this.findById(id, connection);
   }
 
-  async softDelete(id) {
+  async softDelete(id, connection = null) {
     const startedAt = Date.now();
     const [result] = await this.execute(
       `UPDATE products
       SET deleted_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL`,
-      [id]
+      [id], connection
     );
 
     logger.sql("Product soft delete query executed.", {

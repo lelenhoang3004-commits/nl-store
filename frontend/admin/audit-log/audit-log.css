@@ -52,6 +52,18 @@
   box-shadow: var(--shadow-soft);
 }
 
+.audit-log-period button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; color: #fff; background: var(--color-primary); font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; }
+.audit-date-filter { display: grid; gap: 4px; color: var(--color-muted); font-size: .7rem; font-weight: 700; }
+.audit-date-filter input { min-height: 37px; padding: 7px 9px; border: 1px solid var(--color-border); border-radius: 9px; color: var(--color-text); background: var(--color-card); font: inherit; }
+.audit-log-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--color-muted); font-size: .78rem; }
+.audit-log-pagination button { min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border); border-radius: 8px; color: var(--color-text); background: var(--color-card); cursor: pointer; }
+.audit-log-pagination button:disabled { opacity: .45; cursor: default; }
+.audit-log-loading { padding: 34px 12px; color: var(--color-muted); text-align: center; }
+.audit-change-keys { display: block; margin: -4px 0 12px; color: var(--color-muted); font-size: .75rem; }
+.audit-severity.is-failure { color: #b42318; background: rgba(220,38,38,.1); }
+.audit-severity.is-success { color: #13784f; background: rgba(16,185,129,.1); }
+.audit-critical .audit-timeline-marker { color: #b42318; }
+
 .audit-log-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -108,6 +120,7 @@
 .audit-log-toolbar {
   justify-content: space-between;
   gap: 14px;
+  flex-wrap: wrap;
 }
 
 .audit-log-search {
@@ -132,10 +145,16 @@
 }
 
 .audit-log-filters {
+  display: grid;
+  flex: 1 1 620px;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
 .audit-log-filters select {
+  width: 100%;
+  min-width: 0;
   min-height: 44px;
   padding: 0 34px 0 12px;
   border: 1px solid var(--color-border);
@@ -337,6 +356,8 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .audit-date-filter { min-width: 0; }
 }
 
 @media (max-width: 640px) {
@@ -349,6 +370,9 @@
   .audit-log-filters {
     grid-template-columns: 1fr;
   }
+
+  .audit-log-toolbar { align-items: stretch; flex-direction: column; }
+  .audit-log-period { justify-content: flex-end; }
 
   .audit-timeline-card header {
     align-items: flex-start;

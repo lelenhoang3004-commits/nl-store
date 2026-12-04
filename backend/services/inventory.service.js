@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { AppError } from "../utils/app-error.util.js";
 import { databaseClient } from "../utils/database.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
@@ -13,6 +14,7 @@ export class InventoryService {
     this.repository = repository;
     this.variantRepository = variantRepository;
     this.transactionRunner = transactionRunner;
+    this.auditRepository = repository instanceof InventoryRepository ? auditLogRepository : null;
   }
 
   async getDashboard(query = {}) {
@@ -90,6 +92,14 @@ export class InventoryService {
         productId, variantId, sku: (variant || product).sku, productName: product.name,
         size: variant?.size || null, color: variant?.color || null,
         type, delta, stockBefore: current, stockAfter: next, reason, actorId, referenceKey
+      }, connection);
+      if (this.auditRepository) await this.auditRepository.recordEvent({
+        actorId, actorRole: actor?.role || "SYSTEM", module: "inventory", action: "inventory.adjust",
+        entityType: variantId ? "variant" : "product", entityId: variantId || productId,
+        entityLabel: (variant || product).sku || product.name,
+        severity: type === "outbound" ? "warning" : "success",
+        summary: type === "inbound" ? "Đã nhập kho." : type === "outbound" ? "Đã xuất kho." : "Đã kiểm kê và điều chỉnh tồn kho.",
+        changes: { movementType: type, quantity: Math.abs(delta), stockBefore: current, stockAfter: next }
       }, connection);
       return { movement: { id: movementId, type, delta, stockBefore: current, stockAfter: next }, replayed: false };
     };

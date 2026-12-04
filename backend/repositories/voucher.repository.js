@@ -53,8 +53,8 @@ export class VoucherRepository extends BaseRepository {
     return rows.map((row) => new Voucher(row));
   }
 
-  execute(sql, params = []) {
-    return this.client.getPool().execute(sql, normalizeSqlParams(params));
+  execute(sql, params = [], connection = null) {
+    return (connection || this.client.getPool()).execute(sql, normalizeSqlParams(params));
   }
 
   async countAll(options) {
@@ -92,19 +92,19 @@ export class VoucherRepository extends BaseRepository {
     return this.findById(result.insertId, connection);
   }
 
-  async update(id, payload) {
+  async update(id, payload, connection = null) {
     await this.execute(
       `UPDATE vouchers
       SET code = ?, name = ?, description = ?, discount_type = ?, discount_value = ?, min_order_amount = ?, max_discount_amount = ?, quantity = ?, used_quantity = ?, starts_at = ?, expires_at = ?, status = ?, conditions = ?
       WHERE id = ?`,
-      [...this.toSqlParams(payload), id]
+      [...this.toSqlParams(payload), id], connection
     );
-    return this.findById(id);
+    return this.findById(id, connection);
   }
 
-  async updateStatus(id, status) {
-    await this.execute(`UPDATE vouchers SET status = ? WHERE id = ?`, [status, id]);
-    return this.findById(id);
+  async updateStatus(id, status, connection = null) {
+    await this.execute(`UPDATE vouchers SET status = ? WHERE id = ?`, [status, id], connection);
+    return this.findById(id, connection);
   }
 
   async incrementUsedCount(id, connection = null) {
@@ -118,8 +118,8 @@ export class VoucherRepository extends BaseRepository {
     return result.affectedRows > 0;
   }
 
-  async deleteUnused(id) {
-    const [result] = await this.execute(`DELETE FROM vouchers WHERE id = ? AND COALESCE(used_quantity, 0) = 0`, [id]);
+  async deleteUnused(id, connection = null) {
+    const [result] = await this.execute(`DELETE FROM vouchers WHERE id = ? AND COALESCE(used_quantity, 0) = 0`, [id], connection);
     return result.affectedRows > 0;
   }
 

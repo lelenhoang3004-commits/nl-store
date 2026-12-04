@@ -37,7 +37,7 @@ export class PaymentController extends BaseController {
       request.params.id,
       request.body.status,
       request.user?.id || null,
-      request.body
+      { ...request.body, actorRole: request.user?.role }
     );
     return this.sendSuccess(response, { payment }, "Payment status updated successfully.");
   });

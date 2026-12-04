@@ -13,11 +13,25 @@ export class AuthController extends BaseController {
   constructor(service = new AuthService()) { super(); this.service = service; }
 
   login = asyncHandler(async (req, res) => {
-    const result = await this.service.login(req.body, resolveRefreshAudience(req)); this.setRefreshCookie(res, result, Boolean(req.body.remember));
+    const audience = resolveRefreshAudience(req);
+    let result;
+    try { result = await this.service.login(req.body, audience); }
+    catch (error) {
+      if (Number(error?.statusCode || 0) < 500) await this.service.recordAuthenticationEvent?.({ action: "login.failure", outcome: "failure", audience, ipAddress: req.ip, userAgent: req.get?.("user-agent") });
+      throw error;
+    }
+    await this.service.recordAuthenticationEvent?.({ actorId: result.user?.id, actorRole: result.user?.role, action: "login.success", audience, ipAddress: req.ip, userAgent: req.get?.("user-agent") });
+    this.setRefreshCookie(res, result, Boolean(req.body.remember));
     return this.sendSuccess(res, publicTokenResult(result), "Đăng nhập thành công.");
   });
   shipperLogin = asyncHandler(async (req, res) => {
-    const result = await this.service.loginShipper(req.body);
+    let result;
+    try { result = await this.service.loginShipper(req.body); }
+    catch (error) {
+      if (Number(error?.statusCode || 0) < 500) await this.service.recordAuthenticationEvent?.({ action: "login.failure", outcome: "failure", audience: "shipper", ipAddress: req.ip, userAgent: req.get?.("user-agent") });
+      throw error;
+    }
+    await this.service.recordAuthenticationEvent?.({ actorId: result.user?.id, actorRole: result.user?.role, action: "login.success", audience: "shipper", ipAddress: req.ip, userAgent: req.get?.("user-agent") });
     this.setRefreshCookie(res, result, Boolean(req.body.remember));
     return this.sendSuccess(res, publicTokenResult(result), "Shipper signed in.");
   });

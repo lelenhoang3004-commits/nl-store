@@ -288,7 +288,7 @@ export const adminRoutes = [
     breadcrumb: "Audit Log",
     menuKey: null,
     requiresAuth: true,
-    permissions: [PERMISSIONS.SETTING_VIEW],
+    permissions: [PERMISSIONS.AUDIT_VIEW],
     render: pages.auditLog.render,
     init: pages.auditLog.init
   },

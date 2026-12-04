@@ -1,6 +1,7 @@
 import { CategoryRepository } from "../repositories/category.repository.js";
 import { ProductRepository } from "../repositories/product.repository.js";
 import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { NotificationService } from "./notification.service.js";
 import { InventoryService, createInventoryRequestKey } from "./inventory.service.js";
 import { databaseClient } from "../utils/database.util.js";
@@ -24,6 +25,7 @@ export class AdminProductService {
     this.notificationService = notificationService;
     this.inventoryService = inventoryService;
     this.transactionRunner = transactionRunner;
+    this.auditRepository = repository instanceof ProductRepository ? auditLogRepository : null;
   }
 
   async listProducts(query = {}) {
@@ -63,6 +65,7 @@ export class AdminProductService {
         productId: product.id, sku: product.sku, productName: product.name,
         quantity: Number(normalized.stock || 0), actorId: actor?.id || null
       }, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "product", action: "product.create", entityType: "product", entityId: product.id, entityLabel: product.name, severity: "success", summary: "Đã tạo sản phẩm.", changes: { sku: product.sku, status: product.status, initialStock: Number(normalized.stock || 0) } }, connection);
     });
     await this.notificationService.notifyAllCustomers({
       type: "NEW_PRODUCT",
@@ -101,6 +104,7 @@ export class AdminProductService {
         }, actor, connection);
       }
       product = (stockChanged ? await this.repository.findById(id, connection) : updated).toJSON();
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "product", action: "product.update", entityType: "product", entityId: id, entityLabel: product.name, summary: "Đã cập nhật thông tin sản phẩm.", changes: { fields: changedFields(current, product) } }, connection);
     });
     const previousPrice = Number(current.salePrice ?? current.sale_price ?? current.price ?? 0);
     const nextPrice = Number(product.salePrice ?? product.sale_price ?? product.price ?? 0);
@@ -149,19 +153,30 @@ export class AdminProductService {
     return product;
   }
 
-  async updateStatus(id, status) {
-    await this.getProductById(id);
+  async updateStatus(id, status, actor = null) {
+    const current = await this.getProductById(id);
     const normalizedStatus = String(status || "").trim().toLowerCase();
     if (!PRODUCT_STATUSES.includes(normalizedStatus)) {
       throw new AppError("Product status is invalid.", 422, "INVALID_PRODUCT_STATUS");
     }
-    return (await this.repository.updateStatus(id, normalizedStatus)).toJSON();
+    let updated;
+    await this.transactionRunner(async (connection) => {
+      const previous = this.auditRepository ? await this.repository.findById(id, connection, true) : current;
+      if (!previous) throw new AppError("Product was not found.", 404, "PRODUCT_NOT_FOUND");
+      if (String(previous.status) === normalizedStatus) { updated = previous.toJSON(); return; }
+      updated = (await this.repository.updateStatus(id, normalizedStatus, connection)).toJSON();
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "product", action: "product.update", entityType: "product", entityId: id, entityLabel: updated.name, summary: "Đã thay đổi trạng thái sản phẩm.", changes: { status: `${previous.status} -> ${normalizedStatus}` } }, connection);
+    });
+    return updated;
   }
 
-  async deleteProduct(id) {
-    await this.getProductById(id);
-    const deleted = await this.repository.softDelete(id);
-    if (!deleted) throw new AppError("Product could not be deleted.", 409, "PRODUCT_DELETE_FAILED");
+  async deleteProduct(id, actor = null) {
+    const current = await this.getProductById(id);
+    await this.transactionRunner(async (connection) => {
+      const deleted = await this.repository.softDelete(id, connection);
+      if (!deleted) throw new AppError("Product could not be deleted.", 409, "PRODUCT_DELETE_FAILED");
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "product", action: "product.delete", entityType: "product", entityId: id, entityLabel: current.name, severity: "warning", summary: "Đã ngừng hiển thị sản phẩm.", changes: { status: "active -> deleted" } }, connection);
+    });
     return { id: Number(id), deleted: true };
   }
 
@@ -317,6 +332,11 @@ function isLegacyUploadUrl(value) {
   }
 }
 function has(object, key) { return Object.prototype.hasOwnProperty.call(object || {}, key); }
+function changedFields(before = {}, after = {}) {
+  const keys = ["name", "sku", "categoryId", "brand", "price", "salePrice", "status", "thumbnailUrl"];
+  return keys.filter((key) => String(before[key] ?? before[snake(key)] ?? "") !== String(after[key] ?? after[snake(key)] ?? "")).join(", ");
+}
+function snake(value) { return value.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`); }
 const PRODUCT_ATTRIBUTE_KEYS = ["material", "chain_length", "pendant_type", "stone_color", "pendant_size", "warranty"];
 function normalizeProductAttributes(value) {
   if (typeof value === "string") {

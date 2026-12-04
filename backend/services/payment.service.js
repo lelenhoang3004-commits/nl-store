@@ -4,6 +4,7 @@
  */
 import crypto from "node:crypto";
 import { PaymentRepository } from "../repositories/payment.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.util.js";
@@ -59,6 +60,7 @@ export class PaymentService extends BaseService {
   constructor(repository = new PaymentRepository(), notificationService = new NotificationService()) {
     super(repository);
     this.notificationService = notificationService;
+    this.auditRepository = repository instanceof PaymentRepository ? auditLogRepository : null;
   }
 
   async getMethods(query) {
@@ -298,6 +300,7 @@ export class PaymentService extends BaseService {
         note: buildPaymentOrderHistoryNote(transaction, normalizedStatus, id),
         changedBy
       }, connection);
+      await this.auditRepository?.recordEvent({ actorId: changedBy, actorRole: options.actorRole || "ADMIN", module: "payment", action: "payment.status_change", entityType: "order", entityId: transaction.orderId, entityLabel: order.order_code || String(transaction.orderId), severity: normalizedStatus === PAYMENT_TRANSACTION_STATUS.FAILED ? "warning" : "success", summary: normalizedStatus === PAYMENT_TRANSACTION_STATUS.PAID ? "Thanh toán được xác nhận đã nhận tiền." : "Trạng thái thanh toán đã được cập nhật.", changes: { status: `${currentStatus} -> ${normalizedStatus}` } }, connection);
       await this.notificationService.notifyAdmin({
         type: "PAYMENT_UPDATED",
         title: normalizedStatus === PAYMENT_TRANSACTION_STATUS.FAILED ? "Thanh toán thất bại" : "Thanh toán đã xác nhận",

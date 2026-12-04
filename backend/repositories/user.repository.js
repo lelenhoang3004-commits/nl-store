@@ -62,8 +62,8 @@ export class UserRepository extends BaseRepository {
     return rows.map((row) => new User(row));
   }
 
-  execute(sql, params = []) {
-    return this.client.getPool().execute(sql, normalizeSqlParams(params));
+  execute(sql, params = [], connection = null) {
+    return (connection || this.client.getPool()).execute(sql, normalizeSqlParams(params));
   }
 
   async countAll(options) {
@@ -85,14 +85,14 @@ export class UserRepository extends BaseRepository {
     return Number(rows[0]?.total || 0);
   }
 
-  async findById(id) {
+  async findById(id, connection = null) {
     const startedAt = Date.now();
     const [rows] = await this.execute(
       `SELECT ${USER_COLUMNS}
       FROM users
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1`,
-      [id]
+      [id], connection
     );
 
     logger.sql("User lookup by id executed.", {
@@ -104,14 +104,14 @@ export class UserRepository extends BaseRepository {
     return rows[0] ? new User(rows[0]) : null;
   }
 
-  async findByIdWithAuth(id) {
+  async findByIdWithAuth(id, connection = null) {
     const [rows] = await this.execute(
       `SELECT ${USER_COLUMNS},
         password_hash
       FROM users
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1`,
-      [id]
+      [id], connection
     );
 
     if (rows[0]) {
@@ -244,7 +244,7 @@ export class UserRepository extends BaseRepository {
   }
 
 
-  async patchFields(id, fields) {
+  async patchFields(id, fields, connection = null) {
     const startedAt = Date.now();
     const entries = Object.entries(fields).filter(([, value]) => value !== undefined);
 
@@ -268,7 +268,7 @@ export class UserRepository extends BaseRepository {
       SET ${assignments.join(", ")},
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL`,
-      [...params, id]
+      [...params, id], connection
     );
 
     logger.sql("User patch query executed.", {
@@ -277,7 +277,7 @@ export class UserRepository extends BaseRepository {
       durationMs: Date.now() - startedAt
     });
 
-    return this.findByIdWithAuth(id);
+    return this.findByIdWithAuth(id, connection);
   }
 
   async updateProfile(id, payload) {
@@ -568,7 +568,7 @@ export class UserRepository extends BaseRepository {
     return this.findByIdWithAuth(id);
   }
 
-  async softDelete(id) {
+  async softDelete(id, connection = null) {
     const startedAt = Date.now();
     const [result] = await this.execute(
       `UPDATE users
@@ -577,7 +577,7 @@ export class UserRepository extends BaseRepository {
         refresh_token_expires_at = NULL,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL`,
-      [id]
+      [id], connection
     );
 
     logger.sql("User soft delete query executed.", {

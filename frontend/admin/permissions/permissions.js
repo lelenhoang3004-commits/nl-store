@@ -38,5 +38,6 @@ export const PERMISSIONS = Object.freeze({
   NEWSLETTER_UPDATE: "newsletter:update",
   NEWSLETTER_DELETE: "newsletter:delete",
   NEWSLETTER_MANAGE: "newsletter:manage",
-  SETTING_VIEW: "setting:view"
+  SETTING_VIEW: "setting:view",
+  AUDIT_VIEW: "audit:view"
 });

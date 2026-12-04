@@ -1,4 +1,5 @@
-﻿import { VoucherRepository } from "../repositories/voucher.repository.js";
+import { VoucherRepository } from "../repositories/voucher.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { NotificationService } from "./notification.service.js";
@@ -16,6 +17,7 @@ export class VoucherService extends BaseService {
   constructor(repository = new VoucherRepository(), notificationService = new NotificationService()) {
     super(repository);
     this.notificationService = notificationService;
+    this.auditRepository = repository instanceof VoucherRepository ? auditLogRepository : null;
   }
 
   async getVouchers(query) {
@@ -33,11 +35,13 @@ export class VoucherService extends BaseService {
     return voucher.toJSON();
   }
 
-  async createVoucher(payload) {
+  async createVoucher(payload, actor = null) {
     const normalizedPayload = this.normalizePayload(payload, null, { creating: true });
     const voucher = await withTransaction(async (connection) => {
       await this.ensureUniqueCode(normalizedPayload.code, null, connection);
-      return this.repository.create(normalizedPayload, connection);
+      const created = await this.repository.create(normalizedPayload, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "promotion", action: "promotion.change", entityType: "voucher", entityId: created.id, entityLabel: created.code, summary: "Đã tạo mã khuyến mãi.", changes: { status: created.status, discountType: created.discountType } }, connection);
+      return created;
     });
     const result = voucher.toJSON();
 
@@ -56,29 +60,45 @@ export class VoucherService extends BaseService {
     return result;
   }
 
-  async updateVoucher(id, payload) {
+  async updateVoucher(id, payload, actor = null) {
     const currentVoucher = await this.getVoucherById(id);
     const normalizedPayload = this.normalizePayload(payload, currentVoucher, { creating: false });
     await this.ensureCodeCanChange(currentVoucher, normalizedPayload.code);
     await this.ensureUniqueCode(normalizedPayload.code, id);
-    const voucher = await this.repository.update(id, normalizedPayload);
+    const voucher = await withTransaction(async (connection) => {
+      const updated = await this.repository.update(id, normalizedPayload, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "promotion", action: "promotion.change", entityType: "voucher", entityId: id, entityLabel: updated.code, summary: "Đã cập nhật mã khuyến mãi.", changes: { status: `${currentVoucher.status} -> ${updated.status}`, discountType: updated.discountType } }, connection);
+      return updated;
+    });
     return voucher.toJSON();
   }
 
-  async updateVoucherStatus(id, status) {
-    await this.getVoucherById(id);
+  async updateVoucherStatus(id, status, actor = null) {
+    const current = await this.getVoucherById(id);
     const normalizedStatus = normalizeStatus(status);
-    const voucher = await this.repository.updateStatus(id, normalizedStatus);
+    const voucher = await withTransaction(async (connection) => {
+      const updated = await this.repository.updateStatus(id, normalizedStatus, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "promotion", action: "promotion.change", entityType: "voucher", entityId: id, entityLabel: updated.code, summary: "Đã thay đổi trạng thái mã khuyến mãi.", changes: { status: `${current.status} -> ${normalizedStatus}` } }, connection);
+      return updated;
+    });
     return voucher.toJSON();
   }
 
-  async deleteVoucher(id) {
+  async deleteVoucher(id, actor = null) {
     const currentVoucher = await this.getVoucherById(id);
     if (Number(currentVoucher.usedQuantity || 0) > 0) {
-      const voucher = await this.repository.updateStatus(id, VOUCHER_STATUS.INACTIVE);
+      const voucher = await withTransaction(async (connection) => {
+        const updated = await this.repository.updateStatus(id, VOUCHER_STATUS.INACTIVE, connection);
+        await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "promotion", action: "promotion.change", entityType: "voucher", entityId: id, entityLabel: currentVoucher.code, severity: "warning", summary: "Mã đã sử dụng được ngừng kích hoạt, không xóa lịch sử.", changes: { status: `${currentVoucher.status} -> inactive` } }, connection);
+        return updated;
+      });
       return { id, deleted: false, deactivated: true, voucher: voucher.toJSON() };
     }
-    const deleted = await this.repository.deleteUnused(id);
+    const deleted = await withTransaction(async (connection) => {
+      const result = await this.repository.deleteUnused(id, connection);
+      if (result) await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "promotion", action: "promotion.change", entityType: "voucher", entityId: id, entityLabel: currentVoucher.code, severity: "warning", summary: "Đã xóa mã khuyến mãi chưa được sử dụng.", changes: { status: "deleted" } }, connection);
+      return result;
+    });
     if (!deleted) throw new AppError("Không thể xóa mã giảm giá đã được sử dụng.", 409, "VOUCHER_DELETE_FAILED");
     return { id, deleted: true };
   }

@@ -4,6 +4,7 @@
  */
 import crypto from "node:crypto";
 import { OrderRepository } from "../repositories/order.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { ShippingRepository } from "../repositories/shipping.repository.js";
 import { IdempotencyRepository } from "../repositories/idempotency.repository.js";
@@ -63,6 +64,7 @@ export class OrderService extends BaseService {
     this.idempotencyEnabled = idempotencyEnabled;
     this.inventoryRepository = inventoryRepository || (repository instanceof OrderRepository ? new InventoryRepository() : null);
     this.shippingRepository = shippingRepository || (repository instanceof OrderRepository ? new ShippingRepository() : null);
+    this.auditRepository = repository instanceof OrderRepository ? auditLogRepository : null;
   }
 
   async getOrders(query) {
@@ -327,6 +329,7 @@ export class OrderService extends BaseService {
           note: reason,
           changedBy: customerId
         }, connection);
+        await this.auditRepository?.recordEvent({ actorId: customerId, actorRole: "CUSTOMER", module: "order", action: "order.cancel", entityType: "order", entityId: id, entityLabel: order.orderCode || String(id), severity: "warning", summary: returnAfterPickup ? "Khách hủy đơn sau khi lấy hàng; đơn chuyển sang hoàn về kho." : "Khách đã hủy đơn; tồn kho được hoàn trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled`, returnAfterPickup } }, connection);
       });
     } catch (error) {
       logger.error("Customer order cancellation failed.", {

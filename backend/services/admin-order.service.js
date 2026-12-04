@@ -1,6 +1,7 @@
 import { AdminOrderRepository } from "../repositories/admin-order.repository.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { ShippingRepository } from "../repositories/shipping.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { BaseService } from "./base.service.js";
 import { AppError } from "../utils/app-error.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
@@ -37,6 +38,7 @@ export class AdminOrderService extends BaseService {
     this.withTransaction = transactionRunner;
     this.inventoryRepository = inventoryRepository || (repository instanceof AdminOrderRepository ? new InventoryRepository() : null);
     this.shippingRepository = shippingRepository || (repository instanceof AdminOrderRepository ? new ShippingRepository() : null);
+    this.auditRepository = repository instanceof AdminOrderRepository ? auditLogRepository : null;
   }
 
   async listOrders(query = {}) {
@@ -110,6 +112,7 @@ export class AdminOrderService extends BaseService {
       if (["confirmed", "processing", "shipping"].includes(status)) {
         await this.autoAssignOrderToAreaShipper(order, adminUser, connection);
       }
+      await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "order", action: "order.status_change", entityType: "order", entityId: orderId, entityLabel: order.orderCode || order.order_code || order.code || String(orderId), summary: "Đã cập nhật trạng thái đơn hàng.", changes: { status: `${order.status} -> ${status}` } }, connection);
     });
     return this.getOrderDetail(orderId);
   }
@@ -140,6 +143,7 @@ export class AdminOrderService extends BaseService {
       note: `Tự động phân công cho ${shipper.fullName} theo khu vực giao hàng.`,
       metadata: { shipperId: Number(shipper.id), estimatedDeliveryDays: estimate.days, estimatedDeliveryDate: estimate.date }
     }, connection);
+    await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role || "ADMIN", module: "shipping", action: "shipping.assign", entityType: "order", entityId: order.id, entityLabel: order.orderCode || order.order_code || String(order.id), summary: "Đơn đã tự động phân công shipper theo khu vực.", changes: { shipmentStatus: "unassigned -> assigned", shipperId: Number(shipper.id), estimatedDeliveryDays: estimate.days } }, connection);
     return { shipmentId, shipperId: Number(shipper.id), ...estimate };
   }
 
@@ -163,6 +167,7 @@ export class AdminOrderService extends BaseService {
         throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
       }
       await this.cancelLockedOrder(order, reason || "Order cancelled by administrator.", adminUser, connection);
+      await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "order", action: "order.cancel", entityType: "order", entityId: orderId, entityLabel: order.orderCode || order.order_code || order.code || String(orderId), severity: "warning", summary: "Đơn hàng đã được hủy; tồn kho được xử lý trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled` } }, connection);
     });
     return this.getOrderDetail(orderId);
   }

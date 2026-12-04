@@ -1,4 +1,5 @@
 import { ShippingRepository } from "../repositories/shipping.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { OrderRepository } from "../repositories/order.repository.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { NotificationService } from "./notification.service.js";
@@ -23,6 +24,7 @@ export class ShippingService {
     this.notificationService = notificationService;
     this.transactionRunner = transactionRunner;
     this.uploadService = uploadService;
+    this.auditRepository = repository instanceof ShippingRepository ? auditLogRepository : null;
   }
 
   async getAdminDashboard() { return this.repository.getDashboardStats(); }
@@ -124,6 +126,7 @@ export class ShippingService {
         from: previousStatus, to: "assigned", note: String(note || "").trim() || `Đã phân công cho ${shipper.fullName}.`,
         metadata: { shipperId: assignedId }
       }, connection);
+      await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "shipping", action: "shipping.assign", entityType: "order", entityId: orderKey, entityLabel: order.order_code || String(orderKey), summary: "Đơn hàng đã được phân công nhân viên giao hàng.", changes: { previousStatus, status: "assigned", previousShipperId: previousShipper, shipperId: assignedId } }, connection);
       return { shipmentId: shipment.id, shipperId: assignedId, status: "assigned", estimatedDeliveryDays: Number(shipment.estimated_delivery_days), estimatedDeliveryDate: shipment.estimated_delivery_date };
     });
   }
@@ -156,6 +159,7 @@ export class ShippingService {
       const previous = shipment.status;
       await this.repository.updateShipmentStatus(shipment, nextStatus, { reason: failureReason, proofImageUrl }, connection);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: shipper.id, actorRole: "SHIPPER", type: nextStatus, from: previous, to: nextStatus, note: nextStatus === "failed" ? failureReason : null, metadata: proofImageUrl ? { proofImageUrl } : null }, connection);
+      await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "shipping", action: "shipping.status_change", entityType: "shipment", entityId: shipment.id, entityLabel: shipment.order_code || String(shipment.order_id), severity: nextStatus === "failed" ? "warning" : "info", summary: "Đã cập nhật trạng thái vận chuyển.", changes: { status: `${previous} -> ${nextStatus}` } }, connection);
       let failedAttempts = null;
       if (nextStatus === "failed") {
         failedAttempts = await this.repository.countShipmentFailures(shipment.id, connection);
@@ -173,10 +177,12 @@ export class ShippingService {
       }
       if (nextStatus === "in_transit" && shipment.order_status !== "shipping") {
         await this.repository.updateOrderStatus(shipment.order_id, "shipping", "Đơn hàng bắt đầu được giao.", shipper.id, connection);
+        await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đơn hàng bắt đầu được giao.", changes: { status: `${shipment.order_status} -> shipping` } }, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_SHIPPING", title: "Đơn hàng đang được giao", message: `Đơn ${shipment.order_code} đang trên đường đến bạn.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-in-transit:${shipment.id}` }, connection);
       }
       if (nextStatus === "delivered" && shipment.order_status !== "completed") {
         await this.repository.updateOrderStatus(shipment.order_id, "completed", "Đơn hàng được giao thành công.", shipper.id, connection);
+        await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đơn hàng được xác nhận giao thành công.", changes: { status: `${shipment.order_status} -> completed` } }, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_DELIVERED", title: "Đơn hàng đã giao thành công", message: `Đơn ${shipment.order_code} đã được giao.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-delivered:${shipment.id}` }, connection);
       }
       return { shipmentId: Number(shipment.id), status: nextStatus, ...(failedAttempts === null ? {} : { failedAttempts }), replayed: false };
@@ -201,6 +207,7 @@ export class ShippingService {
       if (Math.abs(Number(cod.expected_amount) - amount) > 0.01) throw new AppError("Số tiền thu phải khớp với tiền COD cần thu.", 409, "COD_AMOUNT_MISMATCH", { expected: Number(cod.expected_amount), received: amount });
       await this.repository.markCodCollected(cod, { amount, actorId: shipper.id, note }, connection);
       await this.repository.confirmCodPayment(shipment.order_id, shipper.id, connection);
+      await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "payment", action: "payment.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Shipper xác nhận đã thu COD; trạng thái thanh toán được cập nhật.", changes: { paymentStatus: "unpaid -> paid", collectionStatus: "pending -> collected" } }, connection);
       await this.notificationService.notifyCustomer(shipment.customer_id, {
         type: "COD_COLLECTED", title: "Đã xác nhận thanh toán COD",
         message: `Khoản thu ${amount.toLocaleString("vi-VN")} ₫ cho đơn ${shipment.order_code} đã được ghi nhận.`,
@@ -238,6 +245,7 @@ export class ShippingService {
       if (cod.status !== "collected") throw new AppError("Chỉ đối soát khoản COD đã thu thực tế.", 409, "COD_NOT_COLLECTED");
       await this.repository.markCodReconciled(cod.id, admin.id, connection);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: admin.id, actorRole: "ADMIN", type: "cod_reconciled", from: cod.status, to: "reconciled", note: "Quản trị viên đã đối soát tiền COD.", metadata: { amount: Number(cod.collected_amount) } }, connection);
+      await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "payment", action: "payment.cod_reconcile", entityType: "shipment", entityId: shipment.id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đã đối soát COD.", changes: { collectionStatus: "collected -> reconciled" } }, connection);
       return { status: "reconciled", replayed: false, amount: Number(cod.collected_amount) };
     });
   }
@@ -257,9 +265,11 @@ export class ShippingService {
       await this.repository.updateShipmentStatus(shipment, "returned", {}, connection);
       if (shipment.order_status !== "cancelled") {
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", "Đơn giao thất bại và hàng đã được nhận lại tại kho.", admin.id, connection);
+        await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Đơn được đóng sau khi kho xác nhận đã nhận hàng hoàn.", changes: { status: `${shipment.order_status} -> cancelled`, inventoryRestored: true } }, connection);
       }
       await this.repository.voidPendingCod(shipment.id, connection);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: admin.id, actorRole: "ADMIN", type: "return_received", from: "returning", to: "returned", note: "Kho xác nhận đã nhận lại hàng hoàn.", metadata: { inventoryRestored: true } }, connection);
+      await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "shipping", action: "shipping.status_change", entityType: "shipment", entityId: shipment.id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Kho đã nhận hàng hoàn và cập nhật tồn kho.", changes: { status: "returning -> returned", inventoryRestored: true } }, connection);
       await connection.execute("INSERT INTO order_histories (order_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [shipment.order_id, shipment.order_status, "Kho đã nhận hàng hoàn; tồn kho được cộng lại một lần.", admin.id]);
       return { status: "returned", replayed: false, itemCount: items.length };
     });
@@ -279,6 +289,7 @@ export class ShippingService {
 
         const note = "Đơn giao thất bại sau 3 lần thử và đã tới ngày giao tối đa; đơn được đóng, chờ kho xác nhận nhận hàng hoàn.";
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", note, null, connection);
+        await this.auditRepository?.recordEvent({ actorId: null, actorRole: "SYSTEM", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Đơn tự chuyển sang thất bại sau ba lần giao không thành công và quá hạn giao.", changes: { status: `${shipment.order_status} -> cancelled`, failedAttempts } }, connection);
         await this.repository.voidPendingCod(shipment.id, connection);
         await this.repository.recordEvent({
           shipmentId: shipment.id,

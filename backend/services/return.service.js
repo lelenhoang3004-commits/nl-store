@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { ReturnRepository } from "../repositories/return.repository.js";
+import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { UploadService } from "./upload.service.js";
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
@@ -15,6 +16,7 @@ export class ReturnService {
     this.inventoryRepository = inventoryRepository;
     this.uploadService = uploadService;
     this.transactionRunner = transactionRunner;
+    this.auditRepository = repository instanceof ReturnRepository ? auditLogRepository : null;
   }
 
   async customerEligibility(orderIdValue, customerIdValue) {
@@ -192,7 +194,7 @@ export class ReturnService {
       if (task.inventory_issued_at) throw new AppError("The replacement item is already on a delivery task.", 409, "EXCHANGE_INVENTORY_ALREADY_ISSUED");
       await this.adjustStock({
         productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id),
-        delta: -Number(item.quantity_received), type: "exchange", actorId: actor.id,
+        delta: -Number(item.quantity_received), type: "exchange", actorId: actor.id, actorRole: actor.role,
         requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot,
         sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot,
         reason: `Xuất hàng đổi cho yêu cầu ${request.request_code}`
@@ -304,6 +306,7 @@ export class ReturnService {
         await this.repository.updateRefundOrderPayment(request.order_id, fullyRefunded ? "refunded" : request.payment_status, actor.id, `Refund ${reference} confirmed for ${Number(refund.amount).toFixed(2)}. ${note}`.slice(0, 500), connection);
         await this.repository.updateRequestStatus(refund.request_id, request.status, "resolved", actor.id, note || `Refund confirmed with transaction ${reference}.`, connection);
         await this.repository.recordEvent({ requestId: refund.request_id, actorId: actor.id, actorRole: "ADMIN", type: "refund_completed", from: request.status, to: "resolved", note: `Refund of ${Number(refund.amount).toFixed(2)} confirmed.`, metadata: { refundId, transactionReference: reference, proofUrl: proof.url, amount: Number(refund.amount) } }, connection);
+        await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role || "ADMIN", module: "payment", action: "refund.complete", entityType: "refund", entityId: refundId, entityLabel: request.request_code || String(refund.request_id), summary: "Hoàn tiền đã được xác nhận bằng giao dịch ngoài hệ thống.", changes: { status: "prepared -> completed", orderPaymentStatus: fullyRefunded ? "refunded" : request.payment_status } }, connection);
         return { replayed: false, requestId: Number(refund.request_id), refundId };
       });
       if (result.replayed) await this.deleteUploaded(uploaded);
@@ -328,7 +331,7 @@ export class ReturnService {
       if (task.status !== "returned_to_store" || !task.inventory_issued_at) throw new AppError("The replacement item must be handed back to the store before stock can be restored.", 409, "EXCHANGE_RETURN_NOT_RECEIVED");
       const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
       for (const item of items) {
-        await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: actor.id, requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Nhận hàng đổi giao không thành công của ${request.request_code}` }, connection);
+        await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: actor.id, actorRole: actor.role, requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Nhận hàng đổi giao không thành công của ${request.request_code}` }, connection);
       }
       await this.repository.updateTaskStockReturn(taskId, "returned", connection);
       await this.repository.updateRequestStatus(requestId, request.status, "inspected", actor.id, "Replacement item returned to stock after failed delivery.", connection);
@@ -374,7 +377,7 @@ export class ReturnService {
         if (task.inventory_issued_at && task.status !== "picked_up") {
           const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
           for (const item of items) {
-            await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: shipper.id, requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Hoàn lại hàng đổi chưa rời kho do giao không thành công ${request.request_code}` }, connection);
+            await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: shipper.id, actorRole: "SHIPPER", requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Hoàn lại hàng đổi chưa rời kho do giao không thành công ${request.request_code}` }, connection);
           }
           await this.repository.clearInventoryIssued(taskId, connection);
         }
@@ -433,7 +436,7 @@ export class ReturnService {
     const productId = Number(item.product_id || 0);
     if (!productId) throw new AppError("The original product is unavailable, so inventory was not changed.", 409, "RETURN_PRODUCT_UNAVAILABLE");
     const variantId = await this.resolveOriginalVariant(item, connection);
-    await this.adjustStock({ productId, variantId, orderId: Number(item.order_id), orderDetailId: Number(item.order_detail_id), delta: quantity, type: "return", actorId, requestId, returnItemId: Number(item.id), productName: item.product_name_snapshot, sku: item.sku_snapshot, size: item.size || item.size_snapshot, color: item.color || item.color_snapshot, reason: `Nhận lại hàng đủ điều kiện nhập kho từ ${requestCode}` }, connection);
+    await this.adjustStock({ productId, variantId, orderId: Number(item.order_id), orderDetailId: Number(item.order_detail_id), delta: quantity, type: "return", actorId, actorRole: "ADMIN", requestId, returnItemId: Number(item.id), productName: item.product_name_snapshot, sku: item.sku_snapshot, size: item.size || item.size_snapshot, color: item.color || item.color_snapshot, reason: `Nhận lại hàng đủ điều kiện nhập kho từ ${requestCode}` }, connection);
   }
 
   async resolveOriginalVariant(item, connection) {
@@ -446,7 +449,7 @@ export class ReturnService {
     return Number(variants[0].id);
   }
 
-  async adjustStock({ productId, variantId, orderId = null, orderDetailId = null, delta, type, actorId, requestId, returnItemId = null, taskId = null, attempt = null, productName, sku, size, color, reason }, connection) {
+  async adjustStock({ productId, variantId, orderId = null, orderDetailId = null, delta, type, actorId, actorRole = "SYSTEM", requestId, returnItemId = null, taskId = null, attempt = null, productName, sku, size, color, reason }, connection) {
     const product = await this.inventoryRepository.lockProduct(productId, connection);
     if (!product) throw new AppError("Product was deleted; inventory was not changed.", 409, "RETURN_PRODUCT_UNAVAILABLE");
     let variant = null;
@@ -464,6 +467,7 @@ export class ReturnService {
       ? `return:${requestId}:task:${taskId}:attempt:${attempt}:${type === "exchange" ? "exchange-issue" : "exchange-return"}`
       : `return:${requestId}:item:${returnItemId}:restock`;
     await this.inventoryRepository.insertMovement({ productId, variantId, sku: (variant || product).sku || sku, productName: product.name || productName, size: variant?.size || size || null, color: variant?.color || color || null, type, delta, stockBefore: before, stockAfter: after, reason, actorId, orderId, orderDetailId, referenceKey }, connection);
+    await this.auditRepository?.recordEvent({ actorId, actorRole, module: "inventory", action: "inventory.adjust", entityType: variantId ? "variant" : "product", entityId: variantId || productId, entityLabel: (variant || product).sku || sku || product.name, summary: type === "return" ? "Hàng hoàn đã được nhập lại kho sau khi tiếp nhận thực tế." : "Kho đã cập nhật tồn cho nghiệp vụ đổi hàng.", changes: { movementType: type, quantity: Math.abs(Number(delta)), stockBefore: before, stockAfter: after, orderId, returnRequestId: requestId } }, connection);
   }
 
   async loadDetail(request, includePrivate) {
