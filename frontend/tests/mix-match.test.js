@@ -31,6 +31,11 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   });
   const page = await context.newPage();
   const bundleRequests = [];
+  await page.route("https://nl-store.onrender.com/uploads/**", async (route) => route.fulfill({
+    status: 200,
+    contentType: "image/svg+xml",
+    body: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"#7c91ca\"/></svg>"
+  }));
   const product = {
     id: 912,
     name: "Áo thun phối đồ",
@@ -41,7 +46,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     price: 250000,
     salePrice: null,
     stock: 3,
-    thumbnailUrl: "https://nl-store.pages.dev/assets/images/catalog/bbaef575e8c4949aee22-thumb.webp",
+    thumbnailUrl: "/uploads/images/mix-match-product.png",
     variants: [
       { id: 9121, sku: "MIX-912-M", size: "M", color: "Đen", price: 250000, stock: 2, status: "active" },
       { id: 9122, sku: "MIX-912-L", size: "L", color: "Xanh navy", price: 240000, stock: 1, status: "active" }
@@ -69,6 +74,21 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   try {
     page.setDefaultTimeout(6000);
     await page.goto(`${frontendServer.baseUrl}/customer/#mix-match`, { waitUntil: "domcontentloaded" });
+    assert.equal(await page.locator("[data-mix-gender='male']").getAttribute("aria-pressed"), "true");
+    const modelBounds = await page.locator("[data-mix-mannequin] svg").boundingBox();
+    assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
+    const catalogImage = page.locator(".mix-product-image img").first();
+    const imageSource = await catalogImage.evaluate((image) => image.dataset.productImageSrc || image.src);
+    assert.equal(imageSource, "https://nl-store.onrender.com/uploads/images/mix-match-product.png");
+    await catalogImage.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".mix-product-image img");
+      return image?.complete && image.naturalWidth > 0;
+    });
+    await page.locator("[data-mix-gender='female']").click();
+    assert.equal(await page.locator("[data-mix-gender='female']").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("[data-mix-mannequin]").getAttribute("data-mix-mannequin"), "female");
+    await page.locator("[data-mix-gender='male']").click();
     await page.getByRole("heading", { name: "Phòng phối đồ" }).waitFor({ state: "visible" });
     await page.locator("[data-mix-add='912']").click();
     const variantSelect = page.locator("[data-mix-variant]");

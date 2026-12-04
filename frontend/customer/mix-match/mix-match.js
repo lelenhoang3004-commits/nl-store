@@ -39,6 +39,7 @@ export async function renderMixMatchPage(root, signal = null) {
     productMap: new Map(),
     collections: [],
     items: [],
+    gender: "male",
     saved: readSavedLooks(),
     editingId: null,
     sourceLook: null,
@@ -162,6 +163,12 @@ function bindPage(state) {
 function onClick(state, event) {
   const addButton = event.target.closest("[data-mix-add]");
   if (addButton) return addProductToBoard(state, Number(addButton.dataset.mixAdd));
+
+  const genderButton = event.target.closest("[data-mix-gender]");
+  if (genderButton) {
+    state.gender = genderButton.dataset.mixGender === "female" ? "female" : "male";
+    return renderBoard(state);
+  }
 
   const remove = event.target.closest("[data-mix-remove]");
   if (remove) { state.items.splice(Number(remove.dataset.mixRemove), 1); state.sourceLook = null; return renderBoard(state); }
@@ -313,6 +320,7 @@ function renderCatalog(state) {
       : state.loadError
         ? '<div class="mix-empty-state"><i class="fa-solid fa-cloud-arrow-down"></i><strong>Catalog chưa kết nối</strong><span>Hãy tải lại trang sau ít phút để thử lại.</span></div>'
         : '<div class="mix-empty-state"><i class="fa-solid fa-magnifying-glass"></i><strong>Chưa tìm thấy món phù hợp</strong><span>Thử từ khóa hoặc danh mục khác nhé.</span></div>';
+  globalThis.initializeProductImages?.(target);
   const status = state.root.querySelector("[data-mix-status]");
   if (status && !status.textContent) status.textContent = `${products.length} sản phẩm đang hiển thị`;
 }
@@ -328,7 +336,7 @@ function productCardMarkup(product) {
   const variantLabel = availableVariants.length ? `${availableVariants.length} biến thể còn hàng` : stock > 0 ? "Có sẵn" : "Tạm hết hàng";
   return `
     <article class="mix-product-card" data-mix-product data-product-id="${product.id}" draggable="true">
-      <div class="mix-product-image">${image ? `<img src="${escapeAttr(image)}" alt="${escapeHtml(product.name)}" loading="lazy" decoding="async">` : '<span class="mix-image-placeholder"><i class="fa-solid fa-shirt"></i></span>'}<span class="mix-product-stock ${stock > 0 ? "is-available" : "is-sold-out"}"><i></i>${variantLabel}</span></div>
+      <div class="mix-product-image">${productImageMarkup(image, product.name) || '<span class="mix-image-placeholder"><i class="fa-solid fa-shirt"></i></span>'}<span class="mix-product-stock ${stock > 0 ? "is-available" : "is-sold-out"}"><i></i>${variantLabel}</span></div>
       <div class="mix-product-copy"><span>${escapeHtml(product.brand || product.categoryName)}</span><h3>${escapeHtml(product.name)}</h3><strong>${formatCurrency(price)}</strong><small>${availableVariants.length ? "Chọn size và màu trong bộ phối" : `${stock} sản phẩm còn trong kho`}</small></div>
       <button type="button" data-mix-add="${product.id}" ${stock <= 0 ? "disabled" : ""} aria-label="Thêm ${escapeAttr(product.name)} vào bộ phối"><i class="fa-solid fa-plus"></i></button>
     </article>`;
@@ -344,11 +352,26 @@ function renderBoard(state) {
     ? available ? "Tất cả biến thể đang còn hàng" : "Có món vừa hết hàng"
     : "Chọn sản phẩm để bắt đầu";
   state.root.querySelector("[data-mix-cart]").disabled = !state.items.length || !available;
-  if (!state.items.length) {
-    board.innerHTML = '<div class="mix-board-empty"><div class="mix-empty-mark"><i class="fa-solid fa-plus"></i></div><strong>Bắt đầu từ một món đồ bạn thích</strong><span>Kéo sản phẩm vào đây hoặc chạm dấu cộng để thêm.</span></div>';
-    return;
-  }
-  board.innerHTML = state.items.map((item, index) => boardItemMarkup(item, index, state.items.length)).join("");
+  const itemMarkup = state.items.map((item, index) => boardItemMarkup(item, index, state.items.length)).join("");
+  board.innerHTML = `
+    <div class="mix-look-visual">
+      <section class="mix-mannequin-panel" aria-label="Khung th&#7917; &#273;&#7891;">
+        <div class="mix-mannequin-heading"><span>TH&#7916; &#272;&#7890; &#7842;O</span><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+        <div class="mix-gender-switch" role="group" aria-label="Ch&#7885;n h&#236;nh th&#7875; mannequin">
+          <button type="button" data-mix-gender="male" aria-pressed="${state.gender === "male"}"><i class="fa-solid fa-person"></i> Nam</button>
+          <button type="button" data-mix-gender="female" aria-pressed="${state.gender === "female"}"><i class="fa-solid fa-person-dress"></i> N&#7919;</button>
+        </div>
+        <div class="mix-mannequin-canvas" data-mix-mannequin="${state.gender}" role="img" aria-label="Mannequin to&#224;n th&#226;n ${state.gender === "female" ? "n&#7919;" : "nam"}">
+          ${mannequinMarkup(state.gender)}
+          <span class="mix-mannequin-note"><i class="fa-solid fa-sparkles"></i> Ph&#7889;i theo phong c&#225;ch c&#7911;a b&#7841;n</span>
+        </div>
+      </section>
+      <section class="mix-look-items" aria-label="S&#7843;n ph&#7849;m trong b&#7897; ph&#7889;i">
+        <div class="mix-look-items-heading"><div><span>G&#7906;I &#221; C&#7910;A B&#7840;N</span><strong>${state.items.length ? state.items.length + " m&#243;n &#273;&#227; ch&#7885;n" : "B&#7855;t &#273;&#7847;u ph&#7889;i &#273;&#7891;"}</strong></div><i class="fa-solid fa-shirt"></i></div>
+        ${state.items.length ? `<div class="mix-look-item-list">${itemMarkup}</div>` : '<div class="mix-board-empty"><div class="mix-empty-mark"><i class="fa-solid fa-plus"></i></div><strong>Ch&#7885;n m&#243;n &#273;&#7891; b&#7841;n y&#234;u th&#237;ch</strong><span>Ch&#7841;m d&#7845;u c&#7897;ng &#7903; danh m&#7909;c &#273;&#7875; b&#7855;t &#273;&#7847;u t&#7841;o b&#7897; ph&#7889;i.</span></div>'}
+      </section>
+    </div>`;
+  globalThis.initializeProductImages?.(board);
 }
 
 function boardItemMarkup(item, index, count) {
@@ -360,7 +383,7 @@ function boardItemMarkup(item, index, count) {
   const image = variant?.imageUrl || product.thumbnailUrl || product.galleryUrls?.[0] || "";
   return `
     <article class="mix-board-item mix-tone-${index % 4}" data-mix-board-item data-index="${index}" draggable="true">
-      <div class="mix-board-item-image">${image ? `<img src="${escapeAttr(image)}" alt="${escapeHtml(product.name)}" loading="lazy" decoding="async">` : '<span><i class="fa-solid fa-shirt"></i></span>'}<button type="button" class="mix-item-remove" data-mix-remove="${index}" aria-label="Bỏ ${escapeAttr(product.name)}"><i class="fa-solid fa-xmark"></i></button><span class="mix-item-number" data-mix-drag-handle title="Kéo để sắp xếp">${String(index + 1).padStart(2, "0")}</span></div>
+      <div class="mix-board-item-image">${productImageMarkup(image, product.name) || '<span><i class="fa-solid fa-shirt"></i></span>'}<button type="button" class="mix-item-remove" data-mix-remove="${index}" aria-label="B&#7887; ${escapeAttr(product.name)}"><i class="fa-solid fa-xmark"></i></button><span class="mix-item-number" data-mix-drag-handle title="K&#233;o &#273;&#7875; s&#7855;p x&#7871;p">${String(index + 1).padStart(2, "0")}</span></div>
       <div class="mix-board-item-copy"><small>${escapeHtml(product.categoryName || "Sản phẩm")}</small><strong>${escapeHtml(product.name)}</strong>
         ${choices.length ? `<label class="mix-variant-picker"><span>Size / màu</span><select data-mix-variant data-index="${index}">${choices.map((option) => `<option value="${option.id}" ${String(option.id) === String(item.variantId) ? "selected" : ""}>${escapeHtml([option.size, option.color].filter(Boolean).join(" · ") || option.sku)} · ${formatCurrency(finalPrice(option.salePrice, option.price))} · còn ${option.stock}</option>`).join("")}</select></label>` : `<span class="mix-base-stock">${stock > 0 ? `${stock} sản phẩm còn hàng` : "Vừa hết hàng"}</span>`}
         <div class="mix-item-foot"><strong>${formatCurrency(price)}</strong><div><button type="button" data-mix-move="${index}" data-direction="-1" ${index === 0 ? "disabled" : ""} aria-label="Di chuyển lên"><i class="fa-solid fa-arrow-up"></i></button><button type="button" data-mix-move="${index}" data-direction="1" ${index === count - 1 ? "disabled" : ""} aria-label="Di chuyển xuống"><i class="fa-solid fa-arrow-down"></i></button></div></div>
@@ -437,6 +460,7 @@ async function requestAiLook(state) {
     });
     state.aiResult = response.data || response;
     target.innerHTML = aiResultMarkup(state.aiResult);
+    globalThis.initializeProductImages?.(target);
   } catch (error) {
     target.innerHTML = `<div class="mix-ai-fallback"><strong>Chưa tạo được gợi ý</strong><span>${escapeHtml(error.message || "Hệ thống sẽ thử lại sau.")}</span></div>`;
   } finally {
@@ -452,10 +476,56 @@ function aiResultMarkup(result) {
     <article class="mix-ai-result-card">
       <div class="mix-ai-result-heading"><span><i class="fa-solid fa-wand-magic-sparkles"></i> ${label}</span><strong>${items.length} món</strong></div>
       <p>${escapeHtml(result.reason || "Bộ phối được chọn từ sản phẩm đang có.")}</p>
-      <div class="mix-ai-item-strip">${items.map((item) => `<span>${item.thumbnailUrl ? `<img src="${escapeAttr(item.thumbnailUrl)}" alt="" loading="lazy">` : '<i class="fa-solid fa-shirt"></i>'}<strong>${escapeHtml(item.productName)}</strong><small>${formatCurrency(item.finalPrice)}</small></span>`).join("")}</div>
+      <div class="mix-ai-item-strip">${items.map((item) => `<span>${productImageMarkup(item.thumbnailUrl, item.productName) || '<i class="fa-solid fa-shirt"></i>'}<strong>${escapeHtml(item.productName)}</strong><small>${formatCurrency(item.finalPrice)}</small></span>`).join("")}</div>
       ${result.alternatives?.length ? `<div class="mix-ai-alternatives"><span>Có thể thay bằng:</span> ${result.alternatives.map((item) => escapeHtml(item.productName)).join(" · ")}</div>` : ""}
       ${items.length ? '<button type="button" class="mix-button mix-button-primary" data-mix-ai-use><i class="fa-solid fa-shirt"></i> Chuyển vào phòng phối</button>' : '<span class="mix-ai-empty-note">Chưa có đủ món còn hàng để tạo bộ phối.</span>'}
     </article>`;
+}
+
+function productImageMarkup(url, alt) {
+  const source = String(url || "").trim();
+  if (!source) return "";
+  const apiOrigin = String(globalThis.FASHION_API_ORIGIN || API_BASE_URL.replace(/\/api\/v1\/?$/, "")).replace(/\/$/, "");
+  const normalized = globalThis.normalizeImageUrl?.(source)
+    || (/^https?:\/\//i.test(source) || /^(data|blob):/i.test(source) ? source : `${apiOrigin}/${source.replace(/^\/+/, "")}`);
+  const placeholder = globalThis.FASHION_IMAGE_PLACEHOLDER || "";
+  return `<img src="${escapeAttr(placeholder)}" data-product-image-src="${escapeAttr(normalized)}" data-product-image alt="${escapeAttr(alt || "Product")}" loading="lazy" decoding="async">`;
+}
+
+function mannequinMarkup(gender) {
+  const female = gender === "female";
+  const hair = female
+    ? '<path d="M112 92c0-40 19-65 48-65 34 0 52 27 49 66l-4 94c-1 20-13 30-25 28l-5-53h-47l-7 53c-14 3-25-9-25-28z" fill="url(#mixHair)"/><path d="M123 54c15-24 51-29 75-9-13-2-23-1-34 5-14 7-24 5-41 4z" fill="#243248"/>'
+    : '<path d="M114 87c0-38 18-61 47-61 30 0 49 23 47 61l-2 26h-91z" fill="url(#mixHair)"/><path d="M118 59c14-24 52-31 79-8-20-5-37 1-50 6-10 4-18 4-29 2z" fill="#243248"/>';
+  const frontHair = female
+    ? '<path d="M123 69c13-23 47-31 72-15l8 15c-16-11-27-11-39-3-14 9-25 10-41 3z" fill="#293447"/>'
+    : '<path d="M122 64c15-22 49-28 72-10l7 13c-17-8-31-7-44 0-12 6-22 6-35 2z" fill="#293447"/>';
+  const top = female
+    ? '<path d="m126 153-28 11-20 62 21 13 15-34-4 101c26 16 73 18 101 0l-5-101 16 34 21-13-21-62-28-11-14 18h-40z" fill="url(#mixTop)"/><path d="m143 155 17 20 17-20-8-12h-18z" fill="#f8fafc"/><path d="m160 177v111" stroke="#d7dfea" stroke-width="2" stroke-dasharray="3 8"/>'
+    : '<path d="m128 153-31 11-21 61 22 14 16-35-4 104c29 16 73 16 102 0l-4-104 16 35 22-14-21-61-31-11-13 21h-40z" fill="url(#mixTop)"/><path d="m143 153 17 22 17-22-8-11h-18z" fill="#f8fafc"/><path d="m160 177v121" stroke="#d7dfea" stroke-width="2" stroke-dasharray="3 8"/>';
+  const pants = female
+    ? '<path d="M111 292c26 12 72 12 98 0l-8 128-10 135h-35l4-145-8-1-9 146h-36l-1-135z" fill="url(#mixPants)"/><path d="M112 310h96" stroke="#71819b" stroke-width="3"/><path d="m160 306-2 100" stroke="#71819b" stroke-width="2"/>'
+    : '<path d="M109 294c30 10 73 10 102 0l-7 126-7 135h-36l2-145h-8l-5 145h-36l-3-135z" fill="url(#mixPants)"/><path d="M110 310h100" stroke="#71819b" stroke-width="3"/><path d="m160 305-2 101" stroke="#71819b" stroke-width="2"/>';
+  return `<svg viewBox="0 0 320 620" class="mix-mannequin-svg" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="mixSkin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3d6c2"/><stop offset="1" stop-color="#d9a98f"/></linearGradient>
+      <linearGradient id="mixTop" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${female ? "#d9c8ff" : "#b9d8f6"}"/><stop offset="1" stop-color="${female ? "#aa9be6" : "#829fce"}"/></linearGradient>
+      <linearGradient id="mixPants" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#293750"/><stop offset=".52" stop-color="#465571"/><stop offset="1" stop-color="#293750"/></linearGradient>
+      <linearGradient id="mixHair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#465060"/><stop offset="1" stop-color="#202a3b"/></linearGradient>
+      <linearGradient id="mixShoe" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dce5f2"/></linearGradient>
+    </defs>
+    <ellipse cx="160" cy="590" rx="83" ry="13" fill="#344666" opacity=".12"/>
+    ${hair}
+    <ellipse cx="160" cy="91" rx="39" ry="48" fill="url(#mixSkin)"/>
+    ${frontHair}
+    <path d="M145 96h3m24 0h3" stroke="#526070" stroke-width="3" stroke-linecap="round"/><path d="M159 99l-3 11h5m-9 10c5 4 12 4 17 0" fill="none" stroke="#bd8d79" stroke-width="2" stroke-linecap="round"/>
+    <path d="M144 132h32v29h-32z" fill="url(#mixSkin)"/>
+    <path d="M105 168c-15 19-21 47-24 75l-10 72c-2 13 5 21 15 22 8 1 13-5 15-15l15-71 22-54zM215 168c15 19 21 47 24 75l10 72c2 13-5 21-15 22-8 1-13-5-15-15l-15-71-22-54z" fill="url(#mixSkin)"/>
+    ${top}${pants}
+    <path d="M119 554c10-4 24-3 36 1l-1 19c-14 8-33 9-48 4-5-2-6-8-2-13zM168 555c11-4 26-3 37 1l15 11c5 4 3 10-3 12-16 5-35 3-49-5z" fill="url(#mixShoe)" stroke="#cbd6e5" stroke-width="2"/>
+    <path d="M132 564h16m36 0h17" stroke="#92a2ba" stroke-width="2" stroke-linecap="round"/>
+    <path d="M89 311c-5 8-7 16-4 21m150-21c5 8 7 16 4 21" fill="none" stroke="#c9947b" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+  </svg>`;
 }
 
 async function useAiLook(state) {
@@ -547,6 +617,7 @@ function saveCurrentLook(state) {
   const id = state.editingId || createId();
   const saved = {
     id, name,
+    gender: state.gender,
     items: state.items.map((item) => ({ productId: item.product.id, variantId: item.variantId })),
     updatedAt: new Date().toISOString()
   };
@@ -576,6 +647,7 @@ async function loadSavedLook(state) {
     items.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
   }
   state.items = items;
+  state.gender = saved.gender === "female" ? "female" : "male";
   state.editingId = id;
   state.sourceLook = null;
   state.root.querySelector("[data-mix-name]").value = saved.name;
@@ -599,6 +671,7 @@ async function shareCurrentLook(state) {
   if (!state.items.length) return setStatus(state, "Thêm món vào bộ phối trước khi chia sẻ.");
   const content = {
     name: state.root.querySelector("[data-mix-name]").value.slice(0, 80),
+    gender: state.gender,
     items: state.items.map((item) => ({ productId: item.product.id, variantId: item.variantId }))
   };
   const url = new URL(window.location.href);
@@ -628,6 +701,7 @@ async function loadSharedOutfit(state) {
       items.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
     }
     state.items = items;
+    state.gender = payload.gender === "female" ? "female" : "male";
     state.root.querySelector("[data-mix-name]").value = String(payload.name || "Bộ phối được chia sẻ").slice(0, 80);
   } catch { setStatus(state, "Liên kết bộ phối không hợp lệ hoặc đã thay đổi."); }
 }
