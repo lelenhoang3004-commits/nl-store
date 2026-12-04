@@ -1,4 +1,4 @@
--- Additive content, flash sale, and customer support storage.
+ -- Additive content, flash sale, and customer support storage.
 -- No legacy records are backfilled and no order, product, stock, or payment rows are changed.
 -- Apply to production only after owner approval and a verified restorable backup.
 
