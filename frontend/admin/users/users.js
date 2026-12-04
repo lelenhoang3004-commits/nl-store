@@ -61,6 +61,60 @@ const PERMISSIONS = [
   "setting:manage",
   "audit:view"
 ];
+const PERMISSION_LABELS = Object.freeze({
+  "dashboard:view": "Xem bảng điều khiển",
+  "product:view": "Xem sản phẩm",
+  "product:create": "Thêm sản phẩm",
+  "product:update": "Sửa sản phẩm",
+  "product:delete": "Xóa sản phẩm",
+  "product:manage": "Quản lý sản phẩm",
+  "inventory:view": "Xem kho hàng",
+  "inventory:manage": "Quản lý kho hàng",
+  "supplier:view": "Xem nhà cung cấp",
+  "supplier:manage": "Quản lý nhà cung cấp",
+  "brand:view": "Xem thương hiệu",
+  "brand:manage": "Quản lý thương hiệu",
+  "cms:view": "Xem nội dung website",
+  "cms:manage": "Quản lý nội dung website",
+  "promotion:view": "Xem chương trình khuyến mãi",
+  "promotion:manage": "Quản lý chương trình khuyến mãi",
+  "support:view": "Xem yêu cầu hỗ trợ",
+  "support:manage": "Quản lý yêu cầu hỗ trợ",
+  "support:reply": "Phản hồi khách hàng",
+  "rbac:manage": "Quản lý vai trò và quyền truy cập",
+  "shipping:view": "Xem vận chuyển",
+  "shipping:manage": "Quản lý vận chuyển",
+  "returns:view": "Xem yêu cầu đổi trả",
+  "returns:manage": "Xử lý đổi trả và hoàn tiền",
+  "shipper:manage": "Quản lý tài khoản nhân viên giao hàng",
+  "review:manage": "Quản lý đánh giá sản phẩm",
+  "category:view": "Xem danh mục",
+  "category:create": "Thêm danh mục",
+  "category:update": "Sửa danh mục",
+  "category:delete": "Xóa danh mục",
+  "category:manage": "Quản lý danh mục",
+  "order:view": "Xem đơn hàng",
+  "order:update": "Cập nhật đơn hàng",
+  "order:manage": "Quản lý đơn hàng",
+  "user:view": "Xem người dùng",
+  "user:update": "Cập nhật người dùng",
+  "user:manage": "Quản lý người dùng",
+  "payment:view": "Xem thanh toán",
+  "payment:update": "Cập nhật thanh toán",
+  "payment:manage": "Quản lý thanh toán và đối soát COD",
+  "voucher:view": "Xem mã giảm giá",
+  "voucher:create": "Tạo mã giảm giá",
+  "voucher:update": "Sửa mã giảm giá",
+  "voucher:delete": "Xóa mã giảm giá",
+  "voucher:manage": "Quản lý mã giảm giá",
+  "email:view": "Xem đăng ký email",
+  "newsletter:view": "Xem danh sách nhận tin",
+  "newsletter:update": "Cập nhật danh sách nhận tin",
+  "newsletter:delete": "Xóa đăng ký nhận tin",
+  "newsletter:manage": "Quản lý đăng ký nhận tin",
+  "setting:manage": "Quản lý cài đặt hệ thống",
+  "audit:view": "Xem nhật ký hoạt động"
+});
 
 let state = { users: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: false, error: null };
 let filterTimer = null;
@@ -267,7 +321,7 @@ function openDetailModal(user) {
         ${detailItem("Số điện thoại", user.phone || "-")}
         ${detailItem("Vai trò", formatUserRole(user.role))}
         ${detailItem("Trạng thái", formatUserStatus(user.status))}
-        ${detailItem("Permissions", (user.permissions || []).join(", ") || "-")}
+        ${detailItem("Quyền truy cập", (user.permissions || []).map(formatPermissionLabel).join(", ") || "-")}
         ${detailItem("Ngày tạo", formatDate(user.createdAt))}
         ${detailItem("Cập nhật", formatDate(user.updatedAt))}
       </div>
@@ -294,7 +348,7 @@ function openEditModal(root, user) {
 
 function openRoleModal(root, user) {
   openUserModal({
-    title: "Đổi role",
+    title: "Đổi vai trò",
     body: `
       <form class="admin-users-form" data-admin-user-form>
         <label><span>Vai trò</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${formatUserRole(role)}</option>`).join("")}</select></label>
@@ -305,7 +359,7 @@ function openRoleModal(root, user) {
     onSave: async (modal) => {
       const role = modal.querySelector("select[name='role']")?.value;
       await adminUserService.updateRole(user.id, role, silent());
-      notifySuccess("Đã cập nhật role.");
+      notifySuccess("Đã cập nhật vai trò.");
       closeUserModal(modal);
       await reload(root);
     }
@@ -327,7 +381,7 @@ function openPermissionsModal(root, user) {
           ${PERMISSIONS.map((permission) => `
             <label>
               <input type="checkbox" name="permissions" value="${escapeHtml(permission)}" ${(user.permissions || []).includes(permission) ? "checked" : ""}>
-              <span>${escapeHtml(permission)}</span>
+              <span>${escapeHtml(formatPermissionLabel(permission))}</span>
             </label>
           `).join("")}
         </div>
@@ -362,6 +416,10 @@ function openPermissionsModal(root, user) {
     const roleSelect = modal.querySelector("[data-staff-role]");
     if (roleSelect && roleSelect.value !== "custom") roleSelect.value = "custom";
   }));
+}
+
+function formatPermissionLabel(permission) {
+  return PERMISSION_LABELS[permission] || permission;
 }
 
 async function toggleUserLock(root, user) {
