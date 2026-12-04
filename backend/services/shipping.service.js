@@ -290,13 +290,43 @@ function normalizeShipper(payload, creating) {
   const vehiclePlate = String(payload.vehiclePlate || payload.vehicle_plate || "").trim().toUpperCase() || null;
   const serviceAreaProvided = Object.prototype.hasOwnProperty.call(payload, "serviceArea") || Object.prototype.hasOwnProperty.call(payload, "service_area");
   const serviceArea = serviceAreaProvided ? String(payload.serviceArea ?? payload.service_area ?? "").trim() || null : null;
+  const serviceAreasProvided = Object.prototype.hasOwnProperty.call(payload, "serviceAreas") || Object.prototype.hasOwnProperty.call(payload, "service_areas");
+  const serviceAreas = serviceAreasProvided ? normalizeShipperServiceAreas(payload.serviceAreas ?? payload.service_areas) : [];
   const status = payload.status === "inactive" ? "inactive" : "active";
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new AppError("Email shipper không hợp lệ.", 422, "INVALID_SHIPPER_EMAIL");
   if (!fullName || fullName.length > 150) throw new AppError("Họ tên shipper là bắt buộc.", 422, "INVALID_SHIPPER_NAME");
   if (phone && !/^\+?[0-9\s().-]{8,20}$/.test(phone)) throw new AppError("Số điện thoại shipper không hợp lệ.", 422, "INVALID_SHIPPER_PHONE");
   if (serviceArea && serviceArea.length > 255) throw new AppError("Khu vực phụ trách không được vượt quá 255 ký tự.", 422, "INVALID_SHIPPER_SERVICE_AREA");
+  if (serviceAreas.length > 6000) throw new AppError("Số khu vực phụ trách vượt giới hạn.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
   if (creating && password.length < 8 || password && password.length < 8) throw new AppError("Mật khẩu cần tối thiểu 8 ký tự.", 422, "INVALID_SHIPPER_PASSWORD");
-  return { email, fullName, phone: phone || null, password, vehicleType, vehiclePlate, serviceArea, serviceAreaProvided, status, isAvailable: payload.isAvailable !== false && status === "active" };
+  return { email, fullName, phone: phone || null, password, vehicleType, vehiclePlate, serviceArea, serviceAreaProvided, serviceAreas, serviceAreasProvided, status, isAvailable: payload.isAvailable !== false && status === "active" };
+}
+
+function normalizeShipperServiceAreas(value) {
+  if (!Array.isArray(value)) throw new AppError("Danh sách khu vực phụ trách không hợp lệ.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+  if (value.length > 6000) throw new AppError("Số khu vực phụ trách vượt giới hạn.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+  const seen = new Set();
+  const areas = value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new AppError("Thông tin khu vực phụ trách không hợp lệ.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+    const regionLevel = String(item.regionLevel || item.region_level || "").trim();
+    const regionCode = String(item.regionCode || item.region_code || "").trim();
+    const provinceCode = String(item.provinceCode || item.province_code || "").trim();
+    const regionName = String(item.regionName || item.region_name || "").trim();
+    const provinceName = String(item.provinceName || item.province_name || "").trim();
+    if (!["province", "ward"].includes(regionLevel) || !/^\d{1,16}$/.test(regionCode) || !/^\d{1,16}$/.test(provinceCode) || !regionName || regionName.length > 150 || !provinceName || provinceName.length > 150) {
+      throw new AppError("Thông tin tỉnh/thành hoặc phường/xã không hợp lệ.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+    }
+    if (regionLevel === "province" && regionCode !== provinceCode) throw new AppError("Mã tỉnh/thành phụ trách không khớp.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+    const key = `${regionLevel}:${regionCode}`;
+    if (seen.has(key)) throw new AppError("Danh sách khu vực phụ trách bị trùng.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+    seen.add(key);
+    return { regionLevel, regionCode, provinceCode, regionName, provinceName };
+  });
+  const provinceCoverage = new Set(areas.filter((area) => area.regionLevel === "province").map((area) => area.regionCode));
+  if (areas.some((area) => area.regionLevel === "ward" && provinceCoverage.has(area.provinceCode))) {
+    throw new AppError("Không cần chọn phường/xã riêng khi đã chọn toàn tỉnh/thành.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
+  }
+  return areas;
 }
 function normalizeProofUrl(value) {
   const url = String(value || "").trim();

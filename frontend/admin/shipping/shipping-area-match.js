@@ -9,23 +9,56 @@ export function rankShippersByArea(shippers, shippingAddress) {
   const regions = getAddressRegions(address);
 
   return (shippers || []).map((shipper, index) => {
-    const serviceAreas = splitAreas(shipper.serviceArea || shipper.service_area || "");
-    let bestMatch = null;
-
-    for (const region of regions) {
-      for (const serviceArea of serviceAreas) {
-        const match = compareAreas(serviceArea, region.value);
-        if (!match) continue;
-
-        const score = region.priority * 100 + (match === "exact" ? 20 : 10);
-        if (!bestMatch || score > bestMatch.score) {
-          bestMatch = { score, matchedArea: serviceArea, matchedLocation: region.value };
-        }
-      }
-    }
+    const configuredAreas = Array.isArray(shipper.serviceAreas) ? shipper.serviceAreas : [];
+    const bestMatch = configuredAreas.length
+      ? matchConfiguredAreas(configuredAreas, address)
+      : matchLegacyAreas(shipper.serviceArea || shipper.service_area || "", regions);
 
     return { shipper, index, ...(bestMatch || { score: 0, matchedArea: "", matchedLocation: "" }) };
   }).sort((a, b) => b.score - a.score || a.index - b.index);
+}
+
+function matchConfiguredAreas(areas, address) {
+  const provinceCode = String(address.provinceCode || address.province_code || "").trim();
+  const wardCode = String(address.wardCode || address.ward_code || "").trim();
+  let bestMatch = null;
+  for (const area of areas) {
+    const level = area.regionLevel || area.region_level;
+    const code = String(area.regionCode || area.region_code || "").trim();
+    const matchesWard = level === "ward" && wardCode && code === wardCode;
+    const matchesProvince = level === "province" && provinceCode && code === provinceCode;
+    if (!matchesWard && !matchesProvince) continue;
+    const score = matchesWard ? 420 : 220;
+    if (!bestMatch || score > bestMatch.score) {
+      const wardName = address.wardName || address.ward_name || "";
+      const provinceName = address.provinceName || address.province_name || address.city || "";
+      bestMatch = {
+        score,
+        matchedArea: `${area.regionName || area.region_name}${level === "province" ? " (toàn tỉnh/thành)" : ` · ${area.provinceName || area.province_name}`}`,
+        matchedLocation: matchesWard ? [wardName, provinceName].filter(Boolean).join(", ") || area.regionName : provinceName || area.provinceName || area.province_name
+      };
+    }
+  }
+  if (bestMatch) return bestMatch;
+  if (!provinceCode && !wardCode) {
+    const names = areas.map((area) => area.regionName || area.region_name).filter(Boolean).join(";");
+    return matchLegacyAreas(names, getAddressRegions(address));
+  }
+  return null;
+}
+
+function matchLegacyAreas(value, regions) {
+  const serviceAreas = splitAreas(value);
+  let bestMatch = null;
+  for (const region of regions) {
+    for (const serviceArea of serviceAreas) {
+      const match = compareAreas(serviceArea, region.value);
+      if (!match) continue;
+      const score = region.priority * 100 + (match === "exact" ? 20 : 10);
+      if (!bestMatch || score > bestMatch.score) bestMatch = { score, matchedArea: serviceArea, matchedLocation: region.value };
+    }
+  }
+  return bestMatch;
 }
 
 function parseAddress(value) {

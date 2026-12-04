@@ -159,3 +159,34 @@ test("shipper can only read an assigned shipment and role middleware separates t
   gate({ user: { role: "CUSTOMER" } }, {}, (error) => { denied = error; });
   assert.equal(denied.code, "ROLE_FORBIDDEN");
 });
+
+test("shipper account creation persists structured province and ward coverage", async () => {
+  let created;
+  const repository = {
+    async createShipperAccount(payload) { created = payload; return 45; },
+    async findShipperById(id) { return { id, serviceAreas: created.serviceAreas }; }
+  };
+  const service = new ShippingService(repository, {}, {}, {}, transactionRunner, {});
+  const areas = [
+    { regionLevel: "province", regionCode: "79", provinceCode: "79", regionName: "Thành phố Hồ Chí Minh", provinceName: "Thành phố Hồ Chí Minh" },
+    { regionLevel: "ward", regionCode: "31150", provinceCode: "92", regionName: "Phường An Bình", provinceName: "Thành phố Cần Thơ" }
+  ];
+
+  const result = await service.createShipper({ email: "shipper@example.com", fullName: "Shipper One", password: "password-123", serviceAreas: areas });
+
+  assert.deepEqual(created.serviceAreas, areas);
+  assert.equal(created.serviceAreasProvided, true);
+  assert.equal(result.id, 45);
+});
+
+test("shipper area validation rejects duplicate and overlapping province coverage", async () => {
+  const service = new ShippingService({}, {}, {}, {}, transactionRunner, {});
+  const base = { email: "shipper@example.com", fullName: "Shipper One", password: "password-123" };
+  const areas = [
+    { regionLevel: "province", regionCode: "79", provinceCode: "79", regionName: "Thành phố Hồ Chí Minh", provinceName: "Thành phố Hồ Chí Minh" },
+    { regionLevel: "ward", regionCode: "26732", provinceCode: "79", regionName: "Phường 1", provinceName: "Thành phố Hồ Chí Minh" }
+  ];
+
+  await assert.rejects(service.createShipper({ ...base, serviceAreas: areas }), (error) => error.code === "INVALID_SHIPPER_SERVICE_AREAS");
+  await assert.rejects(service.createShipper({ ...base, serviceAreas: [areas[1], areas[1]] }), (error) => error.code === "INVALID_SHIPPER_SERVICE_AREAS");
+});

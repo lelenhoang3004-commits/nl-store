@@ -2,7 +2,7 @@ import { BaseRepository } from "./base.repository.js";
 import { AppError } from "../utils/app-error.util.js";
 
 export class ShippingRepository extends BaseRepository {
-  async createShipperAccount({ email, fullName, phone, passwordHash, vehicleType, vehiclePlate, serviceArea }, connection) {
+  async createShipperAccount({ email, fullName, phone, passwordHash, vehicleType, vehiclePlate, serviceArea, serviceAreas }, connection) {
     const [userResult] = await connection.execute(
       `INSERT INTO users (email, full_name, phone, password_hash, role, permissions, status)
        VALUES (?, ?, ?, ?, 'SHIPPER', JSON_ARRAY(), 'active')`, [email, fullName, phone, passwordHash]
@@ -11,6 +11,7 @@ export class ShippingRepository extends BaseRepository {
     await connection.execute(
       `INSERT INTO shipper_profiles (user_id, vehicle_type, vehicle_plate, service_area, is_available) VALUES (?, ?, ?, ?, 1)`, [id, vehicleType, vehiclePlate, serviceArea]
     );
+    if (serviceAreas?.length) await this.replaceShipperServiceAreas(id, serviceAreas, connection);
     return id;
   }
 
@@ -18,8 +19,8 @@ export class ShippingRepository extends BaseRepository {
     const conditions = ["u.role = 'SHIPPER'", "u.deleted_at IS NULL"];
     const params = [];
     if (search) {
-      conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR sp.vehicle_plate LIKE ? OR sp.service_area LIKE ?)");
-      const term = `%${search}%`; params.push(term, term, term, term, term);
+      conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR sp.vehicle_plate LIKE ? OR sp.service_area LIKE ? OR EXISTS (SELECT 1 FROM shipper_service_areas area WHERE area.shipper_id = u.id AND (area.region_name LIKE ? OR area.province_name LIKE ?)))");
+      const term = `%${search}%`; params.push(term, term, term, term, term, term, term);
     }
     if (status === "active") conditions.push("u.status = 'active'");
     if (status === "inactive") conditions.push("u.status <> 'active'");
@@ -36,7 +37,9 @@ export class ShippingRepository extends BaseRepository {
        ORDER BY u.status ASC, u.full_name ASC LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}`,
       params
     );
-    return { items: rows.map(mapShipper), totalItems: Number(countRows[0]?.total || 0), page: safePage, limit: safeLimit };
+    const items = rows.map(mapShipper);
+    await this.attachShipperServiceAreas(items, this.client.getPool());
+    return { items, totalItems: Number(countRows[0]?.total || 0), page: safePage, limit: safeLimit };
   }
 
   async findShipperById(id, connection = null, forUpdate = false) {
@@ -47,7 +50,10 @@ export class ShippingRepository extends BaseRepository {
        FROM users u LEFT JOIN shipper_profiles sp ON sp.user_id = u.id
        WHERE u.id = ? AND u.role = 'SHIPPER' AND u.deleted_at IS NULL LIMIT 1 ${forUpdate ? "FOR UPDATE" : ""}`, [id]
     );
-    return rows[0] ? mapShipper(rows[0]) : null;
+    if (!rows[0]) return null;
+    const shipper = mapShipper(rows[0]);
+    await this.attachShipperServiceAreas([shipper], executor);
+    return shipper;
   }
 
   async findShipmentForUpdateRead(shipmentId) {
@@ -72,7 +78,36 @@ export class ShippingRepository extends BaseRepository {
       `UPDATE shipper_profiles SET vehicle_type = ?, vehicle_plate = ?, service_area = IF(?, ?, service_area), is_available = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`,
       [payload.vehicleType, payload.vehiclePlate, payload.serviceAreaProvided ? 1 : 0, payload.serviceArea, payload.isAvailable ? 1 : 0, id]
     );
+    if (payload.serviceAreasProvided) await this.replaceShipperServiceAreas(id, payload.serviceAreas, connection);
     return true;
+  }
+
+  async replaceShipperServiceAreas(shipperId, serviceAreas, connection) {
+    await connection.execute("DELETE FROM shipper_service_areas WHERE shipper_id = ?", [shipperId]);
+    const items = Array.isArray(serviceAreas) ? serviceAreas : [];
+    for (let offset = 0; offset < items.length; offset += 500) {
+      const batch = items.slice(offset, offset + 500);
+      const values = batch.map(() => "(?, ?, ?, ?, ?, ?)").join(", ");
+      const params = batch.flatMap((area) => [shipperId, area.regionLevel, area.regionCode, area.provinceCode, area.regionName, area.provinceName]);
+      await connection.execute(
+        `INSERT INTO shipper_service_areas (shipper_id, region_level, region_code, province_code, region_name, province_name) VALUES ${values}`,
+        params
+      );
+    }
+  }
+
+  async attachShipperServiceAreas(shippers, executor) {
+    if (!shippers.length) return;
+    const ids = shippers.map((shipper) => shipper.id);
+    const placeholders = ids.map(() => "?").join(", ");
+    const [rows] = await executor.execute(
+      `SELECT shipper_id, region_level, region_code, province_code, region_name, province_name
+       FROM shipper_service_areas WHERE shipper_id IN (${placeholders})
+       ORDER BY province_name, region_level, region_name`, ids
+    );
+    const byShipper = new Map(shippers.map((shipper) => [shipper.id, []]));
+    for (const row of rows) byShipper.get(Number(row.shipper_id))?.push(mapShipperServiceArea(row));
+    for (const shipper of shippers) shipper.serviceAreas = byShipper.get(shipper.id) || [];
   }
 
   async listAdminShipments({ page = 1, limit = 20, search = "", status = "all", shipperId = null } = {}) {
@@ -362,7 +397,11 @@ export class ShippingRepository extends BaseRepository {
 
 function mapShipper(row) {
   const delivered = Number(row.delivered_count || 0); const failed = Number(row.failed_count || 0);
-  return { id: Number(row.id), fullName: row.full_name, email: row.email, phone: row.phone, status: row.status, vehicleType: row.vehicle_type, vehiclePlate: row.vehicle_plate, serviceArea: row.service_area, isAvailable: Boolean(row.is_available), activeShipments: Number(row.active_shipments || 0), delivered, failed, successRate: delivered + failed ? Math.round(delivered * 1000 / (delivered + failed)) / 10 : 0 };
+  return { id: Number(row.id), fullName: row.full_name, email: row.email, phone: row.phone, status: row.status, vehicleType: row.vehicle_type, vehiclePlate: row.vehicle_plate, serviceArea: row.service_area, serviceAreas: [], isAvailable: Boolean(row.is_available), activeShipments: Number(row.active_shipments || 0), delivered, failed, successRate: delivered + failed ? Math.round(delivered * 1000 / (delivered + failed)) / 10 : 0 };
+}
+
+function mapShipperServiceArea(row) {
+  return { regionLevel: row.region_level, regionCode: String(row.region_code), provinceCode: String(row.province_code), regionName: row.region_name, provinceName: row.province_name };
 }
 
 function mapAdminShipment(row) {

@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ShippingRepository } from "../repositories/shipping.repository.js";
+
+test("replaces structured service areas in bounded insert batches", async () => {
+  const calls = [];
+  const repository = new ShippingRepository({});
+  const connection = { async execute(sql, params) { calls.push({ sql, params }); return [{ affectedRows: 1 }]; } };
+  const areas = Array.from({ length: 751 }, (_, index) => ({
+    regionLevel: "ward",
+    regionCode: String(10000 + index),
+    provinceCode: "79",
+    regionName: `Ward ${index}`,
+    provinceName: "Province"
+  }));
+
+  await repository.replaceShipperServiceAreas(45, areas, connection);
+
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].sql, /^DELETE FROM shipper_service_areas/);
+  assert.equal(calls[1].params.length, 500 * 6);
+  assert.equal(calls[2].params.length, 251 * 6);
+  assert.equal(calls[1].params[0], 45);
+  assert.equal(calls[2].params.at(-1), "Province");
+});
+
+test("loads service areas for a page of shippers with one query", async () => {
+  const repository = new ShippingRepository({});
+  const shippers = [{ id: 10 }, { id: 20 }];
+  let calls = 0;
+  const executor = {
+    async execute(sql, params) {
+      calls += 1;
+      assert.match(sql, /FROM shipper_service_areas WHERE shipper_id IN/);
+      assert.deepEqual(params, [10, 20]);
+      return [[{ shipper_id: 20, region_level: "province", region_code: "79", province_code: "79", region_name: "Thành phố Hồ Chí Minh", province_name: "Thành phố Hồ Chí Minh" }]];
+    }
+  };
+
+  await repository.attachShipperServiceAreas(shippers, executor);
+
+  assert.equal(calls, 1);
+  assert.deepEqual(shippers[0].serviceAreas, []);
+  assert.deepEqual(shippers[1].serviceAreas, [{ regionLevel: "province", regionCode: "79", provinceCode: "79", regionName: "Thành phố Hồ Chí Minh", provinceName: "Thành phố Hồ Chí Minh" }]);
+});
+
+test("legacy shipper updates that omit service areas do not erase existing coverage", async () => {
+  const calls = [];
+  const repository = new ShippingRepository({});
+  const connection = { async execute(sql) { calls.push(sql); return [{ affectedRows: 1 }]; } };
+
+  const updated = await repository.updateShipper(45, {
+    fullName: "Shipper One", phone: "0900000000", status: "active", passwordHash: null,
+    vehicleType: "Xe máy", vehiclePlate: null, serviceAreaProvided: false,
+    serviceAreasProvided: false, serviceAreas: [], isAvailable: true
+  }, connection);
+
+  assert.equal(updated, true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((sql) => !sql.includes("shipper_service_areas")));
+});

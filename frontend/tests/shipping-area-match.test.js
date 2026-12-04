@@ -50,3 +50,32 @@ test("does not confuse different numeric districts and wards", () => {
   assert.equal(ranked.find((item) => item.shipper.id === 1).score, 0);
   assert.equal(ranked[0].shipper.id, 2);
 });
+
+test("matches structured ward coverage by its official code and does not broaden it to another ward", () => {
+  const ranked = rankShippersByArea([
+    { id: 1, serviceArea: "Hồ Chí Minh", serviceAreas: [{ regionLevel: "ward", regionCode: "26732", provinceCode: "79", regionName: "Phường 1", provinceName: "Thành phố Hồ Chí Minh" }] },
+    { id: 2, serviceAreas: [{ regionLevel: "ward", regionCode: "26733", provinceCode: "79", regionName: "Phường 2", provinceName: "Thành phố Hồ Chí Minh" }] }
+  ], { provinceCode: "79", wardCode: "26732", provinceName: "Thành phố Hồ Chí Minh", wardName: "Phường 1" });
+
+  assert.equal(ranked[0].shipper.id, 1);
+  assert.equal(ranked[0].score, 420);
+  assert.equal(ranked[1].score, 0);
+});
+
+test("matches a province-wide coverage using the province code", () => {
+  const ranked = rankShippersByArea([
+    { id: 1, serviceAreas: [{ regionLevel: "province", regionCode: "79", provinceCode: "79", regionName: "Thành phố Hồ Chí Minh", provinceName: "Thành phố Hồ Chí Minh" }] }
+  ], { provinceCode: "79", wardCode: "26732", provinceName: "Thành phố Hồ Chí Minh", wardName: "Phường 1" });
+
+  assert.equal(ranked[0].score, 220);
+  assert.match(ranked[0].matchedArea, /toàn tỉnh\/thành/);
+});
+
+test("uses saved region names for legacy orders that do not contain administrative codes", () => {
+  const ranked = rankShippersByArea([
+    { id: 1, serviceAreas: [{ regionLevel: "ward", regionCode: "26732", provinceCode: "79", regionName: "Phường 1", provinceName: "Thành phố Hồ Chí Minh" }] }
+  ], { wardName: "Phường 1", provinceName: "Thành phố Hồ Chí Minh" });
+
+  assert.ok(ranked[0].score > 0);
+  assert.equal(ranked[0].matchedLocation, "Phường 1");
+});

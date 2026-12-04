@@ -5,15 +5,17 @@ import { PERMISSIONS } from "../permissions/permissions.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { rankShippersByArea } from "./shipping-area-match.js";
 
-const state = { tab: "orders", orders: [], shippers: [], pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
+const state = { tab: "orders", orders: [], shippers: [], assignmentShippers: [], assignmentShippersLoaded: false, pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
+let assignmentShippersPromise = null;
 const canManage = () => hasPermission(PERMISSIONS.SHIPPING_MANAGE);
 const canManageShippers = () => hasPermission(PERMISSIONS.SHIPPER_MANAGE);
 
-export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-area-recommend-v1", import.meta.url)); }
+export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-area-catalog-v1", import.meta.url)); }
 
 export function initShippingPage(root) {
   state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
-  bindEvents(root); void loadDashboard(root); void loadShippers(root); void loadOrders(root);
+  state.assignmentShippers = []; state.assignmentShippersLoaded = false; assignmentShippersPromise = null;
+  bindEvents(root); void loadDashboard(root); void loadShippers(root); void loadAssignmentShippers(true); void loadOrders(root);
   return () => closeModal(root);
 }
 
@@ -58,6 +60,24 @@ async function loadShippers(root) {
   } catch (error) { root.querySelector("[data-shipping-shippers]").innerHTML = `<tr><td colspan="8" class="shipping-admin-empty">${escapeHtml(error.message || "Không thể tải danh sách shipper.")}</td></tr>`; }
 }
 
+async function loadAssignmentShippers(force = false) {
+  if (assignmentShippersPromise) {
+    const current = await assignmentShippersPromise;
+    if (!force) return current;
+  }
+  if (!force && state.assignmentShippersLoaded) return state.assignmentShippers;
+  const request = apiClient.get("/admin/shipping/shippers", { params: { page: 1, limit: 100, status: "active" }, showLoading: false, showErrorToast: false })
+    .then((response) => {
+      state.assignmentShippers = response.data?.items || [];
+      state.assignmentShippersLoaded = true;
+      return state.assignmentShippers;
+    })
+    .catch(() => state.shippers.filter((shipper) => shipper.status === "active"));
+  assignmentShippersPromise = request;
+  try { return await request; }
+  finally { if (assignmentShippersPromise === request) assignmentShippersPromise = null; }
+}
+
 async function loadOrders(root) {
   if (state.busy) return; state.busy = true;
   try {
@@ -78,7 +98,7 @@ function renderOrders(root) {
 function renderShippers(root) {
   const target = root.querySelector("[data-shipping-shippers]");
   if (!state.shippers.length) { target.innerHTML = '<tr><td colspan="9" class="shipping-admin-empty">Chưa có tài khoản shipper. Tạo tài khoản đầu tiên để bắt đầu phân công.</td></tr>'; return; }
-  target.innerHTML = state.shippers.map((shipper) => `<tr><td><div class="shipping-shipper-cell"><span><i class="fa-solid fa-user"></i></span><div><strong>${escapeHtml(shipper.fullName)}</strong><small>${escapeHtml(shipper.email)}</small></div></div></td><td>${escapeHtml(shipper.serviceArea || "Chưa khai báo")}</td><td>${escapeHtml(shipper.phone || "—")}</td><td>${escapeHtml([shipper.vehicleType, shipper.vehiclePlate].filter(Boolean).join(" · ") || "Chưa khai báo")}</td><td>${formatNumber(shipper.activeShipments)}</td><td>${formatNumber(shipper.delivered)}</td><td><strong>${Number(shipper.successRate)}%</strong></td><td><span class="shipping-account-status ${shipper.status === "active" ? "is-active" : "is-inactive"}">${shipper.status === "active" ? "Đang hoạt động" : "Đã khóa"}</span></td><td>${canManageShippers() ? `<button type="button" class="shipping-edit-button" data-shipper-edit="${shipper.id}"><i class="fa-regular fa-pen-to-square"></i> Quản lý</button>` : ""}</td></tr>`).join("");
+  target.innerHTML = state.shippers.map((shipper) => `<tr><td><div class="shipping-shipper-cell"><span><i class="fa-solid fa-user"></i></span><div><strong>${escapeHtml(shipper.fullName)}</strong><small>${escapeHtml(shipper.email)}</small></div></div></td><td>${escapeHtml(serviceAreaSummary(shipper))}</td><td>${escapeHtml(shipper.phone || "—")}</td><td>${escapeHtml([shipper.vehicleType, shipper.vehiclePlate].filter(Boolean).join(" · ") || "Chưa khai báo")}</td><td>${formatNumber(shipper.activeShipments)}</td><td>${formatNumber(shipper.delivered)}</td><td><strong>${Number(shipper.successRate)}%</strong></td><td><span class="shipping-account-status ${shipper.status === "active" ? "is-active" : "is-inactive"}">${shipper.status === "active" ? "Đang hoạt động" : "Đã khóa"}</span></td><td>${canManageShippers() ? `<button type="button" class="shipping-edit-button" data-shipper-edit="${shipper.id}"><i class="fa-regular fa-pen-to-square"></i> Quản lý</button>` : ""}</td></tr>`).join("");
 }
 
 function renderPagination(root) {
@@ -100,7 +120,7 @@ function setTab(root, tab) {
 
 async function handleOrderAction(root, event) {
   const assign = event.target.closest("[data-assign-order]");
-  if (assign) { openAssignModal(root, Number(assign.dataset.assignOrder)); return; }
+  if (assign) { const shippers = await loadAssignmentShippers(); openAssignModal(root, Number(assign.dataset.assignOrder), shippers); return; }
   const detail = event.target.closest("[data-shipment-detail]");
   if (detail) { await openShipmentDetail(root, Number(detail.dataset.shipmentDetail)); return; }
   const reconcile = event.target.closest("[data-cod-reconcile]");
@@ -109,8 +129,8 @@ async function handleOrderAction(root, event) {
   if (receive) { openReturnConfirm(root, Number(receive.dataset.receiveReturn)); }
 }
 
-function openAssignModal(root, orderId) {
-  const activeShippers = state.shippers.filter((person) => person.status === "active");
+function openAssignModal(root, orderId, availableShippers = state.assignmentShippers) {
+  const activeShippers = (availableShippers.length ? availableShippers : state.shippers).filter((person) => person.status === "active");
   if (!activeShippers.length) { notifyError("Cần có tài khoản shipper đang hoạt động trước khi phân công."); setTab(root, "shippers"); return; }
   const order = state.orders.find((item) => Number(item.orderId) === orderId);
   const rankedShippers = rankShippersByArea(activeShippers, order?.shippingAddress);
@@ -129,9 +149,13 @@ function openAssignModal(root, orderId) {
   });
 }
 
-function openShipperForm(root, shipper = null) {
+async function openShipperForm(root, shipper = null) {
   const editing = Boolean(shipper); const host = root.querySelector("[data-shipping-modal]");
-  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><span class="shipping-modal-icon"><i class="fa-solid fa-user-shield"></i></span><div><p class="shipping-eyebrow">SHIPPER ACCESS</p><h2>${editing ? "Quản lý tài khoản" : "Tạo tài khoản shipper"}</h2><small>Quyền truy cập chỉ giới hạn trong ứng dụng giao hàng.</small></div><button type="button" data-modal-close>×</button></header><form data-shipper-form><label><span>Họ và tên</span><input name="fullName" required maxlength="150" value="${escapeHtml(shipper?.fullName || "")}" placeholder="Tên nhân viên"></label><label><span>Email đăng nhập</span><input name="email" type="email" required value="${escapeHtml(shipper?.email || "")}" placeholder="shipper@nlstore.vn" ${editing ? "readonly" : ""}></label><label><span>Số điện thoại</span><input name="phone" value="${escapeHtml(shipper?.phone || "")}" placeholder="090..." autocomplete="tel"></label><label><span>Loại phương tiện</span><input name="vehicleType" value="${escapeHtml(shipper?.vehicleType || "")}" placeholder="Xe máy, xe tải..."></label><label><span>Biển số xe</span><input name="vehiclePlate" value="${escapeHtml(shipper?.vehiclePlate || "")}" placeholder="51A-123.45"></label><label><span>Khu vực phụ trách</span><input name="serviceArea" maxlength="255" value="${escapeHtml(shipper?.serviceArea || "")}" placeholder="Phường/xã, quận/huyện, tỉnh/thành"></label><label class="shipping-field-wide"><span>${editing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu tạm thời"}</span><input name="password" type="password" minlength="8" ${editing ? "" : "required"} autocomplete="new-password"></label>${editing ? `<label class="shipping-toggle"><input name="status" type="checkbox" ${shipper.status === "active" ? "checked" : ""}><span>Tài khoản đang hoạt động</span></label>` : ""}<p data-modal-error></p><footer><button class="shipping-admin-primary" type="submit">${editing ? "Lưu thay đổi" : "Tạo tài khoản"}</button></footer></form></section></div>`;
+  const initialAreas = Array.isArray(shipper?.serviceAreas) ? shipper.serviceAreas : [];
+  const legacyServiceArea = shipper?.serviceArea || "";
+  host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><span class="shipping-modal-icon"><i class="fa-solid fa-user-shield"></i></span><div><p class="shipping-eyebrow">SHIPPER ACCESS</p><h2>${editing ? "Quản lý tài khoản" : "Tạo tài khoản shipper"}</h2><small>Quyền truy cập chỉ giới hạn trong ứng dụng giao hàng.</small></div><button type="button" data-modal-close>×</button></header><form data-shipper-form><label><span>Họ và tên</span><input name="fullName" required maxlength="150" value="${escapeHtml(shipper?.fullName || "")}" placeholder="Tên nhân viên"></label><label><span>Email đăng nhập</span><input name="email" type="email" required value="${escapeHtml(shipper?.email || "")}" placeholder="shipper@nlstore.vn" ${editing ? "readonly" : ""}></label><label><span>Số điện thoại</span><input name="phone" value="${escapeHtml(shipper?.phone || "")}" placeholder="090..." autocomplete="tel"></label><label><span>Loại phương tiện</span><input name="vehicleType" value="${escapeHtml(shipper?.vehicleType || "")}" placeholder="Xe máy, xe tải..."></label><label><span>Biển số xe</span><input name="vehiclePlate" value="${escapeHtml(shipper?.vehiclePlate || "")}" placeholder="51A-123.45"></label><div class="shipping-service-area-picker" data-service-area-picker><div class="shipping-area-picker-loading"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải danh mục tỉnh/thành và phường/xã...</div></div><input type="hidden" name="serviceArea" value="${escapeHtml(legacyServiceArea)}"><label class="shipping-field-wide"><span>${editing ? "Mật khẩu mới (để trống nếu giữ nguyên)" : "Mật khẩu tạm thời"}</span><input name="password" type="password" minlength="8" ${editing ? "" : "required"} autocomplete="new-password"></label>${editing ? `<label class="shipping-toggle"><input name="status" type="checkbox" ${shipper.status === "active" ? "checked" : ""}><span>Tài khoản đang hoạt động</span></label>` : ""}<p data-modal-error></p><footer><button class="shipping-admin-primary" type="submit" disabled>${editing ? "Lưu thay đổi" : "Tạo tài khoản"}</button></footer></form></section></div>`;
+  bindModalClose(root, { closeOnBackdrop: false });
+  const form = host.querySelector("[data-shipper-form]");
   const passwordInput = host.querySelector("[name=password]");
   const passwordWrap = document.createElement("span"); passwordWrap.className = "shipping-password-field";
   const passwordToggle = document.createElement("button"); passwordToggle.type = "button"; passwordToggle.className = "shipping-password-toggle";
@@ -145,11 +169,25 @@ function openShipperForm(root, shipper = null) {
     passwordToggle.setAttribute("aria-pressed", String(showPassword));
     passwordIcon.className = showPassword ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
   });
-  bindModalClose(root, { closeOnBackdrop: false }); host.querySelector("[data-shipper-form]").addEventListener("submit", async (event) => {
-    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); const payload = { fullName: data.get("fullName"), email: data.get("email"), phone: data.get("phone"), vehicleType: data.get("vehicleType"), vehiclePlate: data.get("vehiclePlate"), serviceArea: data.get("serviceArea"), password: data.get("password") };
+
+  let readServiceAreas = null;
+  try {
+    const { VIETNAM_ADMINISTRATIVE_2025 } = await import("../../assets/data/vietnam-administrative-2025.js");
+    if (!form.isConnected) return;
+    readServiceAreas = bindServiceAreaPicker(host.querySelector("[data-service-area-picker]"), VIETNAM_ADMINISTRATIVE_2025, initialAreas, legacyServiceArea, form.elements.serviceArea);
+  } catch {
+    if (!form.isConnected) return;
+    host.querySelector("[data-service-area-picker]").innerHTML = '<p class="shipping-area-picker-error">Không tải được danh mục địa giới. Khu vực cũ của shipper vẫn được giữ nguyên.</p>';
+  }
+
+  if (!form.isConnected) return;
+  form.querySelector('[type="submit"]').disabled = false;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault(); const data = new FormData(form); const payload = { fullName: data.get("fullName"), email: data.get("email"), phone: data.get("phone"), vehicleType: data.get("vehicleType"), vehiclePlate: data.get("vehiclePlate"), serviceArea: data.get("serviceArea"), password: data.get("password") };
+    if (readServiceAreas) payload.serviceAreas = readServiceAreas();
     if (editing) payload.status = form.elements.status.checked ? "active" : "inactive";
     const button = form.querySelector('[type="submit"]'); button.disabled = true;
-    try { if (editing) await apiClient.patch(`/admin/shipping/shippers/${shipper.id}`, payload, { showLoading: false, showErrorToast: false }); else await apiClient.post("/admin/shipping/shippers", payload, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess(editing ? "Đã cập nhật tài khoản shipper." : "Đã tạo tài khoản shipper."); await Promise.all([loadShippers(root), loadDashboard(root)]); }
+    try { if (editing) await apiClient.patch(`/admin/shipping/shippers/${shipper.id}`, payload, { showLoading: false, showErrorToast: false }); else await apiClient.post("/admin/shipping/shippers", payload, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess(editing ? "Đã cập nhật tài khoản shipper." : "Đã tạo tài khoản shipper."); await Promise.all([loadShippers(root), loadDashboard(root), loadAssignmentShippers(true)]); }
     catch (error) { form.querySelector("[data-modal-error]").textContent = error.message || "Không thể lưu tài khoản shipper."; button.disabled = false; }
   });
 }
@@ -181,6 +219,118 @@ function shipmentBadge(status) { const map = { unassigned: ["Chưa phân công",
 function codLabel(status) { return ({ pending: "Chờ thu", collected: "Đã thu · chờ đối soát", reconciled: "Đã đối soát", void: "Không phát sinh", not_required: "Không cần thu" })[status] || "Chờ thu"; }
 function eventLabel(type, status) { return ({ assigned: "Đã phân công shipper", reassigned: "Đã đổi shipper", accepted: "Shipper nhận đơn", picked_up: "Đã lấy hàng", in_transit: "Đang giao", delivered: "Giao thành công", failed: "Giao thất bại", cod_collected: "Đã xác nhận thu COD", cod_reconciled: "Đã đối soát COD", return_received: "Kho xác nhận nhận hàng hoàn" })[type] || status || type; }
 function addressAreaText(value) { const address = typeof value === "string" ? safeJson(value) : value || {}; return [address.wardName || address.ward_name || address.ward, address.districtName || address.district_name || address.district, address.provinceName || address.province_name || address.province || address.city].filter(Boolean).join(", ") || "Chưa xác định"; }
+function serviceAreaSummary(shipper) {
+  const areas = Array.isArray(shipper.serviceAreas) ? shipper.serviceAreas : [];
+  if (!areas.length) return shipper.serviceArea || "Chưa khai báo";
+  const provinceWide = areas.filter((area) => area.regionLevel === "province");
+  const wardAreas = areas.filter((area) => area.regionLevel === "ward");
+  const provinceNames = [...new Set(areas.map((area) => area.provinceName).filter(Boolean))];
+  const summary = [];
+  if (provinceWide.length) summary.push(`${provinceWide.length} tỉnh/thành phủ toàn vùng`);
+  if (wardAreas.length) summary.push(`${wardAreas.length} phường/xã`);
+  if (provinceNames.length) summary.push(provinceNames.slice(0, 2).join(", "));
+  if (provinceNames.length > 2) summary.push(`+${provinceNames.length - 2} tỉnh/thành`);
+  return summary.join(" · ") || shipper.serviceArea || "Chưa khai báo";
+}
+
+export function bindServiceAreaPicker(host, provinces, initialAreas, legacyServiceArea, legacyInput) {
+  const provinceByCode = new Map(provinces.map((province) => [String(province.code), province]));
+  const wardByCode = new Map();
+  for (const province of provinces) for (const ward of province.wards || []) wardByCode.set(String(ward.code), { province, ward });
+  const selected = new Map();
+  for (const area of initialAreas) {
+    const level = area.regionLevel || area.region_level;
+    const regionCode = String(area.regionCode || area.region_code || "");
+    const provinceCode = String(area.provinceCode || area.province_code || "");
+    if (level === "province") {
+      const province = provinceByCode.get(regionCode);
+      if (province) selected.set(`province:${regionCode}`, { regionLevel: "province", regionCode, provinceCode: regionCode, regionName: province.name, provinceName: province.name });
+    } else if (level === "ward") {
+      const found = wardByCode.get(regionCode);
+      if (found && String(found.province.code) === provinceCode && !selected.has(`province:${provinceCode}`)) selected.set(`ward:${regionCode}`, { regionLevel: "ward", regionCode, provinceCode, regionName: found.ward.name, provinceName: found.province.name });
+    }
+  }
+
+  host.innerHTML = `<div class="shipping-area-picker-heading"><span><strong>Khu vực phụ trách</strong><small>Chọn toàn tỉnh/thành hoặc từng phường/xã.</small></span><b data-area-count>0 khu vực</b></div><div class="shipping-area-picker-controls"><label><span>Tỉnh/thành</span><select data-area-province>${provinces.map((province) => `<option value="${escapeHtml(province.code)}">${escapeHtml(province.name)}</option>`).join("")}</select></label><button type="button" class="shipping-admin-secondary" data-area-toggle-province>Chọn toàn tỉnh/thành</button></div><label class="shipping-area-search"><span>Tìm phường/xã</span><input type="search" data-area-search placeholder="Nhập tên phường hoặc xã..."></label><div class="shipping-area-ward-list" data-area-ward-list></div><div class="shipping-area-selected" data-area-selected></div>${legacyServiceArea && !initialAreas.length ? `<p class="shipping-area-legacy-note">Khu vực cũ đang được giữ: <strong>${escapeHtml(legacyServiceArea)}</strong>. Chọn khu vực trong danh mục để chuyển sang quản lý chính xác.</p>` : ""}`;
+  const provinceSelect = host.querySelector("[data-area-province]");
+  const searchInput = host.querySelector("[data-area-search]");
+  const wardList = host.querySelector("[data-area-ward-list]");
+  const selectedList = host.querySelector("[data-area-selected]");
+  let changed = false;
+
+  function updateLegacyArea() {
+    if (!changed) return;
+    const names = [...new Set([...selected.values()].map((area) => area.provinceName).filter(Boolean))];
+    legacyInput.value = names.join(", ").slice(0, 255);
+  }
+
+  function render() {
+    const province = provinceByCode.get(String(provinceSelect.value)) || provinces[0];
+    if (!province) return;
+    const provinceKey = `province:${province.code}`;
+    const provinceSelected = selected.has(provinceKey);
+    const toggleButton = host.querySelector("[data-area-toggle-province]");
+    toggleButton.textContent = provinceSelected ? "Bỏ chọn toàn tỉnh/thành" : "Chọn toàn tỉnh/thành";
+    toggleButton.classList.toggle("is-selected", provinceSelected);
+
+    const query = normalizeAreaSearch(searchInput.value);
+    const matchingWards = (province.wards || []).filter((ward) => !query || normalizeAreaSearch(ward.name).includes(query));
+    const visibleWards = matchingWards.slice(0, 60);
+    wardList.innerHTML = visibleWards.length
+      ? visibleWards.map((ward) => {
+        const key = `ward:${ward.code}`;
+        const isCoveredByProvince = provinceSelected;
+        const checked = isCoveredByProvince || selected.has(key);
+        return `<label class="shipping-area-ward-option"><input type="checkbox" data-area-ward="${escapeHtml(ward.code)}" ${checked ? "checked" : ""} ${isCoveredByProvince ? "disabled" : ""}><span>${escapeHtml(ward.name)}</span>${isCoveredByProvince ? "<small>Được phủ bởi tỉnh/thành</small>" : ""}</label>`;
+      }).join("")
+      : '<p class="shipping-area-empty">Không tìm thấy phường/xã phù hợp.</p>';
+    if (matchingWards.length > visibleWards.length) wardList.insertAdjacentHTML("beforeend", `<p class="shipping-area-limit">Đang hiển thị 60/${matchingWards.length}. Hãy nhập thêm tên để thu hẹp kết quả.</p>`);
+
+    const count = selected.size;
+    host.querySelector("[data-area-count]").textContent = `${formatNumber(count)} khu vực đã chọn`;
+    const chosen = [...selected.entries()];
+    selectedList.innerHTML = chosen.length
+      ? `<div class="shipping-area-chip-list">${chosen.slice(0, 10).map(([key, area]) => `<span class="shipping-area-chip">${escapeHtml(area.regionName)}${area.regionLevel === "province" ? " · Toàn tỉnh" : ` · ${escapeHtml(area.provinceName)}`}<button type="button" data-area-remove="${escapeHtml(key)}" aria-label="Bỏ ${escapeHtml(area.regionName)}">×</button></span>`).join("")}${chosen.length > 10 ? `<small>+${formatNumber(chosen.length - 10)} khu vực khác</small>` : ""}</div>`
+      : '<p class="shipping-area-empty">Chưa chọn khu vực phụ trách.</p>';
+    updateLegacyArea();
+  }
+
+  provinceSelect.addEventListener("change", render);
+  searchInput.addEventListener("input", render);
+  host.querySelector("[data-area-toggle-province]").addEventListener("click", () => {
+    const province = provinceByCode.get(String(provinceSelect.value));
+    if (!province) return;
+    const key = `province:${province.code}`;
+    if (selected.has(key)) selected.delete(key);
+    else {
+      for (const [areaKey, area] of selected) if (area.regionLevel === "ward" && area.provinceCode === String(province.code)) selected.delete(areaKey);
+      selected.set(key, { regionLevel: "province", regionCode: String(province.code), provinceCode: String(province.code), regionName: province.name, provinceName: province.name });
+    }
+    changed = true; render();
+  });
+  wardList.addEventListener("change", (event) => {
+    const checkbox = event.target.closest("[data-area-ward]");
+    if (!checkbox) return;
+    const province = provinceByCode.get(String(provinceSelect.value));
+    const ward = province?.wards?.find((item) => String(item.code) === String(checkbox.dataset.areaWard));
+    if (!province || !ward) return;
+    const key = `ward:${ward.code}`;
+    if (checkbox.checked) selected.set(key, { regionLevel: "ward", regionCode: String(ward.code), provinceCode: String(province.code), regionName: ward.name, provinceName: province.name });
+    else selected.delete(key);
+    changed = true; render();
+  });
+  selectedList.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-area-remove]");
+    if (!button) return;
+    selected.delete(button.dataset.areaRemove); changed = true; render();
+  });
+  render();
+  return () => [...selected.values()];
+}
+
+function normalizeAreaSearch(value) {
+  return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g, "d").trim();
+}
 function addressText(value) { const address = typeof value === "string" ? safeJson(value) : value || {}; return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
 function safeJson(value) { try { return JSON.parse(value); } catch { return {}; } }
 function formatNumber(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
