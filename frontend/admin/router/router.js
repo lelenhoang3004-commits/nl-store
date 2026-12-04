@@ -1,4 +1,4 @@
-import { DEFAULT_ADMIN_ROUTE, adminRoutes } from "./routes.js?v=20261204-shipper-filter-v2";
+import { DEFAULT_ADMIN_ROUTE, adminRoutes } from "./routes.js?v=20261204-delivery-attempt-label-v1";
 import { runRouteGuards } from "./guards.js";
 
 export function createAdminRouter(options) {

@@ -48,7 +48,7 @@ const pages = {
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
-  shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-shipper-filter-v2"), "createShippingPage", "initShippingPage"),
+  shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-delivery-attempt-label-v1"), "createShippingPage", "initShippingPage"),
   orders: lazyRoute(() => import("../orders/orders.js"), "createOrdersPage", "initOrdersPage"),
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),

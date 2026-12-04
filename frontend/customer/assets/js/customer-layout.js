@@ -5564,7 +5564,7 @@ function renderCustomerShipment(shipment) {
     ? `<div class="customer-shipment-eta"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i><span>Dự kiến giao trước <strong>${escapeHtml(formatDate(shipment.estimatedDeliveryDate))}</strong> · ${Number(shipment.estimatedDeliveryDays || 0)} ngày làm việc</span></div>`
     : "";
   const attemptSummary = Number(shipment.failedAttempts) > 0
-    ? `<div class="customer-shipment-attempts">Đã giao thử ${Math.min(Number(shipment.failedAttempts), 3)}/3 lần</div>`
+    ? `<div class="customer-shipment-attempts">Đã giao ${Math.min(Number(shipment.failedAttempts), 3)}/3 lần</div>`
     : "";
   return `<div class="customer-shipment-summary"><p>${escapeHtml(statusCopy[status] || "Thông tin vận chuyển đang được cập nhật.")}</p>${expectedDelivery}${attemptSummary}
     ${shipper ? `<div class="customer-shipment-shipper"><span class="customer-shipment-avatar"><i class="fa-solid fa-user" aria-hidden="true"></i></span><div><small>NHÂN VIÊN GIAO HÀNG</small><strong>${escapeHtml(shipper.name || "Nhân viên giao hàng")}${shipper.vehiclePlate ? ` - ${escapeHtml(shipper.vehiclePlate)}` : ""}</strong>${shipper.vehicleType ? `<span>${escapeHtml(shipper.vehicleType)}</span>` : ""}</div>${shipper.phone ? `<a href="tel:${escapeHtml(shipper.phone)}" aria-label="Gọi nhân viên giao hàng"><i class="fa-solid fa-phone" aria-hidden="true"></i><span>Gọi</span></a>` : ""}</div>` : ""}
