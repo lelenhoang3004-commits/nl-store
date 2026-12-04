@@ -12,7 +12,8 @@
     "db:repair": "node scripts/apply-tidb-repair.js",
     "db:restore-data": "node scripts/apply-tidb-restore-data.js",
     "db:seed-test-ratings": "node scripts/seed-test-ratings.js",
-    "db:provision-ward-shippers": "node scripts/provision-ward-shippers.js --provision"
+    "db:provision-ward-shippers": "node scripts/provision-ward-shippers.js --provision",
+    "db:randomize-ward-shipper-fleet": "node scripts/randomize-ward-shipper-fleet.js --apply"
   },
   "keywords": [
     "node",

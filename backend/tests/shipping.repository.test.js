@@ -69,6 +69,26 @@ test("filters active shippers by the order ward while including province-wide co
   }
 });
 
+test("customer tracking never exposes a generated ward placeholder phone number", async () => {
+  const calls = [];
+  const repository = new ShippingRepository({ getPool: () => ({
+    async execute(sql, params) {
+      calls.push({ sql, params });
+      if (sql.includes("FROM shipments sh JOIN orders o")) return [[{
+        shipment_id: 6, order_id: 12, shipment_status: "assigned", shipper_name: "N&L Shipper - Ward",
+        shipper_phone: null, vehicle_type: "Honda Wave Alpha", vehicle_plate: "DEMO-79-A1B2C3"
+      }]];
+      return [[]];
+    }
+  }) });
+
+  const tracking = await repository.getCustomerTracking(12, 45);
+
+  assert.match(calls[0].sql, /CASE WHEN s\.email LIKE 'shipper-ward-%@accounts\.nlstore\.invalid' THEN NULL ELSE s\.phone END/);
+  assert.equal(tracking.shipper.phone, null);
+  assert.equal(tracking.shipper.vehiclePlate, "DEMO-79-A1B2C3");
+});
+
 test("legacy shipper updates that omit service areas do not erase existing coverage", async () => {
   const calls = [];
   const repository = new ShippingRepository({});

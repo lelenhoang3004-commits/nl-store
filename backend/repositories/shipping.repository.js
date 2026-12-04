@@ -257,7 +257,8 @@ export class ShippingRepository extends BaseRepository {
       `SELECT sh.id AS shipment_id, sh.order_id, sh.status AS shipment_status, sh.failure_reason,
         sh.updated_at, sh.delivered_at, sh.estimated_delivery_days, sh.estimated_delivery_date,
         (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
-        s.full_name AS shipper_name, s.phone AS shipper_phone,
+        s.full_name AS shipper_name,
+        CASE WHEN s.email LIKE 'shipper-ward-%@accounts.nlstore.invalid' THEN NULL ELSE s.phone END AS shipper_phone,
         sp.vehicle_type, sp.vehicle_plate
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
        LEFT JOIN users s ON s.id = sh.shipper_id AND s.role = 'SHIPPER'
