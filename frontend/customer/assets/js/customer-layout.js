@@ -133,7 +133,7 @@ function bindProductDetailPrefetch() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261204-ai-assistant-v1");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261205-compact-prompts-v2");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
