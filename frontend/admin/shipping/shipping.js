@@ -7,10 +7,16 @@ import { rankShippersByArea } from "./shipping-area-match.js";
 
 const state = { tab: "orders", orders: [], shippers: [], assignmentShippers: [], assignmentShippersLoaded: false, pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
 let assignmentShippersPromise = null;
+const ORDER_SHIPPING_FILTERS = [
+  ["all", "Tất cả trạng thái"], ["unassigned", "Chưa phân công"], ["assigned", "Đã phân công"],
+  ["accepted", "Shipper đã nhận"], ["picked_up", "Đã lấy hàng"], ["in_transit", "Đang giao"],
+  ["delivered", "Đã giao"], ["failed", "Giao thất bại"], ["returning", "Đang hoàn về cửa hàng"], ["returned", "Đã nhận hàng hoàn"]
+];
+const SHIPPER_ACCOUNT_FILTERS = [["all", "Tất cả tài khoản"], ["active", "Đang hoạt động"], ["inactive", "Đã khóa"]];
 const canManage = () => hasPermission(PERMISSIONS.SHIPPING_MANAGE);
 const canManageShippers = () => hasPermission(PERMISSIONS.SHIPPER_MANAGE);
 
-export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-area-catalog-v1", import.meta.url)); }
+export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-shipper-filter-v2", import.meta.url)); }
 
 export function initShippingPage(root) {
   state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
@@ -24,7 +30,7 @@ function bindEvents(root) {
   root.querySelector("[data-open-shippers]")?.addEventListener("click", (event) => { event.preventDefault(); setTab(root, "shippers"); });
   root.querySelector("[data-shipping-filters]")?.addEventListener("submit", (event) => {
     event.preventDefault(); const data = new FormData(event.currentTarget);
-    state.query = { ...state.query, page: 1, search: String(data.get("search") || "").trim(), status: state.tab === "orders" ? String(data.get("status") || "all") : "all" };
+    state.query = { ...state.query, page: 1, search: String(data.get("search") || "").trim(), status: String(data.get("status") || "all") };
     if (state.tab === "orders") void loadOrders(root); else void loadShippers(root);
   });
   root.querySelector("[data-shipping-pagination]")?.addEventListener("click", (event) => {
@@ -53,7 +59,7 @@ async function loadDashboard(root) {
 
 async function loadShippers(root) {
   try {
-    const response = await apiClient.get("/admin/shipping/shippers", { params: { page: state.query.page, limit: 20, search: state.tab === "shippers" ? state.query.search : "" }, showLoading: false, showErrorToast: false });
+    const response = await apiClient.get("/admin/shipping/shippers", { params: { page: state.query.page, limit: 20, search: state.tab === "shippers" ? state.query.search : "", status: state.tab === "shippers" ? state.query.status : "all" }, showLoading: false, showErrorToast: false });
     state.shippers = response.data?.items || [];
     renderShippers(root);
     if (state.tab === "shippers") { state.pagination = response.data?.pagination || response.meta?.pagination; renderPagination(root); }
@@ -123,10 +129,25 @@ function renderPagination(root) {
 }
 
 function setTab(root, tab) {
-  state.tab = tab; state.query.page = 1;
+  state.tab = tab; state.query.page = 1; state.query.status = "all"; state.query.search = "";
+  const statusFilter = root.querySelector("[data-shipment-filter]");
+  const statusSelect = statusFilter?.querySelector('[name="status"]');
+  const statusLabel = statusFilter?.querySelector("span");
+  const filterOptions = tab === "orders" ? ORDER_SHIPPING_FILTERS : SHIPPER_ACCOUNT_FILTERS;
+  if (statusSelect) {
+    statusSelect.replaceChildren(...filterOptions.map(([value, label]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+  }
+  if (statusLabel) statusLabel.textContent = tab === "orders" ? "Trạng thái giao" : "Trạng thái tài khoản";
+  const searchInput = root.querySelector('[name="search"]');
+  if (searchInput) searchInput.value = "";
   root.querySelectorAll("[data-shipping-tab]").forEach((button) => { const active = button.dataset.shippingTab === tab; button.classList.toggle("is-active", active); button.setAttribute("aria-selected", String(active)); });
   root.querySelector("[data-shipping-orders-panel]").hidden = tab !== "orders"; root.querySelector("[data-shipping-shippers-panel]").hidden = tab !== "shippers";
-  root.querySelector("[data-shipment-filter]").hidden = tab !== "orders"; root.querySelector("[data-shipper-create]").hidden = tab !== "shippers" || !canManageShippers();
+  root.querySelector("[data-shipper-create]").hidden = tab !== "shippers" || !canManageShippers();
   root.querySelector("[data-shipping-list-title]").textContent = tab === "orders" ? "Danh sách đơn" : "Tài khoản shipper";
   root.querySelector("[data-shipping-list-subtitle]").textContent = tab === "orders" ? "Phân công, theo dõi tiến trình, thu và đối soát COD." : "Tài khoản đăng nhập riêng, thông tin liên hệ và hiệu suất giao hàng."; root.querySelector("[name=search]").placeholder = tab === "orders" ? "Mã đơn, người nhận, số điện thoại..." : "Tên, email, điện thoại, biển số, khu vực...";
   void (tab === "orders" ? loadOrders(root) : loadShippers(root));

@@ -8,7 +8,7 @@ import { notifyError, notifyInfo, notifyWarning } from "./notify.js";
 import { globalErrorManager } from "../../admin/errors/index.js";
 import { logoutAdminAccount, startSessionManager } from "../../admin/auth/auth-session.js";
 import { isAuthenticated } from "../../admin/permissions/user-session.js";
-import { createAdminRouter } from "../../admin/router/router.js?v=20261203-rating-trim-v1";
+import { createAdminRouter } from "../../admin/router/router.js?v=20261204-shipper-filter-v2";
 
 const STORAGE_KEYS = {
   sidebarCollapsed: "fashion-admin-sidebar-collapsed"
