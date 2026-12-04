@@ -69,7 +69,19 @@ export async function createUsersPage() {
   return loadTemplate(new URL("./index.html", import.meta.url));
 }
 
-export async function initUsersPage(root = document) {
+export async function initUsersPage(root = document, route = {}) {
+  const isAccessControlPage = route.path === "access-control";
+  state.query = { ...DEFAULT_QUERY, ...(isAccessControlPage ? { role: "STAFF" } : {}) };
+  state.users = [];
+  state.pagination = null;
+  const title = root.querySelector("#admin-users-title");
+  const description = root.querySelector("[data-user-description]");
+  const roleFilter = root.querySelector("[data-user-filters] select[name='role']");
+  if (isAccessControlPage) {
+    if (title) title.textContent = "Quản lý phân quyền";
+    if (description) description.textContent = "Quản lý vai trò và quyền truy cập của nhân viên trong hệ thống.";
+    if (roleFilter) roleFilter.value = "STAFF";
+  }
   bindEvents(root);
   await reload(root);
   return () => window.clearTimeout(filterTimer);

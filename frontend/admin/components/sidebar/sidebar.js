@@ -2,7 +2,6 @@ import { filterMenuByPermission } from "../../permissions/access-control.js";
 import { PERMISSIONS } from "../../permissions/permissions.js";
 import { getCurrentUser, isAuthenticated } from "../../permissions/user-session.js";
 import { sidebarCountsService } from "../../services/sidebar-counts.service.js";
-import { formatUserRole } from "../../utils/payment-formatters.js";
 
 const REFRESH_INTERVAL_MS = 60000;
 
@@ -29,32 +28,61 @@ const BADGE_CONFIG = Object.freeze({
   }
 });
 
-export const adminMenuItems = [
-  { page: "dashboard", icon: "fa-chart-line", label: "Dashboard", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
-  { page: "reports", icon: "fa-chart-pie", label: "Báo cáo & thống kê", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
-  { page: "products", icon: "fa-shirt", label: "Qu\u1ea3n l\u00fd s\u1ea3n ph\u1ea9m", badgeKey: "products", permissions: [PERMISSIONS.PRODUCT_VIEW] },
-  { page: "brands", icon: "fa-copyright", label: "Quản lý thương hiệu", permissions: [PERMISSIONS.BRAND_VIEW] },
-  { page: "cms", icon: "fa-pen-to-square", label: "Quản lý nội dung", permissions: [PERMISSIONS.CMS_VIEW] },
-  { page: "support", icon: "fa-headset", label: "Chăm sóc khách hàng", permissions: [PERMISSIONS.SUPPORT_VIEW] },
-  { page: "promotions", icon: "fa-bolt", label: "Khuyến mãi & Flash Sale", permissions: [PERMISSIONS.PROMOTION_VIEW] },
-  { page: "reviews", icon: "fa-star", label: "Qu\u1ea3n l\u00fd \u0111\u00e1nh gi\u00e1", permissions: [PERMISSIONS.REVIEW_MANAGE] },
-  { page: "categories", icon: "fa-tags", label: "Qu\u1ea3n l\u00fd danh m\u1ee5c", permissions: [PERMISSIONS.CATEGORY_VIEW] },
-  { page: "users", icon: "fa-users", label: "Qu\u1ea3n l\u00fd ng\u01b0\u1eddi d\u00f9ng", permissions: [PERMISSIONS.USER_VIEW] },
-  { page: "orders", icon: "fa-box-open", label: "Qu\u1ea3n l\u00fd \u0111\u01a1n h\u00e0ng", badgeKey: "orders", permissions: [PERMISSIONS.ORDER_VIEW] },
-  { page: "returns", icon: "fa-arrow-rotate-left", label: "\u0110\u1ed5i tr\u1ea3 & ho\u00e0n ti\u1ec1n", permissions: [PERMISSIONS.RETURNS_VIEW] },
-  { page: "payments", icon: "fa-credit-card", label: "Qu\u1ea3n l\u00fd thanh to\u00e1n", badgeKey: "payments", permissions: [PERMISSIONS.PAYMENT_VIEW] },
-  { page: "vouchers", icon: "fa-ticket", label: "Qu\u1ea3n l\u00fd m\u00e3 gi\u1ea3m gi\u00e1", permissions: [PERMISSIONS.VOUCHER_VIEW] },
-  { page: "emails", icon: "fa-envelope-open-text", label: "\u0110\u0103ng k\u00fd Email", badgeKey: "emails", permissions: [PERMISSIONS.EMAIL_VIEW] },
-  { page: "settings", icon: "fa-gear", label: "C\u00e0i \u0111\u1eb7t", permissions: [PERMISSIONS.SETTING_VIEW] }
+export const adminMenuGroups = [
+  {
+    id: "overview",
+    label: "Tổng quan",
+    items: [
+      { page: "dashboard", icon: "fa-table-cells-large", label: "Bảng điều khiển", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
+      { page: "reports", icon: "fa-chart-line", label: "Báo cáo và thống kê", isNew: true, permissions: [PERMISSIONS.DASHBOARD_VIEW] }
+    ]
+  },
+  {
+    id: "catalog",
+    label: "Sản phẩm & kho hàng",
+    items: [
+      { page: "products", icon: "fa-shirt", label: "Quản lý sản phẩm", badgeKey: "products", permissions: [PERMISSIONS.PRODUCT_VIEW] },
+      { page: "inventory", icon: "fa-boxes-stacked", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] },
+      { page: "suppliers", icon: "fa-truck-field", label: "Quản lý nhà cung cấp", isNew: true, permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" },
+      { page: "categories", icon: "fa-tags", label: "Quản lý danh mục", permissions: [PERMISSIONS.CATEGORY_VIEW] },
+      { page: "brands", icon: "fa-copyright", label: "Quản lý thương hiệu", isNew: true, permissions: [PERMISSIONS.BRAND_VIEW] },
+      { page: "reviews", icon: "fa-star", label: "Quản lý đánh giá", permissions: [PERMISSIONS.REVIEW_MANAGE] }
+    ]
+  },
+  {
+    id: "fulfillment",
+    label: "Đơn hàng & vận chuyển",
+    items: [
+      { page: "orders", icon: "fa-box-open", label: "Quản lý đơn hàng", badgeKey: "orders", permissions: [PERMISSIONS.ORDER_VIEW] },
+      { page: "shipping", icon: "fa-truck-fast", label: "Quản lý vận chuyển", permissions: [PERMISSIONS.SHIPPING_VIEW] },
+      { page: "payments", icon: "fa-credit-card", label: "Quản lý thanh toán", badgeKey: "payments", permissions: [PERMISSIONS.PAYMENT_VIEW] },
+      { page: "returns", icon: "fa-arrow-rotate-left", label: "Đổi trả và hoàn tiền", isNew: true, permissions: [PERMISSIONS.RETURNS_VIEW] }
+    ]
+  },
+  {
+    id: "customers",
+    label: "Khách hàng & marketing",
+    items: [
+      { page: "users", icon: "fa-users", label: "Quản lý người dùng", permissions: [PERMISSIONS.USER_VIEW] },
+      { page: "vouchers", icon: "fa-ticket", label: "Quản lý mã giảm giá", permissions: [PERMISSIONS.VOUCHER_VIEW] },
+      { page: "promotions", icon: "fa-fire", label: "Quản lý khuyến mãi", isNew: true, permissions: [PERMISSIONS.PROMOTION_VIEW] },
+      { page: "cms", icon: "fa-table-columns", label: "Quản lý nội dung", isNew: true, permissions: [PERMISSIONS.CMS_VIEW] },
+      { page: "support", icon: "fa-headset", label: "Chăm sóc khách hàng", isNew: true, permissions: [PERMISSIONS.SUPPORT_VIEW] },
+      { page: "emails", icon: "fa-envelope", label: "Đăng ký Email", badgeKey: "emails", permissions: [PERMISSIONS.EMAIL_VIEW] }
+    ]
+  },
+  {
+    id: "system",
+    label: "Hệ thống",
+    items: [
+      { page: "access-control", icon: "fa-shield-halved", label: "Quản lý phân quyền", isNew: true, permissions: [PERMISSIONS.RBAC_MANAGE] },
+      { page: "audit-log", icon: "fa-clock-rotate-left", label: "Nhật ký hoạt động", isNew: true, permissions: [PERMISSIONS.AUDIT_VIEW] },
+      { page: "settings", icon: "fa-gear", label: "Cài đặt", permissions: [PERMISSIONS.SETTING_VIEW] }
+    ]
+  }
 ];
-adminMenuItems.push({ page: "audit-log", icon: "fa-shield-halved", label: "Nhật ký hệ thống", permissions: [PERMISSIONS.AUDIT_VIEW] });
 
-const productMenuIndex = adminMenuItems.findIndex((item) => item.page === "products");
-if (productMenuIndex >= 0) adminMenuItems.splice(productMenuIndex + 1, 0, { page: "inventory", icon: "fa-warehouse", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] });
-const inventoryMenuIndex = adminMenuItems.findIndex((item) => item.page === "inventory");
-if (inventoryMenuIndex >= 0) adminMenuItems.splice(inventoryMenuIndex + 1, 0, { page: "suppliers", icon: "fa-truck-field", label: "Nhà cung cấp", permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" });
-const orderMenuIndex = adminMenuItems.findIndex((item) => item.page === "orders");
-if (orderMenuIndex >= 0) adminMenuItems.splice(orderMenuIndex + 1, 0, { page: "shipping", icon: "fa-truck-fast", label: "Quản lý vận chuyển", permissions: [PERMISSIONS.SHIPPING_VIEW] });
+export const adminMenuItems = adminMenuGroups.flatMap((group) => group.items);
 
 let sidebarCounts = {};
 let refreshTimer = null;
@@ -65,7 +93,9 @@ export function createSidebar(activePage = "dashboard") {
   if (!isAuthenticated()) return createGuestSidebar();
 
   const currentUser = getCurrentUser();
-  const visibleMenuItems = filterMenuByPermission(adminMenuItems, currentUser);
+  const visibleMenuGroups = adminMenuGroups
+    .map((group) => ({ ...group, items: filterMenuByPermission(group.items, currentUser) }))
+    .filter((group) => group.items.length > 0);
   startAdminSidebarCounts();
 
   return `
@@ -75,7 +105,7 @@ export function createSidebar(activePage = "dashboard") {
       </div>
       <div class="brand-copy">
         <strong>N&amp;L Store</strong>
-        <span>${formatUserRole(currentUser.role)}</span>
+        <span>Hệ thống quản trị</span>
       </div>
       <button class="sidebar-collapse-button" type="button" aria-label="Thu gọn sidebar" data-sidebar-collapse>
         <i class="fa-solid fa-angles-left" aria-hidden="true"></i>
@@ -83,7 +113,12 @@ export function createSidebar(activePage = "dashboard") {
     </div>
 
     <nav class="sidebar-nav" aria-label="Admin menu">
-      ${visibleMenuItems.map((item) => createMenuItem(item, activePage)).join("")}
+      ${visibleMenuGroups.map((group) => `
+        <section class="sidebar-group" data-sidebar-group="${group.id}" aria-labelledby="sidebar-group-${group.id}">
+          <h2 class="sidebar-group-title" id="sidebar-group-${group.id}">${group.label}</h2>
+          ${group.items.map((item) => createMenuItem(item, activePage)).join("")}
+        </section>
+      `).join("")}
     </nav>
 
   `;
@@ -99,7 +134,7 @@ function createGuestSidebar() {
       </div>
       <div class="brand-copy">
         <strong>N&amp;L Store</strong>
-        <span>Administration</span>
+        <span>Hệ thống quản trị</span>
       </div>
       <button class="sidebar-collapse-button" type="button" aria-label="Thu g&#7885;n sidebar" data-sidebar-collapse>
         <i class="fa-solid fa-angles-left" aria-hidden="true"></i>
@@ -170,12 +205,13 @@ function handleWindowFocus() {
 function createMenuItem(item, activePage) {
   const activeClass = item.page === activePage ? " is-active" : "";
   const badge = item.badgeKey ? createBadge(item.badgeKey) : "";
+  const meta = `${item.isNew ? '<span class="nav-new">Mới</span>' : ""}${badge}`;
 
   return `
-    <a class="nav-item${activeClass}" href="#${item.page}" data-page="${item.page}" title="${item.label}">
+    <a class="nav-item${activeClass}${item.isNew ? " is-new" : ""}" href="#${item.page}" data-page="${item.page}" title="${item.label}">
       <i class="fa-solid ${item.icon}" aria-hidden="true"></i>
       <span class="nav-label">${item.label}</span>
-      ${badge}
+      <span class="nav-item-meta">${meta}</span>
     </a>
   `;
 }

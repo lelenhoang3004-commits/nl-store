@@ -263,6 +263,16 @@ export const adminRoutes = [
     init: pages.users.init
   },
   {
+    path: "access-control",
+    title: "Quản lý phân quyền",
+    breadcrumb: "Quản lý phân quyền",
+    menuKey: "access-control",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.RBAC_MANAGE],
+    render: pages.users.render,
+    init: pages.users.init
+  },
+  {
     path: "orders",
     aliases: ["order"],
     title: "Quản lý đơn hàng",
@@ -339,9 +349,9 @@ export const adminRoutes = [
   {
     path: "audit-log",
     aliases: ["audit"],
-    title: "Audit Log",
-    breadcrumb: "Audit Log",
-    menuKey: null,
+    title: "Nhật ký hoạt động",
+    breadcrumb: "Nhật ký hoạt động",
+    menuKey: "audit-log",
     requiresAuth: true,
     permissions: [PERMISSIONS.AUDIT_VIEW],
     render: pages.auditLog.render,

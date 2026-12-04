@@ -140,7 +140,7 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
     const adminRoutes = [
       "dashboard", "categories", "products", "products/1", "users", "orders", "orders/1",
       "brands", "cms", "promotions", "support", "inventory", "suppliers", "shipping", "returns",
-      "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline", "reports"
+      "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline", "reports", "access-control"
     ];
     const adminWidths = [320, 360, 390, 430, 768, 1024, 1280, 1440];
     for (const route of adminRoutes) {
@@ -148,6 +148,10 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
       await page.locator("[data-router-page]").waitFor({ state: "visible" });
       await page.waitForTimeout(40);
       assert.notEqual(await page.locator("[data-router-page]").innerText(), "", `${route} should render its admin page`);
+      if (route === "access-control") {
+        assert.equal(await page.locator("#admin-users-title").textContent(), "Quản lý phân quyền");
+        assert.equal(await page.locator("[data-user-filters] select[name='role']").inputValue(), "STAFF");
+      }
       for (const width of adminWidths) {
         await page.setViewportSize({ width, height: 900 });
         const dimensions = await page.evaluate(() => ({
@@ -165,6 +169,19 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
         }
       }
     }
+    const sidebarGroups = await page.locator(".sidebar-group").evaluateAll((groups) => groups.map((group) => ({
+      label: group.querySelector(".sidebar-group-title")?.textContent.trim(),
+      items: [...group.querySelectorAll(".nav-item")].map((item) => item.dataset.page)
+    })));
+    assert.deepEqual(sidebarGroups.map((group) => group.label), [
+      "Tổng quan",
+      "Sản phẩm & kho hàng",
+      "Đơn hàng & vận chuyển",
+      "Khách hàng & marketing",
+      "Hệ thống"
+    ]);
+    assert.ok(sidebarGroups[4].items.includes("access-control"));
+    assert.ok(sidebarGroups[4].items.includes("audit-log"));
     assert.deepEqual(errors, []);
   } finally {
     await context.close();
