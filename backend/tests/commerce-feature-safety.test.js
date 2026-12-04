@@ -6,6 +6,11 @@ import { CmsService } from "../services/cms.service.js";
 import { FlashSaleService } from "../services/flash-sale.service.js";
 import { SupportService } from "../services/support.service.js";
 
+test("API route registry imports without startup-time reference errors", async () => {
+  const routes = await import("../routes/index.js");
+  assert.equal(typeof routes.default, "function");
+});
+
 test("brand logo URLs reject executable protocols", async () => {
   const repo = {
     async findBySlug() { return null; },
