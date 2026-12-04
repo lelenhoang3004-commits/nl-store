@@ -1203,6 +1203,20 @@
   overflow-y: hidden;
   scrollbar-width: none;
   scroll-snap-type: x proximity;
+  cursor: grab;
+  touch-action: pan-x;
+}
+
+.nl-chatbot-suggestions.is-dragging {
+  cursor: grabbing;
+  scroll-snap-type: none;
+  user-select: none;
+  -webkit-user-select: none;
+  scroll-behavior: auto;
+}
+
+.nl-chatbot.is-suggestion-dragging .nl-chatbot-suggestion {
+  transform: none;
 }
 
 .nl-chatbot-suggestions::-webkit-scrollbar {
@@ -1247,4 +1261,16 @@
     padding: 5px 9px;
     font-size: 10px;
   }
+}
+
+.nl-chatbot-stop {
+  background: linear-gradient(145deg, #3475f2, #2456d5);
+  box-shadow: 0 7px 16px rgba(37, 91, 214, .22);
+}
+
+.nl-chatbot-stop:hover,
+.nl-chatbot-stop:focus-visible {
+  outline: none;
+  background: linear-gradient(145deg, #2867e6, #1d4bbd);
+  box-shadow: 0 8px 18px rgba(37, 91, 214, .28);
 }

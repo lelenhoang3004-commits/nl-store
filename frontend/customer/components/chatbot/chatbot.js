@@ -32,6 +32,8 @@ let chatbotState = {
   activeRequest: null,
   conversationId: "",
   drag: null,
+  suggestionDrag: null,
+  suppressSuggestionClick: false,
   suggestionsExpanded: false,
   currentSuggestions: DEFAULT_SUGGESTIONS
 };
@@ -127,7 +129,9 @@ function bindChatbotEvents() {
   root.querySelector("[data-chatbot-stop]")?.addEventListener("click", stopAnswer);
   root.querySelector("[data-chatbot-messages]")?.addEventListener("click", handleMessageAction);
   root.querySelector("[data-chatbot-reset]")?.addEventListener("click", resetPosition);
-  root.querySelector("[data-chatbot-suggestions]")?.addEventListener("click", handleSuggestionClick);
+  const suggestions = root.querySelector("[data-chatbot-suggestions]");
+  suggestions?.addEventListener("click", handleSuggestionClick);
+  suggestions?.addEventListener("pointerdown", handleSuggestionPointerDown);
 
   input?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -152,6 +156,12 @@ function bindChatbotEvents() {
 }
 
 function handleSuggestionClick(event) {
+  if (chatbotState.suppressSuggestionClick) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
+
   const moreButton = event.target.closest("[data-chatbot-more]");
   if (moreButton) {
     chatbotState.suggestionsExpanded = !chatbotState.suggestionsExpanded;
@@ -161,6 +171,55 @@ function handleSuggestionClick(event) {
 
   const button = event.target.closest("[data-chatbot-suggestion]");
   if (button) sendMessage(button.dataset.chatbotSuggestion || button.textContent || "");
+}
+
+function handleSuggestionPointerDown(event) {
+  if (event.pointerType !== "mouse" || event.button !== 0) return;
+  chatbotState.suggestionDrag = {
+    pointerId: event.pointerId,
+    container: event.currentTarget,
+    startX: event.clientX,
+    startY: event.clientY,
+    scrollLeft: event.currentTarget.scrollLeft,
+    moved: false
+  };
+  window.addEventListener("pointermove", handleSuggestionPointerMove, { passive: false });
+  window.addEventListener("pointerup", handleSuggestionPointerEnd);
+  window.addEventListener("pointercancel", handleSuggestionPointerEnd);
+}
+
+function handleSuggestionPointerMove(event) {
+  const drag = chatbotState.suggestionDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+
+  const deltaX = event.clientX - drag.startX;
+  const deltaY = event.clientY - drag.startY;
+  if (!drag.moved && Math.abs(deltaX) >= 6 && Math.abs(deltaX) > Math.abs(deltaY)) {
+    drag.moved = true;
+    drag.container.classList.add("is-dragging");
+    chatbotState.root?.classList.add("is-suggestion-dragging");
+  }
+  if (!drag.moved) return;
+
+  event.preventDefault();
+  drag.container.scrollLeft = drag.scrollLeft - deltaX;
+}
+
+function handleSuggestionPointerEnd(event) {
+  const drag = chatbotState.suggestionDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+
+  window.removeEventListener("pointermove", handleSuggestionPointerMove);
+  window.removeEventListener("pointerup", handleSuggestionPointerEnd);
+  window.removeEventListener("pointercancel", handleSuggestionPointerEnd);
+  drag.container.classList.remove("is-dragging");
+  chatbotState.root?.classList.remove("is-suggestion-dragging");
+  chatbotState.suggestionDrag = null;
+
+  if (drag.moved) {
+    chatbotState.suppressSuggestionClick = true;
+    setTimeout(() => { chatbotState.suppressSuggestionClick = false; }, 0);
+  }
 }
 
 function toggleChatbot() {
