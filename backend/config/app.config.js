@@ -79,6 +79,12 @@ export const appConfig = Object.freeze({
     process.env.GOOGLE_CALLBACK_URL,
     "/api/v1/auth/google/callback"
   ),
+  geminiApiKey: process.env.GEMINI_API_KEY || "",
+  geminiChatbotEnabled: process.env.GEMINI_CHATBOT_ENABLED === "true",
+  geminiFreeTierConfirmed: process.env.GEMINI_FREE_TIER_CONFIRMED === "true",
+  geminiPrimaryModel: process.env.GEMINI_PRIMARY_MODEL || "gemini-3.5-flash-lite",
+  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite",
+  geminiSystemInstruction: process.env.GEMINI_SYSTEM_INSTRUCTION || "",
   facebookAppId: process.env.FACEBOOK_APP_ID || "",
   facebookAppSecret: process.env.FACEBOOK_APP_SECRET || "",
   facebookCallbackUrl: resolveOAuthCallbackUrl(

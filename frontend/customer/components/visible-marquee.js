@@ -8,6 +8,7 @@ export function initVisibleMarquee({ slider, track, speed }) {
   let frame = 0;
   let isVisible = false;
   let isHovered = false;
+  let isFocused = false;
   let isDestroyed = false;
   let intersectionObserver = null;
   let resizeObserver = null;
@@ -17,6 +18,7 @@ export function initVisibleMarquee({ slider, track, speed }) {
     return !isDestroyed
       && isVisible
       && !isHovered
+      && !isFocused
       && !document.hidden
       && !reducedMotion?.matches;
   }
@@ -71,6 +73,17 @@ export function initVisibleMarquee({ slider, track, speed }) {
     schedule();
   }
 
+  function handleFocusIn() {
+    isFocused = true;
+    schedule();
+  }
+
+  function handleFocusOut(event) {
+    if (slider.contains(event.relatedTarget)) return;
+    isFocused = false;
+    schedule();
+  }
+
   function cleanup() {
     if (isDestroyed) return;
     isDestroyed = true;
@@ -80,6 +93,8 @@ export function initVisibleMarquee({ slider, track, speed }) {
     document.removeEventListener("visibilitychange", handleVisibilityChange);
     slider.removeEventListener("mouseenter", handleMouseEnter);
     slider.removeEventListener("mouseleave", handleMouseLeave);
+    slider.removeEventListener("focusin", handleFocusIn);
+    slider.removeEventListener("focusout", handleFocusOut);
     window.removeEventListener("resize", measureTrack);
     if (reducedMotion?.removeEventListener) {
       reducedMotion.removeEventListener("change", handleMotionPreferenceChange);
@@ -94,6 +109,8 @@ export function initVisibleMarquee({ slider, track, speed }) {
   slider.__visibleMarqueeCleanup = cleanup;
   slider.addEventListener("mouseenter", handleMouseEnter, { passive: true });
   slider.addEventListener("mouseleave", handleMouseLeave, { passive: true });
+  slider.addEventListener("focusin", handleFocusIn);
+  slider.addEventListener("focusout", handleFocusOut);
   document.addEventListener("visibilitychange", handleVisibilityChange, { passive: true });
   if (reducedMotion?.addEventListener) {
     reducedMotion.addEventListener("change", handleMotionPreferenceChange);

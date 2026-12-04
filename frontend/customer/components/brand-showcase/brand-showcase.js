@@ -1,3 +1,5 @@
+import { initVisibleMarquee } from "../visible-marquee.js";
+
 export function createBrandShowcaseSection(options = {}) {
   const {
     title = "Thương hiệu nổi bật",
@@ -32,10 +34,25 @@ export function initBrandShowcaseSection(root = document) {
     return;
   }
 
+  slider.__brandShowcaseCleanup?.();
+  track.querySelectorAll("[data-brand-marquee-copy]").forEach((copy) => copy.remove());
+
   if (!track.children.length) {
     slider.innerHTML = '<p class="brand-showcase-empty">Thương hiệu đang được cập nhật.</p>';
     return;
   }
+
+  [...track.children].forEach((item) => {
+    const copy = item.cloneNode(true);
+    copy.dataset.brandMarqueeCopy = "true";
+    copy.setAttribute("aria-hidden", "true");
+    copy.inert = true;
+    copy.tabIndex = -1;
+    copy.querySelectorAll("a, button, [tabindex]").forEach((element) => { element.tabIndex = -1; });
+    track.append(copy);
+  });
+
+  slider.__brandShowcaseCleanup = initVisibleMarquee({ slider, track, speed: 0.4 });
 }
 
 function createBrandCard(brand) {

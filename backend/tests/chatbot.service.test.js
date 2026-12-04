@@ -30,6 +30,20 @@ test("chatbot answers product questions with repository products", async () => {
   assert.match(result.reply, /sản phẩm phù hợp/);
 });
 
+test("chatbot does not mistake the unaccented search verb tim for the purple color", async () => {
+  let searched = false;
+  const service = new ChatbotService({
+    searchProducts: async () => { searched = true; return []; },
+    getActiveProductSamples: async () => sampleProducts,
+    getRecentOrdersByCustomer: async () => []
+  });
+
+  const result = await service.replyToMessage({ message: "tim san pham phu hop giup minh", user: null });
+  assert.equal(searched, false);
+  assert.equal(result.products.length, 1);
+  assert.match(result.reply, /sản phẩm nổi bật/);
+});
+
 test("chatbot only returns orders for the authenticated user", async () => {
   const service = new ChatbotService({
     searchProducts: async () => [],
@@ -48,7 +62,7 @@ test("chatbot only returns orders for the authenticated user", async () => {
 
   const userResult = await service.replyToMessage({
     message: "Làm sao để kiểm tra đơn hàng?",
-    user: { id: 42 }
+    user: { id: 42, role: "CUSTOMER", sessionAudience: "customer" }
   });
   assert.equal(userResult.orders.length, 1);
 });

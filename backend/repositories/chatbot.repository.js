@@ -130,6 +130,24 @@ export class ChatbotRepository extends BaseRepository {
     return rows.map(mapVoucher);
   }
 
+  async getPublishedStorePolicies() {
+    const [rows] = await this.execute(
+      `SELECT title, body
+      FROM cms_contents
+      WHERE status = 'published'
+        AND content_type IN ('policy_delivery', 'policy_return', 'policy_privacy')
+        AND (starts_at IS NULL OR starts_at <= CURRENT_TIMESTAMP)
+        AND (ends_at IS NULL OR ends_at > CURRENT_TIMESTAMP)
+      ORDER BY sort_order ASC, updated_at DESC
+      LIMIT 4`
+    );
+
+    return rows.map((row) => ({
+      title: String(row.title || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120),
+      content: String(row.body || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim().slice(0, 1800)
+    }));
+  }
+
   async getRecentOrdersByCustomer(customerId, limit = 5) {
     const [rows] = await this.execute(
       `SELECT

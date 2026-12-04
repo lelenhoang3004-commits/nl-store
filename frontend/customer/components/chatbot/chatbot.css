@@ -554,6 +554,80 @@
     padding: 10px 12px 12px;
   }
 }
+
+/* AI assistant controls */
+.nl-chatbot-new {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(255, 255, 255, .14);
+  cursor: pointer;
+}
+
+.nl-chatbot-new:hover,
+.nl-chatbot-new:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, .26);
+}
+
+.nl-chatbot-actions {
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+}
+
+.nl-chatbot-stop {
+  display: none;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  background: #ef4444;
+  cursor: pointer;
+}
+
+.nl-chatbot.is-sending .nl-chatbot-send {
+  display: none;
+}
+
+.nl-chatbot.is-sending .nl-chatbot-stop {
+  display: grid;
+}
+
+.nl-chatbot-clear-hint {
+  grid-column: 1 / -1;
+  color: #94a3b8;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.nl-chatbot-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 3px 0;
+  border: 0;
+  color: #64748b;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.nl-chatbot-copy:hover,
+.nl-chatbot-copy:focus-visible {
+  color: #1d4ed8;
+  outline: none;
+}
 /* Compact customer chatbot layout */
 .nl-chatbot-panel {
   width: min(390px, calc(100vw - 32px));

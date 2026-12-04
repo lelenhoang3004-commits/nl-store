@@ -249,9 +249,14 @@ test("mobile chatbot avoids auto-focus, iOS input zoom, and keyboard overlap", a
     });
     await page.route("https://nl-store.onrender.com/**", async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname.endsWith("/chatbot/message")) {
+      if (url.pathname.endsWith("/chatbot/message/stream")) {
         sentMessages.push(JSON.parse(route.request().postData() || "{}").message);
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { reply: "Phản hồi kiểm thử", suggestions: [] } }) });
+        const events = [
+          ["delta", { text: "Phản hồi kiểm thử" }],
+          ["final", { products: [], orders: [], vouchers: [], suggestions: [], handoffAvailable: false, aiUsed: false, model: null }]
+        ];
+        const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+        return route.fulfill({ status: 200, contentType: "text/event-stream; charset=utf-8", body });
       }
       return route.fulfill({
         status: 200,

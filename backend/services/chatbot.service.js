@@ -1,4 +1,5 @@
 import { ChatbotRepository } from "../repositories/chatbot.repository.js";
+import { AUTH_ROLES } from "../config/auth.config.js";
 
 const DEFAULT_SUGGESTIONS = ["Tìm sản phẩm", "Sản phẩm mới", "Sản phẩm bán chạy", "Voucher hiện có", "Kiểm tra đơn hàng", "Phí vận chuyển", "Thanh toán", "Đổi trả"];
 const FALLBACK_REPLY = "Mình chưa hiểu thật chính xác ý bạn. Bạn có thể hỏi về sản phẩm, voucher, đơn hàng, thanh toán, vận chuyển, đổi trả, bảo hành, tài khoản hoặc liên hệ hỗ trợ nhé.";
@@ -116,7 +117,7 @@ export class ChatbotService {
   }
 
   async handleOrders(user) {
-    if (!user?.id) return this.createResponse("Bạn vui lòng đăng nhập để mình kiểm tra đơn hàng của tài khoản bạn. Nếu chỉ cần hướng dẫn, bạn có thể vào mục Đơn hàng sau khi đăng nhập để xem trạng thái xử lý, đang giao, hoàn thành hoặc đã hủy.", [], ["Đăng nhập", "Hướng dẫn xem đơn hàng", "Liên hệ hỗ trợ"]);
+    if (!user?.id || String(user.role || "").toUpperCase() !== AUTH_ROLES.CUSTOMER || user.sessionAudience !== "customer") return this.createResponse("Bạn vui lòng đăng nhập bằng tài khoản khách hàng để mình kiểm tra đơn hàng của chính bạn. Nếu chỉ cần hướng dẫn, bạn có thể vào mục Đơn hàng sau khi đăng nhập để xem trạng thái xử lý, đang giao, hoàn thành hoặc đã hủy.", [], ["Đăng nhập", "Hướng dẫn xem đơn hàng", "Liên hệ hỗ trợ"]);
     let orders = [];
     try {
       orders = await this.repository.getRecentOrdersByCustomer(user.id, 5);
@@ -165,7 +166,11 @@ function extractProductCriteria(message) {
   const priceMin = extractPriceMin(normalized);
   const keywords = [];
   categories.forEach((item) => { if (normalized.includes(item)) keywords.push(item); });
-  const color = colors.find((item) => normalized.includes(`mau ${item}`) || normalized.includes(item)) || "";
+  const color = colors.find((item) => {
+    const explicitColor = new RegExp(`\\bmau\\s+${item}\\b`).test(normalized);
+    const colorAfterProduct = new RegExp(`\\b(?:ao|quan|vay|dam|tui|giay|hoodie|ao khoac|ao len)\\s+(?:mau\\s+)?${item}\\b`).test(normalized);
+    return explicitColor || colorAfterProduct;
+  }) || "";
   const size = sizes.find((item) => new RegExp(`\\b${item}\\b`, "i").test(normalized)) || "";
   if (/(gia|bao nhieu|ton kho|con hang|het hang)/.test(normalized) && !keywords.length) {
     const descriptiveWords = normalized.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((word) => word.length >= 3 && !["gia", "bao", "nhieu", "hang", "ton", "kho", "con", "het"].includes(word));

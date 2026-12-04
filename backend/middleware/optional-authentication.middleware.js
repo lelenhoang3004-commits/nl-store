@@ -11,10 +11,14 @@ export function optionalAuthenticate(request, response, next) {
 
   try {
     const payload = verifyAccessToken(token);
+    const role = payload.role;
+    const sessionAudience = payload.sessionAudience
+      || (role === "ADMIN" || role === "STAFF" ? "admin" : role === "SHIPPER" ? "shipper" : "customer");
     request.user = {
       id: payload.sub,
-      role: payload.role,
-      permissions: payload.permissions || []
+      role,
+      permissions: payload.permissions || [],
+      sessionAudience
     };
   } catch {
     request.user = null;

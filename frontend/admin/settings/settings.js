@@ -1,6 +1,7 @@
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { applyTheme, getStoredThemeMode } from "../components/theme/theme-manager.js";
 import { userService } from "../services/user.service.js";
+import { chatbotService } from "../services/chatbot.service.js";
 import { loadTemplate } from "../router/template-cache.js";
 
 const NOTIFICATION_STORAGE_KEY = "fashion-admin-notification-preferences";
@@ -15,6 +16,7 @@ const DEFAULT_NOTIFICATIONS = Object.freeze({
 let activeSectionKey = "general";
 let notificationDraft = {};
 let notificationInitial = {};
+let chatbotLoadVersion = 0;
 
 export async function createSettingsPage() {
   return loadTemplate(new URL("./index.html", import.meta.url));
@@ -69,6 +71,9 @@ function bindSettingsEvents(root) {
     if (event.target.closest("[data-settings-reset-notifications]")) {
       resetNotificationPreferences(root);
     }
+
+    if (event.target.closest("[data-ai-check]")) void checkAssistantConnection(root, event.target.closest("[data-ai-check]"));
+    if (event.target.closest("[data-ai-save]")) void saveAssistantConfig(root, event.target.closest("[data-ai-save]"));
   });
 
   root.addEventListener("submit", async (event) => {
@@ -84,7 +89,8 @@ function renderSettingsTabs(root) {
     { key: "general", label: "Chung", description: "Cấu hình cơ bản", icon: "fa-sliders" },
     { key: "appearance", label: "Giao diện", description: "Hiển thị quản trị", icon: "fa-palette" },
     { key: "notifications", label: "Thông báo", description: "Cảnh báo hệ thống", icon: "fa-bell" },
-    { key: "security", label: "Bảo mật", description: "Tài khoản & bảo mật", icon: "fa-shield-halved" }
+    { key: "security", label: "Bảo mật", description: "Tài khoản & bảo mật", icon: "fa-shield-halved" },
+    { key: "assistant", label: "N&L AI Assistant", description: "Gemini & giới hạn an toàn", icon: "fa-wand-magic-sparkles" }
   ];
   const container = root.querySelector("[data-settings-tabs]");
   if (!container) return;
@@ -105,11 +111,112 @@ function renderActiveSection(root) {
     general: renderGeneralSection,
     appearance: renderAppearanceSection,
     notifications: renderNotificationsSection,
-    security: renderSecuritySection
+    security: renderSecuritySection,
+    assistant: renderAssistantSection
   };
 
   content.innerHTML = (renderers[activeSectionKey] || renderGeneralSection)();
   updateNotificationActions(root);
+  if (activeSectionKey === "assistant") void loadAssistantConfig(root);
+}
+
+function renderAssistantSection() {
+  return `
+    ${renderPageSectionIntro("N&L AI Assistant", "Theo dõi kết nối Gemini, cấu hình an toàn và mức sử dụng của chatbot.")}
+    <div class="ai-settings-loading" data-ai-settings-status>Đang tải trạng thái kết nối…</div>
+  `;
+}
+
+async function loadAssistantConfig(root) {
+  const version = ++chatbotLoadVersion;
+  const status = root.querySelector("[data-ai-settings-status]");
+  if (!status) return;
+  try {
+    const response = await chatbotService.getStatus();
+    if (version !== chatbotLoadVersion || activeSectionKey !== "assistant") return;
+    status.outerHTML = renderAssistantConfig(response.data || {});
+  } catch (error) {
+    if (version !== chatbotLoadVersion || activeSectionKey !== "assistant") return;
+    status.outerHTML = `<div class="ai-settings-error" data-ai-settings-status>${escapeSettingText(error?.message || "Bạn cần quyền quản lý cài đặt để xem cấu hình AI.")}</div>`;
+  }
+}
+
+function renderAssistantConfig(config) {
+  const usage = config.usage || {};
+  const requestLimit = Number(config.limits?.requestsPerDay || 60);
+  const tokenLimit = Number(config.limits?.inputTokensPerMinute || 20000);
+  const requestsLeft = Math.max(0, requestLimit - Number(usage.requestsToday || 0));
+  const tokensLeft = Math.max(0, tokenLimit - Number(usage.estimatedInputTokensThisMinute || 0));
+  const canEnable = Boolean(config.apiKeyConfigured && config.freeTierConfirmed);
+  return `
+    <section class="settings-section-card ai-settings-card">
+      <div class="ai-settings-title-row"><div><span class="ai-settings-kicker">GEMINI · READ-ONLY SHOPPING ASSISTANT</span><h3>Trạng thái dịch vụ</h3></div><span class="ai-status-badge ${config.enabled ? "is-on" : "is-off"}">${config.enabled ? "AI đang bật" : "Đang dùng chatbot dự phòng"}</span></div>
+      <div class="ai-status-grid">
+        ${assistantMetric("API key", config.apiKeyConfigured ? "Đã cấu hình" : "Chưa có", config.apiKeyConfigured ? "is-positive" : "is-warning")}
+        ${assistantMetric("Free Tier", config.freeTierConfirmed ? "Đã xác nhận" : "Chưa xác nhận", config.freeTierConfirmed ? "is-positive" : "is-warning")}
+        ${assistantMetric("Model chính", config.primaryModel || "—")}
+        ${assistantMetric("Model dự phòng", config.fallbackModel || "—")}
+      </div>
+      <div class="ai-settings-actions"><button class="settings-secondary-button" type="button" data-ai-check><i class="fa-solid fa-plug-circle-check" aria-hidden="true"></i> Kiểm tra kết nối</button><span data-ai-connection-result role="status">Kiểm tra quyền truy cập model, không tạo câu trả lời.</span></div>
+      <div class="ai-quota-heading"><div><strong>Giới hạn nội bộ</strong><small>Thấp hơn hạn mức Gemini đã cung cấp để hạn chế rủi ro vượt quota.</small></div></div>
+      <div class="ai-quota-grid">
+        ${assistantMetric("Yêu cầu / phút", `${usage.requestsThisMinute || 0} / ${config.limits?.requestsPerMinute || 6}`)}
+        ${assistantMetric("Yêu cầu còn lại / 24 giờ", `${requestsLeft} còn · ${usage.requestsToday || 0}/${requestLimit} đã dùng`)}
+        ${assistantMetric("Token đầu vào còn lại / phút (ước tính)", `${tokensLeft.toLocaleString("vi-VN")} / ${tokenLimit.toLocaleString("vi-VN")}`)}
+        ${assistantMetric("Token đầu ra hôm nay", Number(usage.outputTokensToday || 0).toLocaleString("vi-VN"))}
+        ${assistantMetric("AI thành công / lỗi hôm nay", `${usage.successfulRequestsToday || 0} / ${usage.errorsToday || 0}`)}
+      </div>
+      <p class="ai-settings-footnote">Hạn mức và cấu hình Admin được lưu bền vững trong nhật ký TiDB. Chỉ model, số token ước tính và kết quả được ghi nhận; nội dung hội thoại và khóa API không được lưu vào log.</p>
+    </section>
+    <section class="settings-section-card ai-settings-card">
+      <div class="ai-settings-title-row"><div><span class="ai-settings-kicker">CẤU HÌNH AN TOÀN</span><h3>Điều khiển trợ lý</h3></div></div>
+      <label class="ai-enable-row ${canEnable ? "" : "is-disabled"}"><span><strong>Bật trả lời bằng Gemini</strong><small>${canEnable ? "Khi tắt, khách hàng được phục vụ bởi chatbot hiện tại." : "Cần có API key và xác nhận project đang ở Free Tier trên Render."}</small></span><input type="checkbox" data-ai-enabled ${config.requestedEnabled ? "checked" : ""} ${canEnable ? "" : "disabled"}><i aria-hidden="true"></i></label>
+      <label class="ai-instruction-field"><span>Hướng dẫn bổ sung cho AI</span><textarea data-ai-instruction rows="4" maxlength="2500" placeholder="Ví dụ: ưu tiên giới thiệu đồ mặc hằng ngày, tư vấn ngắn gọn…">${escapeSettingText(config.systemInstruction || "")}</textarea><small>Quy tắc bảo mật cốt lõi được giữ cố định; hướng dẫn này chỉ được thêm vào và lưu cùng cấu hình Admin.</small></label>
+      <div class="settings-actions ai-settings-actions"><button class="settings-save-button" type="button" data-ai-save><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i><span>Lưu cấu hình</span></button><span data-ai-save-result role="status">Cấu hình được lưu trong TiDB và giữ nguyên sau khi Render khởi động lại. Khóa API vẫn chỉ lấy từ biến môi trường.</span></div>
+    </section>
+  `;
+}
+
+function assistantMetric(label, value, tone = "") {
+  return `<div class="ai-metric ${tone}"><span>${escapeSettingText(label)}</span><strong>${escapeSettingText(value)}</strong></div>`;
+}
+
+function escapeSettingText(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+}
+
+async function checkAssistantConnection(root, button) {
+  const result = root.querySelector("[data-ai-connection-result]");
+  button.disabled = true;
+  if (result) result.textContent = "Đang kiểm tra model…";
+  try {
+    const response = await chatbotService.checkConnection();
+    const available = (response.data?.models || []).filter((model) => model.available && model.supportsGenerateContent).map((model) => model.id);
+    if (result) result.textContent = available.length ? `Kết nối tốt: ${available.join(", ")}. Chỉ kiểm tra metadata, không gọi sinh nội dung.` : "Chưa có model nào sẵn sàng. Hãy kiểm tra khóa và quyền truy cập API trên Render.";
+  } catch (error) {
+    if (result) result.textContent = error?.message || "Không thể kiểm tra kết nối.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveAssistantConfig(root, button) {
+  const result = root.querySelector("[data-ai-save-result]");
+  const enabled = root.querySelector("[data-ai-enabled]");
+  const instruction = root.querySelector("[data-ai-instruction]");
+  button.disabled = true;
+  if (result) result.textContent = "Đang lưu cấu hình…";
+  try {
+    const response = await chatbotService.updateConfig({ enabled: Boolean(enabled?.checked), systemInstruction: String(instruction?.value || "") });
+    if (result) result.textContent = response.message || "Đã lưu cấu hình vào TiDB.";
+    notifySuccess("Đã cập nhật cấu hình N&L AI Assistant.");
+    await loadAssistantConfig(root);
+  } catch (error) {
+    if (result) result.textContent = error?.message || "Không thể lưu cấu hình.";
+    notifyError(error?.message || "Không thể cập nhật cấu hình AI.");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderGeneralSection() {

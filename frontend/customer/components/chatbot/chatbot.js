@@ -1,4 +1,5 @@
-import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
 
 const STORAGE_KEY = "nl-store-chatbot-history";
 const CONVERSATION_KEY = "nl-store-chatbot-conversation-id";
@@ -27,6 +28,7 @@ let chatbotState = {
   root: null,
   messages: [],
   isSending: false,
+  activeRequest: null,
   conversationId: "",
   drag: null,
   suggestionsExpanded: false,
@@ -39,6 +41,8 @@ let conversationGeneration = 0;
 window.addEventListener("fashion-customer-auth-changed", (event) => {
   if (!["logout", "storage-sync"].includes(String(event?.detail?.reason || ""))) return;
   conversationGeneration += 1;
+  chatbotState.activeRequest?.abort();
+  chatbotState.activeRequest = null;
   chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
   chatbotState.conversationId = "";
   chatbotState.isSending = false;
@@ -76,7 +80,8 @@ function createChatbotHtml() {
       <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Trợ lý N&L Store">
         <header class="nl-chatbot-header">
           <div class="nl-chatbot-avatar"><span class="nl-chatbot-online-dot" aria-hidden="true"></span>${avatarImage()}</div>
-          <div class="nl-chatbot-title"><strong>Trợ lý N&amp;L Store</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
+          <div class="nl-chatbot-title"><strong>N&amp;L AI Assistant</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Trợ lý mua sắm</span></div>
+          <button class="nl-chatbot-new" type="button" data-chatbot-clear aria-label="Tạo cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
           <button class="nl-chatbot-reset" type="button" data-chatbot-reset aria-label="Đưa chatbot về vị trí mặc định"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></button>
           <button class="nl-chatbot-close" type="button" data-chatbot-close aria-label="Đóng chatbot"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </header>
@@ -85,8 +90,8 @@ function createChatbotHtml() {
           <div class="nl-chatbot-suggestions" data-chatbot-suggestions></div>
           <form class="nl-chatbot-form" data-chatbot-form>
             <textarea class="nl-chatbot-input" data-chatbot-input maxlength="1000" rows="1" placeholder="Nhập câu hỏi của bạn..." aria-label="Nội dung tin nhắn"></textarea>
-            <button class="nl-chatbot-send" type="submit" data-chatbot-send aria-label="Gửi tin nhắn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i></button>
-            <button class="nl-chatbot-clear" type="button" data-chatbot-clear aria-label="Xóa cuộc trò chuyện">Xóa cuộc trò chuyện</button>
+            <span class="nl-chatbot-actions"><button class="nl-chatbot-send" type="submit" data-chatbot-send aria-label="Gửi tin nhắn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i></button><button class="nl-chatbot-stop" type="button" data-chatbot-stop aria-label="Dừng câu trả lời"><i class="fa-solid fa-stop" aria-hidden="true"></i></button></span>
+            <span class="nl-chatbot-clear-hint">Lịch sử được lưu trên thiết bị này</span>
           </form>
         </div>
       </div>
@@ -119,6 +124,8 @@ function bindChatbotEvents() {
 
   root.querySelector("[data-chatbot-close]")?.addEventListener("click", () => root.classList.remove("is-open"));
   root.querySelector("[data-chatbot-clear]")?.addEventListener("click", clearConversation);
+  root.querySelector("[data-chatbot-stop]")?.addEventListener("click", stopAnswer);
+  root.querySelector("[data-chatbot-messages]")?.addEventListener("click", handleMessageAction);
   root.querySelector("[data-chatbot-reset]")?.addEventListener("click", resetPosition);
   root.querySelector("[data-chatbot-suggestions]")?.addEventListener("click", handleSuggestionClick);
 
@@ -191,7 +198,7 @@ function syncFloatingActionCollision() {
 }
 
 function deferFloatingActionCollision() {
-  if (collisionCheckTimer) return;
+  if (collisionCheckTimer) window.clearTimeout(collisionCheckTimer);
   collisionCheckTimer = window.setTimeout(() => {
     collisionCheckTimer = 0;
     syncFloatingActionCollision();
@@ -267,8 +274,13 @@ async function sendMessage(value) {
   const text = sanitizeText(value);
   if (!text || chatbotState.isSending) return;
   const requestGeneration = conversationGeneration;
+  const abortController = new AbortController();
+  chatbotState.activeRequest = abortController;
 
   chatbotState.messages.push(createMessage("user", text));
+  const answer = createMessage("bot", "");
+  chatbotState.messages.push(answer);
+  const history = chatbotState.messages.slice(0, -2).filter((message) => message.sender === "user" || message.sender === "bot").slice(-6).map((message) => ({ role: message.sender === "bot" ? "assistant" : "user", text: message.text }));
   trimMessages();
   if (input) input.value = "";
   setSending(true);
@@ -276,31 +288,110 @@ async function sendMessage(value) {
   persistMessages();
 
   try {
-    const response = await customerApi("/chatbot/message", {
-      method: "POST",
-      auth: isChatbotAuthenticated(),
-      refreshOnUnauthorized: false,
-      body: { message: text, conversationId: chatbotState.conversationId }
+    const response = await requestChatbotStream({
+      message: text,
+      conversationId: chatbotState.conversationId,
+      history
+    }, abortController.signal);
+    await readChatbotEvents(response, (event, data) => {
+      if (requestGeneration !== conversationGeneration) return;
+      if (event === "delta") answer.text += String(data.text || "");
+      if (event === "replace") answer.text = String(data.text || "");
+      if (event === "final") {
+        answer.products = Array.isArray(data.products) ? data.products : [];
+        answer.orders = Array.isArray(data.orders) ? data.orders : [];
+        answer.vouchers = Array.isArray(data.vouchers) ? data.vouchers : [];
+        answer.handoff = Boolean(data.handoffAvailable);
+        answer.aiUsed = Boolean(data.aiUsed);
+        chatbotState.suggestionsExpanded = false;
+        renderSuggestions(Array.isArray(data.suggestions) && data.suggestions.length ? data.suggestions : DEFAULT_SUGGESTIONS);
+      }
+      scheduleMessageRender();
     });
-    if (requestGeneration !== conversationGeneration) return;
-    const data = response?.data || {};
-    chatbotState.messages.push(createMessage("bot", data.reply || "Tôi đã nhận tin nhắn của bạn.", {
-      products: Array.isArray(data.products) ? data.products : [],
-      orders: Array.isArray(data.orders) ? data.orders : [],
-      vouchers: Array.isArray(data.vouchers) ? data.vouchers : [],
-      handoff: Boolean(data.handoffAvailable)
-    }));
-    chatbotState.suggestionsExpanded = false;
-    renderSuggestions(Array.isArray(data.suggestions) && data.suggestions.length ? data.suggestions : DEFAULT_SUGGESTIONS);
   } catch (error) {
-    if (requestGeneration === conversationGeneration) chatbotState.messages.push(createMessage("bot", getChatbotErrorMessage(error)));
+    if (requestGeneration === conversationGeneration && error?.name === "AbortError") {
+      if (!answer.text) answer.text = "Đã dừng câu trả lời.";
+    } else if (requestGeneration === conversationGeneration) {
+      answer.text = getChatbotErrorMessage(error);
+    }
   } finally {
     if (requestGeneration === conversationGeneration) {
+      chatbotState.activeRequest = null;
       trimMessages();
       setSending(false);
       renderMessages();
       persistMessages();
     }
+  }
+}
+
+function stopAnswer() {
+  chatbotState.activeRequest?.abort();
+}
+
+function handleMessageAction(event) {
+  const button = event.target.closest("[data-chatbot-copy]");
+  if (!button) return;
+  const message = chatbotState.messages.find((item) => item.id === button.dataset.chatbotCopy);
+  if (!message?.text) return;
+  navigator.clipboard?.writeText(message.text).then(() => {
+    button.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i><span>Đã chép</span>';
+    window.setTimeout(() => { if (button.isConnected) button.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Sao chép</span>'; }, 1400);
+  }).catch(() => {});
+}
+
+function scheduleMessageRender() {
+  if (chatbotState.renderFrame) return;
+  chatbotState.renderFrame = window.requestAnimationFrame(() => {
+    chatbotState.renderFrame = 0;
+    renderMessages();
+  });
+}
+
+async function requestChatbotStream(payload, signal) {
+  const apiBaseUrl = globalThis.FASHION_API_BASE_URL ?? (
+    ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
+      ? "http://localhost:5000/api/v1"
+      : "https://nl-store.onrender.com/api/v1"
+  );
+  const headers = { Accept: "text/event-stream", "Content-Type": "application/json" };
+  const token = isChatbotAuthenticated() ? customerAuth.getAccessToken?.() : "";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const csrf = await getCsrfToken(apiBaseUrl);
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  const response = await fetch(`${apiBaseUrl}/chatbot/message/stream`, {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: JSON.stringify(payload),
+    signal
+  });
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    const error = new Error(result?.message || "Không thể gửi câu hỏi. Vui lòng thử lại.");
+    error.status = response.status;
+    throw error;
+  }
+  if (!response.body) throw new Error("Trình duyệt chưa hỗ trợ trả lời dạng luồng.");
+  return response;
+}
+
+async function readChatbotEvents(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const frames = buffer.split(/\r?\n\r?\n/);
+    buffer = frames.pop() || "";
+    for (const frame of frames) {
+      const event = frame.match(/^event:\s*(\S+)/m)?.[1];
+      const data = frame.match(/^data:\s*(.+)$/m)?.[1];
+      if (!event || !data) continue;
+      try { onEvent(event, JSON.parse(data)); } catch {}
+    }
+    if (done) break;
   }
 }
 
@@ -313,6 +404,7 @@ function renderMessages(options = {}) {
 
 function renderMessage(message) {
   const isUser = message.sender === "user";
+  if (!isUser && !message.text && !message.products?.length && !message.orders?.length && !message.vouchers?.length) return "";
   return `
     <article class="nl-chatbot-message ${isUser ? "is-user" : "is-bot"}">
       ${isUser ? "" : `<div class="nl-chatbot-message-avatar">${avatarImage()}</div>`}
@@ -322,6 +414,7 @@ function renderMessage(message) {
         ${renderVouchers(message.vouchers)}
         ${renderOrders(message.orders)}
         ${message.handoff ? '<a class="nl-chatbot-handoff" href="#support">Chuyển tới nhân viên hỗ trợ <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>' : ""}
+        ${!isUser && message.text ? `<button class="nl-chatbot-copy" type="button" data-chatbot-copy="${escapeAttribute(message.id)}"><i class="fa-regular fa-copy" aria-hidden="true"></i><span>Sao chép</span></button>` : ""}
         <div class="nl-chatbot-time">${escapeHtml(formatTime(message.createdAt))}</div>
       </div>
     </article>
@@ -411,7 +504,13 @@ function isChatbotAuthenticated() {
   }
 }
 function clearConversation() {
+  chatbotState.activeRequest?.abort();
+  chatbotState.activeRequest = null;
+  conversationGeneration += 1;
   chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
+  chatbotState.conversationId = `nl-chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  localStorage.setItem(CONVERSATION_KEY, chatbotState.conversationId);
+  setSending(false);
   localStorage.removeItem(STORAGE_KEY);
   renderMessages();
   renderSuggestions(DEFAULT_SUGGESTIONS);
@@ -494,6 +593,7 @@ function trimMessages() {
 
 function setSending(value) {
   chatbotState.isSending = Boolean(value);
+  chatbotState.root?.classList.toggle("is-sending", chatbotState.isSending);
   const button = chatbotState.root?.querySelector("[data-chatbot-send]");
   const input = chatbotState.root?.querySelector("[data-chatbot-input]");
   if (button) button.disabled = chatbotState.isSending;
