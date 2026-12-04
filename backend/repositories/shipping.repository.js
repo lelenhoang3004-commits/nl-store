@@ -15,12 +15,34 @@ export class ShippingRepository extends BaseRepository {
     return id;
   }
 
-  async listShippers({ page = 1, limit = 20, search = "", status = "all" } = {}) {
+  async listShippers({ page = 1, limit = 20, search = "", status = "all", wardCode = "", provinceCode = "" } = {}) {
     const conditions = ["u.role = 'SHIPPER'", "u.deleted_at IS NULL"];
     const params = [];
     if (search) {
       conditions.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR sp.vehicle_plate LIKE ? OR sp.service_area LIKE ? OR EXISTS (SELECT 1 FROM shipper_service_areas area WHERE area.shipper_id = u.id AND (area.region_name LIKE ? OR area.province_name LIKE ?)))");
       const term = `%${search}%`; params.push(term, term, term, term, term, term, term);
+    }
+    if (wardCode && provinceCode) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM shipper_service_areas matched_area
+        WHERE matched_area.shipper_id = u.id AND (
+          (matched_area.region_level = 'ward' AND matched_area.region_code = ? AND matched_area.province_code = ?)
+          OR (matched_area.region_level = 'province' AND matched_area.region_code = ?)
+        )
+      )`);
+      params.push(wardCode, provinceCode, provinceCode);
+    } else if (wardCode) {
+      conditions.push("EXISTS (SELECT 1 FROM shipper_service_areas matched_area WHERE matched_area.shipper_id = u.id AND matched_area.region_level = 'ward' AND matched_area.region_code = ?)");
+      params.push(wardCode);
+    } else if (provinceCode) {
+      conditions.push(`EXISTS (
+        SELECT 1 FROM shipper_service_areas matched_area
+        WHERE matched_area.shipper_id = u.id AND (
+          (matched_area.region_level = 'ward' AND matched_area.province_code = ?)
+          OR (matched_area.region_level = 'province' AND matched_area.region_code = ?)
+        )
+      )`);
+      params.push(provinceCode, provinceCode);
     }
     if (status === "active") conditions.push("u.status = 'active'");
     if (status === "inactive") conditions.push("u.status <> 'active'");

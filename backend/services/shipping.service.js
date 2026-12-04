@@ -36,7 +36,13 @@ export class ShippingService {
 
   async listShippers(query = {}) {
     const page = parsePagination(query);
-    const result = await this.repository.listShippers({ ...page, search: searchTerm(query.search), status: ["active", "inactive"].includes(query.status) ? query.status : "all" });
+    const result = await this.repository.listShippers({
+      ...page,
+      search: searchTerm(query.search),
+      status: ["active", "inactive"].includes(query.status) ? query.status : "all",
+      wardCode: regionCode(query.wardCode),
+      provinceCode: regionCode(query.provinceCode)
+    });
     return { items: result.items, pagination: createPaginationMeta(page, result.totalItems) };
   }
 
@@ -358,6 +364,7 @@ function normalizeProofUrl(value) {
   return url;
 }
 function searchTerm(value) { return String(value || "").trim().slice(0, 150); }
+function regionCode(value) { const code = String(value || "").trim(); return /^\d{1,16}$/.test(code) ? code : ""; }
 function positiveId(value) { const number = Number(value); return Number.isSafeInteger(number) && number > 0 ? number : null; }
 function normalizeAdminStatus(value) { return ["unassigned", "assigned", "accepted", "picked_up", "in_transit", "delivered", "failed", "returning", "returned"].includes(String(value || "")) ? String(value) : "all"; }
 function isDuplicate(error) { return error?.code === "ER_DUP_ENTRY" || error?.errno === 1062; }

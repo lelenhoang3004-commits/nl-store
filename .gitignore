@@ -47,6 +47,7 @@ Thumbs.db
 backend/uploads/
 
 # Codex / temp files
+.private/
 .codex-write-test.txt
 temp_layout.js
 ANALYSIS_AND_FIXES.md

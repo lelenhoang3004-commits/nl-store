@@ -15,7 +15,7 @@ export async function createShippingPage() { return loadTemplate(new URL("./inde
 export function initShippingPage(root) {
   state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
   state.assignmentShippers = []; state.assignmentShippersLoaded = false; assignmentShippersPromise = null;
-  bindEvents(root); void loadDashboard(root); void loadShippers(root); void loadAssignmentShippers(true); void loadOrders(root);
+  bindEvents(root); void loadDashboard(root); void loadShippers(root); void loadOrders(root);
   return () => closeModal(root);
 }
 
@@ -60,7 +60,21 @@ async function loadShippers(root) {
   } catch (error) { root.querySelector("[data-shipping-shippers]").innerHTML = `<tr><td colspan="8" class="shipping-admin-empty">${escapeHtml(error.message || "Không thể tải danh sách shipper.")}</td></tr>`; }
 }
 
-async function loadAssignmentShippers(force = false) {
+async function loadAssignmentShippers(order = null, force = false) {
+  const address = parseShippingAddress(order?.shippingAddress);
+  const wardCode = regionCode(address.wardCode || address.ward_code);
+  const provinceCode = regionCode(address.provinceCode || address.province_code);
+  if (wardCode || provinceCode) {
+    try {
+      const response = await apiClient.get("/admin/shipping/shippers", {
+        params: { page: 1, limit: 100, status: "active", ...(wardCode ? { wardCode } : {}), ...(provinceCode ? { provinceCode } : {}) },
+        showLoading: false,
+        showErrorToast: false
+      });
+      const matchedShippers = response.data?.items || [];
+      if (matchedShippers.length) return matchedShippers;
+    } catch { /* Keep manual assignment available if the regional lookup is unavailable. */ }
+  }
   if (assignmentShippersPromise) {
     const current = await assignmentShippersPromise;
     if (!force) return current;
@@ -120,7 +134,13 @@ function setTab(root, tab) {
 
 async function handleOrderAction(root, event) {
   const assign = event.target.closest("[data-assign-order]");
-  if (assign) { const shippers = await loadAssignmentShippers(); openAssignModal(root, Number(assign.dataset.assignOrder), shippers); return; }
+  if (assign) {
+    const orderId = Number(assign.dataset.assignOrder);
+    const order = state.orders.find((item) => Number(item.orderId) === orderId);
+    const shippers = await loadAssignmentShippers(order);
+    openAssignModal(root, orderId, shippers);
+    return;
+  }
   const detail = event.target.closest("[data-shipment-detail]");
   if (detail) { await openShipmentDetail(root, Number(detail.dataset.shipmentDetail)); return; }
   const reconcile = event.target.closest("[data-cod-reconcile]");
@@ -187,7 +207,7 @@ async function openShipperForm(root, shipper = null) {
     if (readServiceAreas) payload.serviceAreas = readServiceAreas();
     if (editing) payload.status = form.elements.status.checked ? "active" : "inactive";
     const button = form.querySelector('[type="submit"]'); button.disabled = true;
-    try { if (editing) await apiClient.patch(`/admin/shipping/shippers/${shipper.id}`, payload, { showLoading: false, showErrorToast: false }); else await apiClient.post("/admin/shipping/shippers", payload, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess(editing ? "Đã cập nhật tài khoản shipper." : "Đã tạo tài khoản shipper."); await Promise.all([loadShippers(root), loadDashboard(root), loadAssignmentShippers(true)]); }
+    try { if (editing) await apiClient.patch(`/admin/shipping/shippers/${shipper.id}`, payload, { showLoading: false, showErrorToast: false }); else await apiClient.post("/admin/shipping/shippers", payload, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess(editing ? "Đã cập nhật tài khoản shipper." : "Đã tạo tài khoản shipper."); await Promise.all([loadShippers(root), loadDashboard(root), loadAssignmentShippers(null, true)]); }
     catch (error) { form.querySelector("[data-modal-error]").textContent = error.message || "Không thể lưu tài khoản shipper."; button.disabled = false; }
   });
 }
@@ -334,6 +354,12 @@ function normalizeAreaSearch(value) {
 }
 function addressText(value) { const address = typeof value === "string" ? safeJson(value) : value || {}; return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
 function safeJson(value) { try { return JSON.parse(value); } catch { return {}; } }
+function parseShippingAddress(value) {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string") return {};
+  try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
+}
+function regionCode(value) { const code = String(value || "").trim(); return /^\d{1,16}$/.test(code) ? code : ""; }
 function formatNumber(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
 function formatCurrency(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value || 0)); }
 function formatDate(value, time = false) { const date = new Date(value); return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("vi-VN", time ? { dateStyle: "short", timeStyle: "short" } : { day: "2-digit", month: "short", year: "numeric" }).format(date); }

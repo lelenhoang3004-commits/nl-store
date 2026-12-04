@@ -44,6 +44,31 @@ test("loads service areas for a page of shippers with one query", async () => {
   assert.deepEqual(shippers[1].serviceAreas, [{ regionLevel: "province", regionCode: "79", provinceCode: "79", regionName: "Thành phố Hồ Chí Minh", provinceName: "Thành phố Hồ Chí Minh" }]);
 });
 
+test("filters active shippers by the order ward while including province-wide coverage", async () => {
+  const calls = [];
+  const repository = new ShippingRepository({ getPool: () => ({
+    async execute(sql, params) {
+      calls.push({ sql, params });
+      if (sql.startsWith("SELECT COUNT(*)")) return [[{ total: 1 }]];
+      if (sql.includes("FROM shipper_service_areas WHERE shipper_id IN")) return [[]];
+      return [[{ id: 321, full_name: "Shipper khu vực", email: "shipper@example.invalid", status: "active" }]];
+    }
+  }) });
+
+  const result = await repository.listShippers({ page: 1, limit: 100, status: "active", wardCode: "26732", provinceCode: "79" });
+
+  assert.equal(result.totalItems, 1);
+  assert.equal(result.items[0].id, 321);
+  const listQueries = calls.filter(({ sql }) => sql.startsWith("SELECT COUNT(*)") || sql.includes("FROM users u LEFT JOIN shipper_profiles sp"));
+  assert.equal(listQueries.length, 2);
+  for (const { sql, params } of listQueries) {
+    assert.match(sql, /matched_area\.region_level = 'ward' AND matched_area\.region_code = \? AND matched_area\.province_code = \?/);
+    assert.match(sql, /matched_area\.region_level = 'province' AND matched_area\.region_code = \?/);
+    assert.deepEqual(params, ["26732", "79", "79"]);
+    assert.match(sql, /u\.status = 'active'/);
+  }
+});
+
 test("legacy shipper updates that omit service areas do not erase existing coverage", async () => {
   const calls = [];
   const repository = new ShippingRepository({});

@@ -11,6 +11,9 @@ export function validateShipperListRequest({ query = {} }) {
   const errors = [];
   if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
   if (query.status && !["all", "active", "inactive"].includes(String(query.status))) errors.push(error("status", "Shipper status is invalid.", "query"));
+  for (const field of ["wardCode", "provinceCode"]) {
+    if (query[field] !== undefined && query[field] !== "" && !/^\d{1,16}$/.test(String(query[field]))) errors.push(error(field, "Administrative region code is invalid.", "query"));
+  }
   return createValidationResult(errors);
 }
 
