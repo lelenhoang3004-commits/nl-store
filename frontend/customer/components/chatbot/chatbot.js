@@ -398,7 +398,9 @@ async function readChatbotEvents(response, onEvent) {
 function renderMessages(options = {}) {
   const target = chatbotState.root?.querySelector("[data-chatbot-messages]");
   if (!target) return;
+  chatbotState.root.classList.toggle("has-conversation", chatbotState.messages.some((message) => message.sender === "user"));
   target.innerHTML = chatbotState.messages.map(renderMessage).join("") + (options.typing ? renderTypingMessage() : "");
+  renderSuggestions();
   scrollToBottom();
 }
 
@@ -475,9 +477,11 @@ function renderSuggestions(suggestions = null) {
   if (!target) return;
   if (Array.isArray(suggestions)) chatbotState.currentSuggestions = suggestions;
   const items = uniqueSuggestions(chatbotState.currentSuggestions).slice(0, 12);
-  const visibleItems = chatbotState.suggestionsExpanded ? items : items.slice(0, COLLAPSED_SUGGESTION_COUNT);
-  const moreButton = items.length > COLLAPSED_SUGGESTION_COUNT
-    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more aria-expanded="${chatbotState.suggestionsExpanded}" aria-label="${chatbotState.suggestionsExpanded ? "Thu gọn gợi ý" : `Xem thêm ${items.length - COLLAPSED_SUGGESTION_COUNT} gợi ý`}"><span>${chatbotState.suggestionsExpanded ? "Thu gọn" : `Xem thêm ${items.length - COLLAPSED_SUGGESTION_COUNT} gợi ý`}</span><i class="fa-solid ${chatbotState.suggestionsExpanded ? "fa-chevron-up" : "fa-chevron-down"}" aria-hidden="true"></i></button>`
+  const isConversationActive = chatbotState.root.classList.contains("has-conversation");
+  const collapsedCount = isConversationActive ? 2 : COLLAPSED_SUGGESTION_COUNT;
+  const visibleItems = chatbotState.suggestionsExpanded ? items : items.slice(0, collapsedCount);
+  const moreButton = items.length > collapsedCount
+    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more aria-expanded="${chatbotState.suggestionsExpanded}" aria-label="${chatbotState.suggestionsExpanded ? "Thu gọn gợi ý" : `Xem thêm ${items.length - collapsedCount} gợi ý`}"><span>${chatbotState.suggestionsExpanded ? "Thu gọn" : isConversationActive ? "Gợi ý khác" : `Xem thêm ${items.length - collapsedCount} gợi ý`}</span><i class="fa-solid ${chatbotState.suggestionsExpanded ? "fa-chevron-up" : "fa-chevron-down"}" aria-hidden="true"></i></button>`
     : "";
   target.innerHTML = visibleItems.map(createSuggestionButton).join("") + moreButton;
 }
