@@ -1191,3 +1191,60 @@
     transition: none;
   }
 }
+
+/* Keep quick prompts to one compact row above the composer. */
+.nl-chatbot-suggestions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+.nl-chatbot-suggestions::-webkit-scrollbar {
+  display: none;
+}
+
+.nl-chatbot-suggestion {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: min(140px, 38vw);
+  min-height: 30px;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  scroll-snap-align: start;
+}
+
+.nl-chatbot-suggestion.is-more {
+  min-height: 30px;
+  display: inline-flex;
+  grid-column: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: none;
+  padding: 6px 10px;
+  border-color: #e0e8f5;
+  color: #62738f;
+  background: #fff;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .nl-chatbot-suggestions {
+    gap: 6px;
+    padding: 7px 10px 2px;
+  }
+
+  .nl-chatbot-suggestion {
+    max-width: min(136px, 39vw);
+    min-height: 29px;
+    padding: 5px 9px;
+    font-size: 10px;
+  }
+}

@@ -22,7 +22,7 @@ const DEFAULT_SUGGESTIONS = [
   "Thời gian giao hàng",
   "Liên hệ hỗ trợ"
 ];
-const COLLAPSED_SUGGESTION_COUNT = 4;
+const COLLAPSED_SUGGESTION_COUNT = 2;
 const WELCOME_MESSAGE = "Xin chào! Tôi là trợ lý của N&L Store. Tôi có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
 
 let chatbotState = {
@@ -477,11 +477,10 @@ function renderSuggestions(suggestions = null) {
   if (!target) return;
   if (Array.isArray(suggestions)) chatbotState.currentSuggestions = suggestions;
   const items = uniqueSuggestions(chatbotState.currentSuggestions).slice(0, 12);
-  const isConversationActive = chatbotState.root.classList.contains("has-conversation");
-  const collapsedCount = isConversationActive ? 2 : COLLAPSED_SUGGESTION_COUNT;
+  const collapsedCount = COLLAPSED_SUGGESTION_COUNT;
   const visibleItems = chatbotState.suggestionsExpanded ? items : items.slice(0, collapsedCount);
   const moreButton = items.length > collapsedCount
-    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more aria-expanded="${chatbotState.suggestionsExpanded}" aria-label="${chatbotState.suggestionsExpanded ? "Thu gọn gợi ý" : `Xem thêm ${items.length - collapsedCount} gợi ý`}"><span>${chatbotState.suggestionsExpanded ? "Thu gọn" : isConversationActive ? "Gợi ý khác" : `Xem thêm ${items.length - collapsedCount} gợi ý`}</span><i class="fa-solid ${chatbotState.suggestionsExpanded ? "fa-chevron-up" : "fa-chevron-down"}" aria-hidden="true"></i></button>`
+    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more aria-expanded="${chatbotState.suggestionsExpanded}" aria-label="${chatbotState.suggestionsExpanded ? "Thu gọn gợi ý" : `Xem thêm ${items.length - collapsedCount} gợi ý`}"><span>${chatbotState.suggestionsExpanded ? "Thu gọn" : "Xem thêm"}</span><i class="fa-solid ${chatbotState.suggestionsExpanded ? "fa-chevron-up" : "fa-chevron-down"}" aria-hidden="true"></i></button>`
     : "";
   target.innerHTML = visibleItems.map(createSuggestionButton).join("") + moreButton;
 }
