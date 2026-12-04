@@ -1,0 +1,27 @@
+<section class="cms-page">
+  <header class="cms-hero"><div><span class="cms-kicker">N&amp;L STORE · CONTENT STUDIO</span><h1>Quản lý nội dung</h1><p>Cập nhật banner, chính sách và thông tin cửa hàng ngay trên website.</p></div><button type="button" data-cms-new><i class="fa-solid fa-plus"></i> Tạo nội dung</button></header>
+  <section class="cms-stats" data-cms-stats></section>
+  <section class="cms-editor" data-cms-editor hidden>
+    <header><div><span class="cms-kicker">CONTENT BLOCK</span><h2 data-cms-editor-title>Thêm nội dung mới</h2></div><button type="button" data-cms-close aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button></header>
+    <form data-cms-form>
+      <div class="cms-fields">
+        <label><span>Mã nội dung *</span><input name="contentKey" required maxlength="120" placeholder="home-summer-banner"></label>
+        <label><span>Khu vực *</span><select name="type" required><option value="hero">Banner trang chủ</option><option value="ad">Hình ảnh quảng cáo</option><option value="category_banner">Banner danh mục</option><option value="notice">Thông báo nổi bật</option><option value="product_section">Khu vực sản phẩm</option><option value="about">Giới thiệu cửa hàng</option><option value="policy_delivery">Chính sách giao hàng</option><option value="policy_return">Chính sách đổi trả</option><option value="policy_privacy">Chính sách bảo mật</option><option value="contact">Thông tin liên hệ</option><option value="footer">Nội dung footer</option></select></label>
+        <label class="cms-wide"><span>Tiêu đề *</span><input name="title" required maxlength="220" placeholder="Tiêu đề hiển thị"></label>
+        <label class="cms-wide"><span>Mô tả ngắn</span><input name="subtitle" maxlength="500" placeholder="Thông điệp ngắn"></label>
+        <label class="cms-wide"><span>Nội dung</span><textarea name="body" rows="5" maxlength="8000" placeholder="Văn bản thuần, không hỗ trợ HTML hoặc script"></textarea></label>
+        <label><span>Ảnh minh họa</span><input name="imageUrl" type="url" maxlength="1000" placeholder="https://..." data-cms-image-url><input type="file" accept="image/*" data-cms-image-file><small>Ảnh được tối ưu WebP và lưu trên Cloudflare R2.</small></label>
+        <label><span>Liên kết CTA</span><input name="linkUrl" maxlength="1000" placeholder="#featured-product hoặc https://... "></label>
+        <label><span>Trạng thái</span><select name="status"><option value="draft">Bản nháp</option><option value="published">Xuất bản</option><option value="archived">Lưu trữ</option></select></label>
+        <label><span>Thứ tự ưu tiên</span><input name="sortOrder" type="number" min="0" max="100000" value="0"></label>
+        <label><span>Bắt đầu hiển thị</span><input name="startsAt" type="datetime-local"></label>
+        <label><span>Kết thúc hiển thị</span><input name="endsAt" type="datetime-local"></label>
+        <label class="cms-wide"><span>Cấu hình bổ sung (JSON an toàn)</span><textarea name="content" rows="3" placeholder='{"buttonLabel":"Khám phá","mobileImageUrl":"https://..."}'></textarea></label>
+      </div>
+      <div class="cms-preview-tools"><button type="button" data-cms-preview="desktop"><i class="fa-solid fa-desktop"></i> Xem trước desktop</button><button type="button" data-cms-preview="mobile"><i class="fa-solid fa-mobile-screen"></i> Xem trước mobile</button></div>
+      <div class="cms-form-error" data-cms-error hidden></div><footer><button type="button" data-cms-close class="cms-secondary">Hủy</button><button type="submit" data-cms-save>Lưu nội dung</button></footer>
+    </form>
+  </section>
+  <section class="cms-list"><div class="cms-toolbar"><input type="search" maxlength="120" placeholder="Tìm nội dung..." data-cms-search><select data-cms-status><option value="">Mọi trạng thái</option><option value="draft">Bản nháp</option><option value="published">Đã xuất bản</option><option value="archived">Lưu trữ</option></select></div><div data-cms-items class="cms-items"></div><nav data-cms-pages class="cms-pages"></nav></section>
+  <div class="cms-preview-overlay" data-cms-preview-overlay hidden><section><header><strong data-cms-preview-label>Xem trước</strong><button type="button" data-cms-preview-close>Đóng</button></header><article data-cms-preview-content></article></section></div>
+</section>

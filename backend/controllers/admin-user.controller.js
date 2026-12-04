@@ -45,4 +45,9 @@ export class AdminUserController extends BaseController {
     const user = await this.service.updateUserPermissions(request.params.id, request.body?.permissions, request.user);
     return this.sendSuccess(response, { user }, "User permissions updated successfully.");
   });
+
+  updateAccessProfile = asyncHandler(async (request, response) => {
+    const user = await this.service.updateStaffAccessProfile(request.params.id, request.body?.staffRole, request.user);
+    return this.sendSuccess(response, { user }, "Staff access profile updated.");
+  });
 }

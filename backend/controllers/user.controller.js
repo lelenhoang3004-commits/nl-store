@@ -35,7 +35,7 @@ export class UserController extends BaseController {
   });
 
   store = asyncHandler(async (request, response) => {
-    const user = await this.service.createUser(request.body);
+    const user = await this.service.createUser(request.body, request.user);
 
     return this.sendSuccess(response, {
       user
@@ -43,7 +43,7 @@ export class UserController extends BaseController {
   });
 
   update = asyncHandler(async (request, response) => {
-    const user = await this.service.updateUser(request.params.id, request.body);
+    const user = await this.service.updateUser(request.params.id, request.body, request.user);
 
     return this.sendSuccess(response, {
       user
@@ -51,7 +51,7 @@ export class UserController extends BaseController {
   });
 
   destroy = asyncHandler(async (request, response) => {
-    const user = await this.service.deleteUser(request.params.id, request.user.id);
+    const user = await this.service.deleteUser(request.params.id, request.user);
 
     return this.sendSuccess(response, {
       user

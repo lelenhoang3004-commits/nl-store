@@ -1,6 +1,6 @@
 import { createProductGrid, initProductGrid } from "../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
 import { createHeroComponent, initHeroComponent } from "../components/hero/hero.js?v=20260730-hero-refresh";
-import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js?v=20261203-rating-trim-v1";
+import { createFlashSaleSection, initFlashSaleSection } from "../components/flash-sale/flash-sale.js?v=20261204-cms-flash-sales-v1";
 import { createFeaturedProductsSection, initFeaturedProductsSection } from "../components/featured-products/featured-products.js?v=20261203-rating-trim-v1";
 import { createNewArrivalSection, initNewArrivalSection } from "../components/new-arrival/new-arrival.js?v=20261203-rating-trim-v1";
 import { createBestSellerSection, initBestSellerSection } from "../components/best-seller/best-seller.js?v=20261203-rating-trim-v1";
@@ -16,6 +16,9 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
 );
 const API_ORIGIN = globalThis.FASHION_API_ORIGIN ?? API_BASE_URL.replace(/\/api\/v1\/?$/, "");
 const PUBLIC_CATEGORY_CACHE_TTL = 5 * 60 * 1000;
+const PUBLIC_BRAND_CACHE_TTL = 5 * 60 * 1000;
+const PUBLIC_CMS_CACHE_TTL = 5 * 60 * 1000;
+const PUBLIC_PROMOTION_CACHE_TTL = 30 * 1000;
 const PUBLIC_PRODUCT_CACHE_TTL = 30 * 1000;
 const PUBLIC_PRODUCT_MAX_STALE = 5 * 60 * 1000;
 const PUBLIC_CATEGORY_MAX_STALE = 24 * 60 * 60 * 1000;
@@ -103,6 +106,7 @@ function mapApiProduct(product = {}) {
     name: product.name,
     sku: product.sku || product.productSku || product.product_sku || "",
     category: product.categoryName || product.category_name || product.category?.name || "Sản phẩm",
+    brand: product.brand || product.brandName || product.brand_name || "",
     categoryId: product.categoryId ?? product.category_id ?? product.category?.id ?? null,
     categoryCode: product.categoryCode || product.category_code || product.category?.code || "",
     categorySlug: product.categorySlug || product.category_slug || product.category?.slug || "",
@@ -254,7 +258,7 @@ function getCategoryIconByName(name = "") {
 
 export function createHomePage() {
   if (homePageDataCache?.products?.length) {
-    return `<div class="customer-container customer-page-shell" data-home-content data-loaded="true">${createPremiumHomepageMarkup(homePageDataCache.products, homePageDataCache.categories || [])}</div>`;
+    return `<div class="customer-container customer-page-shell" data-home-content data-loaded="true">${createPremiumHomepageMarkup(homePageDataCache.products, homePageDataCache.categories || [], homePageDataCache.brands || [], homePageDataCache.cms || [], homePageDataCache.promotions || [])}</div>`;
   }
   return `
     <div class="customer-container customer-page-shell" data-home-content>
@@ -264,6 +268,8 @@ export function createHomePage() {
 }
 
 let homePageDataCache = null;
+let promotionExpiryRefresh = null;
+let promotionExpiryRefreshBound = false;
 
 async function loadHomePage(target) {
   if (!target || target.dataset.loaded === "true" || target.dataset.loaded === "loading") {
@@ -281,13 +287,27 @@ async function loadHomePage(target) {
         if (rendered && target.isConnected) updateHomeCategories(target, categories);
       }
     });
+    const brandsPromise = loadBrandsFromApi({
+      onRevalidate: (brands) => {
+        homePageDataCache = { ...(homePageDataCache || {}), brands };
+        if (rendered && target.isConnected) updateHomeBrands(target, brands);
+      }
+    });
+    const cmsPromise = loadCmsFromApi({ onRevalidate: (cms) => {
+      homePageDataCache = { ...(homePageDataCache || {}), cms };
+      if (rendered && target.isConnected) updateHomeCms(target, cms);
+    } });
+    const promotionsPromise = loadPromotionsFromApi({ onRevalidate: (promotions) => {
+      homePageDataCache = { ...(homePageDataCache || {}), promotions };
+      if (rendered && target.isConnected) updateHomePromotions(target, promotions);
+    } });
     const productsPromise = loadProductsFromApi({
       onRevalidate: (products) => {
         latestProducts = products;
         if (!rendered || !target.isConnected) return;
         homePageDataCache = { ...(homePageDataCache || {}), products };
         if (getHomeProductSignature(window.__homepageProducts) !== getHomeProductSignature(products)) {
-          renderHomeContent(target, products, homePageDataCache.categories || []);
+          renderHomeContent(target, products, homePageDataCache.categories || [], homePageDataCache.brands || [], homePageDataCache.cms || [], homePageDataCache.promotions || []);
         }
       }
     });
@@ -298,14 +318,32 @@ async function loadHomePage(target) {
     if (!products.length) throw new Error("Public product catalog is unavailable.");
 
     const categories = homePageDataCache?.categories || [];
-    homePageDataCache = { products, categories };
-    renderHomeContent(target, products, categories);
+    const brands = homePageDataCache?.brands || [];
+    const cms = homePageDataCache?.cms || [];
+    const promotions = homePageDataCache?.promotions || [];
+    homePageDataCache = { products, categories, brands, cms, promotions };
+    renderHomeContent(target, products, categories, brands, cms, promotions);
     rendered = true;
 
     categoriesPromise.then((freshCategories) => {
       if (!target.isConnected) return;
       homePageDataCache = { ...(homePageDataCache || {}), products: latestProducts || products, categories: freshCategories };
       updateHomeCategories(target, freshCategories);
+    });
+    brandsPromise.then((freshBrands) => {
+      if (!target.isConnected) return;
+      homePageDataCache = { ...(homePageDataCache || {}), products: latestProducts || products, brands: freshBrands };
+      updateHomeBrands(target, freshBrands);
+    });
+    cmsPromise.then((freshCms) => {
+      if (!target.isConnected) return;
+      homePageDataCache = { ...(homePageDataCache || {}), products: latestProducts || products, cms: freshCms };
+      updateHomeCms(target, freshCms);
+    });
+    promotionsPromise.then((freshPromotions) => {
+      if (!target.isConnected) return;
+      homePageDataCache = { ...(homePageDataCache || {}), products: latestProducts || products, promotions: freshPromotions };
+      updateHomePromotions(target, freshPromotions);
     });
   } catch (error) {
     if (!target.isConnected || error?.code === "NAVIGATION_ABORT") return;
@@ -333,13 +371,129 @@ function updateHomeCategories(target, categories = []) {
   initCategoryShowcaseToggle(section);
 }
 
+function updateHomeBrands(target, brands = []) {
+  const section = target.querySelector("#brand");
+  if (!section) return;
+  section.innerHTML = createBrandShowcaseSection({
+    title: "Thương hiệu",
+    description: "Những nhãn hàng uy tín và dấu ấn riêng tạo nên phong cách.",
+    brands
+  });
+  initBrandShowcaseSection(section);
+}
+
+function updateHomeCms(target, cms = []) {
+  const blocks = target.querySelector("[data-cms-home-banners]");
+  if (blocks) blocks.outerHTML = createCmsHomeBanners(cms, window.__homepageProducts || []);
+  const about = target.querySelector("#story");
+  if (about) about.outerHTML = createCmsAboutSection(cms);
+  const hero = cms.filter((item) => item.type === "hero" && item.imageUrl);
+  if (hero.length) {
+    const current = target.querySelector("[data-hero-component]");
+    if (current) {
+      current.outerHTML = createHeroComponent({ slides: mapCmsHeroSlides(hero) });
+      initHeroComponent(target);
+    }
+  }
+}
+
+function updateHomePromotions(target, promotions = []) {
+  const section = target.querySelector("#promotion");
+  const data = homePageDataCache;
+  if (!section || !data?.products) return;
+  section.innerHTML = createFlashSaleMarkup(data.products, promotions);
+  initFlashSaleSection(section);
+}
+
+function createCmsHero(cms = []) {
+  const slides = mapCmsHeroSlides(cms.filter((item) => item.type === "hero" && item.imageUrl));
+  return slides.length ? createHeroComponent({ slides }) : createHeroComponent();
+}
+
+function createCmsAboutSection(cms = []) {
+  const item = cms.find((entry) => entry.type === "about");
+  const content = item?.content && typeof item.content === "object" ? item.content : {};
+  const title = item?.title || "Câu chuyện N&L Store";
+  const description = item?.body || item?.subtitle || "N&L Store chọn lọc những thiết kế hiện đại, dễ ứng dụng và chỉn chu trong từng chi tiết để đồng hành cùng phong cách mỗi ngày.";
+  return `<section class="cms-about-section premium-section" id="story" data-reveal><div class="cms-about-copy"><span class="cms-about-eyebrow">ABOUT N&amp;L STORE</span><h2>${escapeCms(title)}</h2><p>${escapeCms(description)}</p>${item?.linkUrl ? `<a href="${escapeCms(item.linkUrl)}">${escapeCms(content.buttonLabel || "Tìm hiểu thêm")} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>` : ""}</div>${item?.imageUrl ? `<img src="${escapeCms(item.imageUrl)}" alt="${escapeCms(item.title || "N&L Store")}" loading="lazy" decoding="async">` : `<div class="cms-about-mark" aria-hidden="true"><span>N&amp;L</span><small>STORE</small></div>`}</section>`;
+}
+
+function mapCmsHeroSlides(items = []) {
+  return items.slice(0, 8).map((item, index) => {
+    const content = item.content && typeof item.content === "object" ? item.content : {};
+    return { id: `cms-${item.contentKey || item.id || index}`, title: escapeCms(item.title), description: escapeCms(item.subtitle || item.body || "Khám phá bộ sưu tập mới từ N&L Store."),
+      ctaPrimary: escapeCms(content.buttonLabel || "Mua ngay"), ctaSecondary: escapeCms(content.secondaryButtonLabel || "Khám phá thêm"), badge: escapeCms(content.badge || "N&L STORE"),
+      promo: escapeCms(content.promo || item.subtitle || "Khám phá những lựa chọn mới nhất."), image: escapeCms(item.imageUrl), objectPosition: "center", mobileObjectPosition: "center" };
+  });
+}
+
+function createCmsHomeBanners(cms = [], products = []) {
+  const notices = cms.filter((item) => item.type === "notice");
+  const banners = cms.filter((item) => ["ad", "category_banner"].includes(item.type) && item.imageUrl);
+  const productSections = cms.filter((item) => item.type === "product_section");
+  if (!notices.length && !banners.length && !productSections.length) return '<section data-cms-home-banners hidden></section>';
+  const noticeMarkup = notices.map((item) => `<aside class="cms-home-notice"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i><div><strong>${escapeCms(item.title)}</strong>${item.subtitle ? `<span>${escapeCms(item.subtitle)}</span>` : ""}</div>${item.linkUrl ? `<a href="${escapeCms(item.linkUrl)}">Xem thêm</a>` : ""}</aside>`).join("");
+  const bannerMarkup = banners.map((item) => `<a class="cms-home-banner" href="${escapeCms(item.linkUrl || "#products")}" aria-label="${escapeCms(item.title)}"><img src="${escapeCms(item.imageUrl)}" alt="${escapeCms(item.title)}" loading="lazy" decoding="async">${item.title ? `<span>${escapeCms(item.title)}</span>` : ""}</a>`).join("");
+  const productMarkup = productSections.map((section) => {
+    const ids = Array.isArray(section.content?.productIds) ? new Set(section.content.productIds.map(String)) : null;
+    const chosen = ids ? products.filter((item) => ids.has(String(item.id))) : [];
+    return chosen.length ? `<section class="cms-home-product-section"><div><h2>${escapeCms(section.title)}</h2>${section.subtitle ? `<p>${escapeCms(section.subtitle)}</p>` : ""}</div>${createProductGrid({ items: chosen.slice(0, 8), pageSize: 8 })}</section>` : "";
+  }).join("");
+  return `<section class="cms-home-banners" data-cms-home-banners>${noticeMarkup}${bannerMarkup ? `<div class="cms-home-banner-grid">${bannerMarkup}</div>` : ""}${productMarkup}</section>`;
+}
+
+function escapeCms(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char])); }
+
+async function loadCmsFromApi({ onRevalidate } = {}) {
+  try {
+    const payload = await getCachedPublicJson(`${API_BASE_URL}/cms`, {
+      ttlMs: PUBLIC_CMS_CACHE_TTL, maxStaleMs: 24 * 60 * 60 * 1000, staleWhileRevalidate: true,
+      fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) },
+      onRevalidate: (freshPayload) => onRevalidate?.(getListFromApiPayload(freshPayload, "items"))
+    });
+    return getListFromApiPayload(payload, "items");
+  } catch (error) { if (error?.code !== "NAVIGATION_ABORT") console.error("Không tải được nội dung cửa hàng:", error); return []; }
+}
+
+async function loadBrandsFromApi({ onRevalidate } = {}) {
+  try {
+    const payload = await getCachedPublicJson(`${API_BASE_URL}/brands?limit=80`, {
+      ttlMs: PUBLIC_BRAND_CACHE_TTL,
+      maxStaleMs: 24 * 60 * 60 * 1000,
+      staleWhileRevalidate: true,
+      fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) },
+      onRevalidate: (freshPayload) => onRevalidate?.(getListFromApiPayload(freshPayload, "brands"))
+    });
+    return getListFromApiPayload(payload, "brands");
+  } catch (error) {
+    if (error?.code !== "NAVIGATION_ABORT") console.error("Không tải được thương hiệu:", error);
+    return [];
+  }
+}
+
+async function loadPromotionsFromApi({ onRevalidate } = {}) {
+  try {
+    const payload = await getCachedPublicJson(`${API_BASE_URL}/promotions/flash-sales`, {
+      ttlMs: PUBLIC_PROMOTION_CACHE_TTL,
+      maxStaleMs: 5 * 60 * 1000,
+      staleWhileRevalidate: true,
+      fetchOptions: { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(12000) },
+      onRevalidate: (freshPayload) => onRevalidate?.(getListFromApiPayload(freshPayload, "campaigns"))
+    });
+    return getListFromApiPayload(payload, "campaigns");
+  } catch (error) {
+    if (error?.code !== "NAVIGATION_ABORT") console.error("Không tải được chương trình khuyến mãi:", error);
+    return [];
+  }
+}
+
 function getHomeProductSignature(products = []) {
   return JSON.stringify((products || []).map(({ id, price, salePrice, stock, name, image }) => [id, price, salePrice, stock, name, image]));
 }
 
-function renderHomeContent(target, products, categories) {
+function renderHomeContent(target, products, categories, brands = [], cms = [], promotions = []) {
   window.__homepageProducts = products;
-  target.innerHTML = createPremiumHomepageMarkup(products, categories);
+  target.innerHTML = createPremiumHomepageMarkup(products, categories, brands, cms, promotions);
   target.dataset.loaded = "true";
   delete target.dataset.interactionsInitialized;
   initializeHomeContent(target);
@@ -348,6 +502,7 @@ function renderHomeContent(target, products, categories) {
 function initializeHomeContent(target) {
   if (target.dataset.interactionsInitialized === "true") return;
   target.dataset.interactionsInitialized = "true";
+  bindPromotionExpiryRefresh();
   setupRevealAnimation(target);
   initHeroComponent(target);
   initProductGrid(target);
@@ -360,6 +515,30 @@ function initializeHomeContent(target) {
   initCategoryShowcaseToggle(target);
   bindHomeSectionResizeHandler();
   window.dispatchEvent(new CustomEvent("customer:home-sections-ready"));
+}
+
+function bindPromotionExpiryRefresh() {
+  if (promotionExpiryRefreshBound) return;
+  promotionExpiryRefreshBound = true;
+  window.addEventListener("flash-sale:expired", () => {
+    if (promotionExpiryRefresh) return;
+    promotionExpiryRefresh = (async () => {
+      const response = await fetch(`${API_BASE_URL}/promotions/flash-sales?refresh=${Date.now()}`, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error(`Flash sale refresh failed (${response.status}).`);
+      const payload = await response.json();
+      const promotions = getListFromApiPayload(payload, "campaigns");
+      const target = document.querySelector("[data-home-content]");
+      if (!target?.isConnected || !homePageDataCache?.products) return;
+      homePageDataCache = { ...homePageDataCache, promotions };
+      renderHomeContent(target, homePageDataCache.products, homePageDataCache.categories || [], homePageDataCache.brands || [], homePageDataCache.cms || [], promotions);
+    })().catch((error) => console.error("Không thể làm mới chương trình Flash Sale:", error)).finally(() => {
+      promotionExpiryRefresh = null;
+    });
+  });
 }
 
 function initCategoryShowcaseToggle(root = document) {
@@ -419,8 +598,8 @@ export function initHomePage(root = document) {
 
   return loadHomePage(target);
 }
-function createPremiumHomepageMarkup(products = productCatalog, categories = []) {
-  const uniqueProducts = uniqueProductsById(products);
+function createPremiumHomepageMarkup(products = productCatalog, categories = [], brands = [], cms = [], promotions = []) {
+  const uniqueProducts = applyActivePromotionPrices(uniqueProductsById(products), promotions);
   clampHomeSectionPages(uniqueProducts, categories);
   const saleProducts = getDiscountProducts(uniqueProducts);
   const featuredProducts = uniqueProducts;
@@ -428,15 +607,15 @@ function createPremiumHomepageMarkup(products = productCatalog, categories = [])
   const bestSellerProducts = getBestSellerProducts(uniqueProducts);
   const jewelryProducts = getJewelryProducts(uniqueProducts, categories);
   return `
-    ${createHeroComponent()}
+    ${createCmsHero(cms)}
+    ${createCmsHomeBanners(cms, uniqueProducts)}
+    ${createCmsAboutSection(cms)}
 
     <section id="promotion" class="premium-section" data-reveal>
-      ${createFlashSaleSection({
+      ${createFlashSaleMarkup(uniqueProducts, promotions, {
     title: contentShape.flashSale.eyebrow,
     subtitle: contentShape.flashSale.subtitle,
-    items: saleProducts,
     page: getHomeSectionPage("flashSale"),
-    totalPages: getHomeSectionTotalPages("flashSale", saleProducts),
     pageSize: getHomeSectionPageSize("flashSale"),
     onPageChange: "handleHomeFlashSalePage"
   })}
@@ -516,14 +695,7 @@ function createPremiumHomepageMarkup(products = productCatalog, categories = [])
       ${createBrandShowcaseSection({
     title: "Thương hiệu",
     description: "Những nhãn hàng uy tín và dấu ấn riêng tạo nên phong cách.",
-    brands: [
-      { name: "AURELIA" },
-      { name: "ATLAS" },
-      { name: "NOVA" },
-      { name: "LINO" },
-      { name: "MERCER" },
-      { name: "ORION" }
-    ]
+    brands
   })}
     </section>
 
@@ -535,6 +707,81 @@ function createPremiumHomepageMarkup(products = productCatalog, categories = [])
     </section>
 
   `;
+}
+
+function createFlashSaleMarkup(products = [], promotions = [], options = {}) {
+  const pricedProducts = applyActivePromotionPrices(products, promotions);
+  const campaign = chooseVisibleCampaign(promotions, pricedProducts);
+  const items = campaign
+    ? pricedProducts.filter((product) => product.__activeCampaign?.id === campaign.id)
+    : getDiscountProducts(pricedProducts);
+  return createFlashSaleSection({
+    title: options.title || campaign?.name || contentShape.flashSale.title,
+    subtitle: options.subtitle || contentShape.flashSale.subtitle,
+    items,
+    empty: items.length === 0,
+    page: options.page || 1,
+    totalPages: getHomeSectionTotalPages("flashSale", items),
+    pageSize: options.pageSize || getHomeSectionPageSize("flashSale"),
+    onPageChange: options.onPageChange || "handleHomeFlashSalePage",
+    campaign,
+    endsAt: campaign?.endsAt || null
+  });
+}
+
+function chooseVisibleCampaign(campaigns = [], products = []) {
+  const now = Date.now();
+  return (Array.isArray(campaigns) ? campaigns : [])
+    .filter((campaign) => new Date(campaign.startsAt).getTime() <= now
+      && new Date(campaign.endsAt).getTime() > now
+      && products.some((product) => product.__activeCampaign?.id === campaign.id))
+    .sort((a, b) => new Date(a.endsAt).getTime() - new Date(b.endsAt).getTime())[0] || null;
+}
+
+function applyActivePromotionPrices(products = [], campaigns = []) {
+  const now = Date.now();
+  const active = (Array.isArray(campaigns) ? campaigns : []).filter((campaign) =>
+    new Date(campaign.startsAt).getTime() <= now && new Date(campaign.endsAt).getTime() > now
+  );
+  if (!active.length) return products;
+  return products.map((product) => {
+    const basePrice = Number(product.salePrice ?? product.price ?? 0);
+    if (!(basePrice > 0)) return product;
+    const matching = [];
+    for (const campaign of active) {
+      if (campaign.quantityLimit != null && Number(campaign.soldQuantity) >= Number(campaign.quantityLimit)) continue;
+      for (const rule of campaign.rules || []) {
+        const productMatch = rule.productId != null && Number(rule.productId) === Number(product.id) && rule.variantId == null;
+        const categoryMatch = rule.categoryId != null && Number(rule.categoryId) === Number(product.categoryId);
+        const brandMatch = rule.brandName && normalizeCategoryKey(rule.brandName) === normalizeCategoryKey(product.brand);
+        const hasRuleCapacity = rule.quantityLimit == null || Number(rule.soldQuantity) < Number(rule.quantityLimit);
+        if (hasRuleCapacity && (productMatch || categoryMatch || brandMatch)) {
+          matching.push({ campaign, rule, specificity: productMatch ? 1 : categoryMatch ? 3 : 4 });
+        }
+      }
+    }
+    if (!matching.length) return product;
+    const best = matching.map(({ campaign, rule, specificity }) => {
+      const amount = campaign.discountType === "percentage"
+        ? basePrice * Number(campaign.discountValue || 0) / 100
+        : Number(campaign.discountValue || 0);
+      return { campaign, rule, specificity, price: Math.max(0, Math.min(basePrice, Math.round(basePrice - amount))) };
+    }).sort((a, b) => a.price - b.price
+      || a.specificity - b.specificity
+      || Number(b.campaign.discountValue) - Number(a.campaign.discountValue)
+      || Number(a.campaign.id) - Number(b.campaign.id))[0];
+    if (best.price >= basePrice) return product;
+    return {
+      ...product,
+      __activeCampaign: best.campaign,
+      price: best.price,
+      salePrice: best.price,
+      finalPrice: best.price,
+      comparePrice: basePrice,
+      discount: Math.round((basePrice - best.price) / basePrice * 100),
+      badge: "FLASH SALE"
+    };
+  });
 }
 
 function isJewelryProduct(product = {}) {
@@ -612,7 +859,7 @@ function getHomeSectionTotalPages(section, items = []) {
 
 function getHomeSectionItems(section, products = [], categories = []) {
   const uniqueProducts = uniqueProductsById(products);
-  const saleProducts = getDiscountProducts(uniqueProducts);
+  const saleProducts = getHomeFlashSaleProducts(uniqueProducts, homePageDataCache?.promotions || []);
 
   switch (section) {
     case "flashSale":
@@ -627,6 +874,14 @@ function getHomeSectionItems(section, products = [], categories = []) {
     default:
       return uniqueProducts;
   }
+}
+
+function getHomeFlashSaleProducts(products = [], promotions = []) {
+  const pricedProducts = applyActivePromotionPrices(uniqueProductsById(products), promotions);
+  const campaign = chooseVisibleCampaign(promotions, pricedProducts);
+  return campaign
+    ? pricedProducts.filter((product) => product.__activeCampaign?.id === campaign.id)
+    : getDiscountProducts(pricedProducts);
 }
 
 function clampHomeSectionPage(section, items = []) {

@@ -13,6 +13,7 @@ const footerColumns = [
   {
     title: "Hỗ trợ",
     links: [
+      { label: "Trung tâm hỗ trợ", route: "support" },
       { label: "Hướng dẫn size", route: "size-guide" },
       { label: "Đổi trả", route: "returns" },
       { label: "Vận chuyển", route: "shipping" },
@@ -43,16 +44,16 @@ export function createCustomerFooter() {
             <small>Phong cách hiện đại</small>
           </span>
         </a>
-        <p>Thời trang hiện đại cho công việc, cuộc sống và những ngày cần một diện mạo thật gọn gàng.</p>
+        <p data-footer-description>Thời trang hiện đại cho công việc, cuộc sống và những ngày cần một diện mạo thật gọn gàng.</p>
         <ul class="footer-contact-list">
-          <li><i class="fa-solid fa-location-dot" aria-hidden="true"></i> 128 Đường 3/2, Phường Ninh Kiều, TP. Cần Thơ</li>
-          <li><i class="fa-solid fa-phone" aria-hidden="true"></i> <a href="tel:+84793244405">+84 793244405</a></li>
-          <li><i class="fa-solid fa-envelope" aria-hidden="true"></i> <a href="mailto:contactwork.ad@gmail.com">contactwork.ad@gmail.com</a></li>
+          <li><i class="fa-solid fa-location-dot" aria-hidden="true"></i> <span data-footer-address>128 Đường 3/2, Phường Ninh Kiều, TP. Cần Thơ</span></li>
+          <li><i class="fa-solid fa-phone" aria-hidden="true"></i> <a href="tel:+84793244405" data-footer-phone>+84 793244405</a></li>
+          <li><i class="fa-solid fa-envelope" aria-hidden="true"></i> <a href="mailto:contactwork.ad@gmail.com" data-footer-email>contactwork.ad@gmail.com</a></li>
         </ul>
         <div class="footer-socials" aria-label="Mạng xã hội">
-          <a href="#facebook" aria-label="Facebook"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i></a>
-          <a href="#instagram" aria-label="Instagram"><i class="fa-brands fa-instagram" aria-hidden="true"></i></a>
-          <a href="#tiktok" aria-label="TikTok"><i class="fa-brands fa-tiktok" aria-hidden="true"></i></a>
+          <a href="#facebook" aria-label="Facebook" data-footer-social="facebook"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i></a>
+          <a href="#instagram" aria-label="Instagram" data-footer-social="instagram"><i class="fa-brands fa-instagram" aria-hidden="true"></i></a>
+          <a href="#tiktok" aria-label="TikTok" data-footer-social="tiktok"><i class="fa-brands fa-tiktok" aria-hidden="true"></i></a>
         </div>
       </section>
       ${footerColumns.map(createFooterColumn).join("")}

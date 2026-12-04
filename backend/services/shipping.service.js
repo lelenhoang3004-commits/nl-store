@@ -10,6 +10,7 @@ import { databaseClient } from "../utils/database.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
 import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
 import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
+import { FlashSaleService } from "./flash-sale.service.js";
 
 const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
@@ -17,13 +18,14 @@ const SHIPPER_TRANSITIONS = Object.freeze({
 });
 
 export class ShippingService {
-  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService()) {
+  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null) {
     this.repository = repository;
     this.orderRepository = orderRepository;
     this.inventoryRepository = inventoryRepository;
     this.notificationService = notificationService;
     this.transactionRunner = transactionRunner;
     this.uploadService = uploadService;
+    this.flashSaleService = flashSaleService || (repository instanceof ShippingRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
     this.auditRepository = repository instanceof ShippingRepository ? auditLogRepository : null;
   }
 
@@ -182,6 +184,7 @@ export class ShippingService {
       }
       if (nextStatus === "delivered" && shipment.order_status !== "completed") {
         await this.repository.updateOrderStatus(shipment.order_id, "completed", "Đơn hàng được giao thành công.", shipper.id, connection);
+        await this.flashSaleService.captureOrderReservations(shipment.order_id, connection);
         await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đơn hàng được xác nhận giao thành công.", changes: { status: `${shipment.order_status} -> completed` } }, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_DELIVERED", title: "Đơn hàng đã giao thành công", message: `Đơn ${shipment.order_code} đã được giao.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-delivered:${shipment.id}` }, connection);
       }
@@ -289,6 +292,7 @@ export class ShippingService {
 
         const note = "Đơn giao thất bại sau 3 lần thử và đã tới ngày giao tối đa; đơn được đóng, chờ kho xác nhận nhận hàng hoàn.";
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", note, null, connection);
+        await this.flashSaleService.releaseOrderReservations(shipment.order_id, connection);
         await this.auditRepository?.recordEvent({ actorId: null, actorRole: "SYSTEM", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Đơn tự chuyển sang thất bại sau ba lần giao không thành công và quá hạn giao.", changes: { status: `${shipment.order_status} -> cancelled`, failedAttempts } }, connection);
         await this.repository.voidPendingCod(shipment.id, connection);
         await this.repository.recordEvent({

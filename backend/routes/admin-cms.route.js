@@ -1,0 +1,14 @@
+import { Router } from "express";
+import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
+import { CmsController } from "../controllers/cms.controller.js";
+import { authenticate } from "../middleware/authentication.middleware.js";
+import { authorize } from "../middleware/authorization.middleware.js";
+import { validateRequest } from "../middleware/validate-request.middleware.js";
+import { validateCmsBody, validateCmsId } from "../validators/cms.validator.js";
+const router = Router(); const controller = new CmsController(); const roles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
+router.use(authenticate);
+router.get("/", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_VIEW] }), controller.adminList);
+router.post("/", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsBody), controller.create);
+router.patch("/:id", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsId), validateRequest(validateCmsBody), controller.update);
+router.delete("/:id", authorize({ roles, permissions: [AUTH_PERMISSIONS.CMS_MANAGE] }), validateRequest(validateCmsId), controller.remove);
+export default router;

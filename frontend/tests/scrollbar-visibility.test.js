@@ -63,6 +63,8 @@ test("customer and admin scrollbars stay hidden without disabling native scrolli
             ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
             : pathname.endsWith("/categories")
               ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+              : pathname.endsWith("/brands")
+                ? { data: { items: [{ id: 1, name: "N&L Atelier", slug: "nl-atelier" }] } }
               : { data: {} };
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
         });
@@ -175,6 +177,8 @@ test("storefront marquees pause outside the viewport and honor reduced motion", 
           ? { data: { products, pagination: { page: 1, totalPages: 2, totalItems: products.length } } }
           : pathname.endsWith("/categories")
             ? { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } }
+            : pathname.endsWith("/brands")
+              ? { data: { items: [{ id: 1, name: "N&L Atelier", slug: "nl-atelier" }] } }
             : { data: {} };
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
       });

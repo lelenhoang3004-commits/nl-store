@@ -1,0 +1,26 @@
+<section class="brands-page" aria-labelledby="brands-title">
+  <header class="brands-hero"><div><span class="brands-eyebrow"><i class="fa-solid fa-copyright" aria-hidden="true"></i> CATALOG MANAGEMENT</span><h1 id="brands-title">Quản lý thương hiệu</h1><p>Quản lý nhận diện, thông tin và danh mục sản phẩm của từng thương hiệu.</p></div><button class="brands-primary" type="button" data-brand-create><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm thương hiệu</button></header>
+  <section class="brands-stats" data-brand-stats aria-label="Tổng quan thương hiệu"></section>
+  <section class="brands-form-card" data-brand-form-card hidden>
+    <div class="brands-form-heading"><div><span class="brands-form-mark"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i></span><div><h2 data-brand-form-title>Thêm thương hiệu</h2><p>Logo, mô tả và liên kết sẽ hiển thị trên cửa hàng.</p></div></div><button type="button" aria-label="Đóng biểu mẫu" data-brand-close><i class="fa-solid fa-xmark"></i></button></div>
+    <form data-brand-form>
+      <div class="brands-form-grid">
+        <label><span>Tên thương hiệu *</span><input name="name" required maxlength="180" placeholder="Ví dụ: N&L Atelier"></label>
+        <label><span>Slug trang thương hiệu</span><input name="slug" maxlength="220" placeholder="tu-dong-tao-tu-ten"></label>
+        <label><span>URL logo</span><input name="logoUrl" type="url" maxlength="1000" placeholder="https://..."></label>
+        <label><span>Xuất xứ</span><input name="origin" maxlength="120" placeholder="Việt Nam"></label>
+        <label><span>Website</span><input name="website" type="url" maxlength="500" placeholder="https://..."></label>
+        <label><span>Thứ tự hiển thị</span><input name="sortOrder" type="number" min="0" max="100000" value="0"></label>
+        <label class="brands-description"><span>Mô tả</span><textarea name="description" rows="3" maxlength="4000" placeholder="Câu chuyện và phong cách thương hiệu..."></textarea></label>
+      </div>
+      <label class="brands-featured"><input name="isFeatured" type="checkbox"><span>Ưu tiên hiển thị trong khu vực thương hiệu nổi bật</span></label>
+      <div class="brands-form-actions"><button type="button" class="brands-secondary" data-brand-close>Hủy</button><button type="submit" class="brands-primary" data-brand-save>Lưu thương hiệu</button></div>
+      <p class="brands-form-error" data-brand-form-error hidden></p>
+    </form>
+  </section>
+  <section class="brands-catalog">
+    <div class="brands-toolbar"><label><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input type="search" maxlength="120" placeholder="Tìm tên, slug hoặc xuất xứ..." data-brand-search></label><select aria-label="Lọc trạng thái thương hiệu" data-brand-status><option value="all">Tất cả trạng thái</option><option value="active">Đang hiển thị</option><option value="inactive">Đã ẩn</option></select></div>
+    <div class="brands-grid" data-brand-grid></div>
+    <nav class="brands-pagination" aria-label="Phân trang thương hiệu" data-brand-pagination></nav>
+  </section>
+</section>

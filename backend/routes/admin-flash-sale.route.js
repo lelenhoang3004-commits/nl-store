@@ -1,0 +1,15 @@
+import { Router } from "express";
+import { AUTH_PERMISSIONS as P, AUTH_ROLES as R } from "../config/auth.config.js";
+import { FlashSaleController } from "../controllers/flash-sale.controller.js";
+import { authenticate } from "../middleware/authentication.middleware.js";
+import { authorize } from "../middleware/authorization.middleware.js";
+import { validateRequest } from "../middleware/validate-request.middleware.js";
+import { validateFlashSaleBody, validateFlashSaleId, validateFlashSaleProductId, validateFlashSaleStatus } from "../validators/flash-sale.validator.js";
+const router=Router(),controller=new FlashSaleController(),roles=[R.ADMIN,R.STAFF]; router.use(authenticate);
+router.get("/",authorize({roles,permissions:[P.PROMOTION_VIEW]}),controller.adminList);
+router.get("/products/:productId/variants",authorize({roles,permissions:[P.PROMOTION_VIEW]}),validateRequest(validateFlashSaleProductId),controller.productVariants);
+router.get("/:id",authorize({roles,permissions:[P.PROMOTION_VIEW]}),validateRequest(validateFlashSaleId),controller.show);
+router.post("/",authorize({roles,permissions:[P.PROMOTION_MANAGE]}),validateRequest(validateFlashSaleBody),controller.create);
+router.patch("/:id/status",authorize({roles,permissions:[P.PROMOTION_MANAGE]}),validateRequest(validateFlashSaleId),validateRequest(validateFlashSaleStatus),controller.status);
+router.patch("/:id",authorize({roles,permissions:[P.PROMOTION_MANAGE]}),validateRequest(validateFlashSaleId),validateRequest(validateFlashSaleBody),controller.update);
+export default router;

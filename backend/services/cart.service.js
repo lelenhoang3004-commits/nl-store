@@ -17,9 +17,10 @@ import crypto from "node:crypto";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 import { logger } from "../utils/logger.util.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
+import { FlashSaleService } from "./flash-sale.service.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository()) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
@@ -29,6 +30,7 @@ export class CartService extends BaseService {
     this.idempotencyEnabled = idempotencyEnabled;
     this.addressService = addressService;
     this.inventoryRepository = inventoryRepository;
+    this.flashSaleService = flashSaleService || (repository instanceof CartRepository ? new FlashSaleService() : { applyPrices: async () => [], attachReservations: async () => {} });
   }
 
   async getCart(userId) {
@@ -276,6 +278,8 @@ export class CartService extends BaseService {
         this.ensureVariantCanBeAdded(lockedVariants.get(variantId), requestedQuantity);
       }
 
+      const flashSaleReservations = await this.flashSaleService.applyPrices(selectedItems, connection);
+
       const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
       const voucherResult = normalizedPayload.voucherCode
         ? await this.voucherService.validateVoucher({ code: normalizedPayload.voucherCode, orderTotal: subtotal }, { connection, forUpdate: true })
@@ -324,6 +328,8 @@ export class CartService extends BaseService {
         unitPrice: item.unitPrice,
         totalPrice: item.totalPrice
       })), connection);
+
+      await this.flashSaleService.attachReservations(createdOrderId, flashSaleReservations, connection);
 
       await this.repository.addOrderHistory(createdOrderId, {
         status: "pending",

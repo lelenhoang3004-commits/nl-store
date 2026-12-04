@@ -101,6 +101,23 @@ export class UploadService extends BaseService {
     return { mediaType, url, objectKey, mimeType, sizeBytes: body.length };
   }
 
+  async createSupportMediaPayload(file) {
+    if (!this.s3Client || !isR2Configured()) throw new AppError("Cloudflare R2 upload storage is not configured.", 503, "UPLOAD_STORAGE_NOT_CONFIGURED");
+    const isImage = String(file?.mimetype || "").startsWith("image/");
+    const allowedVideo = ["video/mp4", "video/webm"].includes(file?.mimetype);
+    if (!file?.buffer || (!isImage && !allowedVideo)) throw new AppError("Chỉ hỗ trợ ảnh và video MP4/WebM.", 422, "SUPPORT_MEDIA_TYPE_INVALID");
+    const root = String(appConfig.r2Folder || "products").replace(/^\/+|\/+$/g, "") || "products";
+    const extension = isImage ? ".webp" : (file.mimetype === "video/webm" ? ".webm" : ".mp4");
+    const objectKey = `${root}/support/${Date.now()}-${crypto.randomUUID()}${extension}`;
+    let body = file.buffer;
+    const mimeType = isImage ? "image/webp" : file.mimetype;
+    if (isImage) body = await sharp(file.buffer, { failOn: "error" }).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).webp({ quality: 80, effort: 4 }).toBuffer();
+    await this.uploadR2Object(objectKey, body, mimeType);
+    const url = createR2PublicUrl(objectKey);
+    if (!isHttpsUrl(url)) { await this.s3Client.send(new DeleteObjectCommand({ Bucket: appConfig.r2BucketName, Key: objectKey })); throw new AppError("Upload URL is not HTTPS.", 502, "UPLOAD_STORAGE_URL_INVALID"); }
+    return { type: isImage ? "image" : "video", url, objectKey, mimeType, sizeBytes: body.length };
+  }
+
   async createReturnMediaPayload(file, mediaType) {
     if (!this.s3Client || !isR2Configured()) {
       throw new AppError("Cloudflare R2 upload storage is not configured.", 503, "UPLOAD_STORAGE_NOT_CONFIGURED");

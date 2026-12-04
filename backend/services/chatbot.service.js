@@ -128,7 +128,7 @@ export class ChatbotService {
   }
 
   createResponse(reply, products = [], suggestions = []) {
-    return { success: true, reply, products: products.slice(0, 5), suggestions: suggestions.slice(0, 8) };
+    return { success: true, reply, products: products.slice(0, 5), suggestions: suggestions.slice(0, 8), handoffAvailable: reply === FALLBACK_REPLY };
   }
 }
 

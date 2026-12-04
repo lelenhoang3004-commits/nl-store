@@ -106,6 +106,31 @@ test("homepage flash sale pagination renders products on every page", async () =
   }
 });
 
+test("customer Flash Sale page lists active campaigns and loads eligible products on demand", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const campaign = { id: 7, name: "Weekend Edit", discountType: "percentage", discountValue: 15, startsAt: new Date(Date.now() - 60_000).toISOString(), endsAt: new Date(Date.now() + 60 * 60_000).toISOString(), quantityLimit: 20, soldQuantity: 4, rules: [{ productId: 1, categoryId: null, brandName: null, variantId: null }] };
+    await context.route("https://nl-store.onrender.com/api/v1/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/promotions/flash-sales/7/products")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [{ id: 1, name: "Weekend Jacket", price: 200000, salePrice: null, stock: 5, sold: 2, categoryId: 3, categoryName: "Outerwear", thumbnailUrl: "", variantCount: 0 }], pagination: { page: 1, limit: 24, totalItems: 1, totalPages: 1 } } }) });
+      if (url.pathname.endsWith("/promotions/flash-sales")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { campaigns: [campaign] } }) });
+      if (url.pathname.endsWith("/products")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { products: [], pagination: { page: 1, totalItems: 0, totalPages: 1 } } }) });
+      if (url.pathname.endsWith("/categories")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [], pagination: { page: 1, totalItems: 0, totalPages: 1 } } }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+    });
+    const page = await context.newPage();
+    await page.goto(`${server.baseUrl}/customer/#flash-sales`, { waitUntil: "domcontentloaded" });
+    await page.getByText("Weekend Edit", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-sale-campaign]").count(), 1);
+    assert.equal(await page.locator("[data-sale-products] .product-card").count(), 0, "eligible products load only when the campaign opens");
+    await page.locator("[data-sale-campaign] summary").click();
+    await page.getByText("Weekend Jacket", { exact: true }).waitFor({ state: "visible" });
+    assert.match(await page.locator("[data-sale-products]").innerText(), /170/);
+  } finally {
+    await context.close();
+  }
+});
+
 test("admin product pagination follows filtered product metadata", async () => {
   assert.deepEqual(createProductPaginationModel({ page: 1, limit: 10, totalItems: 8, totalPages: 5 }, 8), {
     page: 1, pageSize: 10, totalItems: 8, totalPages: 1, hasPreviousPage: false, hasNextPage: false

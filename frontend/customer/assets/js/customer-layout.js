@@ -3,7 +3,8 @@ import { createCustomerPoliciesPage } from "../../components/policies/policies.j
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261203-header-refresh-v1";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261203-rating-trim-v1";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-cms-flash-sales-v1";
+import { renderFlashSalesPage } from "../../components/flash-sale/flash-sale.js?v=20261204-cms-flash-sales-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261205-logout-security-v1";
 import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
@@ -201,7 +202,7 @@ let logoutNavigationActive = false;
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
 
-const protectedRoutes = new Set(["checkout", "orders", "profile", "cart", "wishlist"]);
+const protectedRoutes = new Set(["checkout", "orders", "profile", "cart", "wishlist", "support"]);
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
     ? "http://localhost:5000/api/v1"
@@ -518,6 +519,7 @@ function renderLayout() {
   layoutState.header.innerHTML = createCustomerHeader(customerAuth.getUser(), getHeaderCart(), layoutState.wishlistTotal);
   initCustomerHeader(layoutState.header, { onLogout: handleCustomerLogout });
   layoutState.footer.innerHTML = createCustomerFooter();
+  void applyCmsFooter(layoutState.footer);
   initNewsletterOfferPopup();
 }
 
@@ -989,6 +991,7 @@ function renderRoute() {
   const hashPath = (window.location.hash || '').replace(/^#\/?/, '').split('?')[0];
   const isOrdersDetailRoute = hashPath.startsWith('orders/');
   const isOrdersRoute = nextRoute === 'orders' || isOrdersDetailRoute;
+  const isSupportRoute = nextRoute === 'support' || nextRoute.startsWith('support/');
 
   if (layoutState.isRenderingRoute) return;
   layoutState.isRenderingRoute = true;
@@ -1005,7 +1008,7 @@ function renderRoute() {
       return;
     }
 
-    if ((protectedRoutes.has(nextRoute) || isOrdersRoute) && !customerAuth.isAuthenticated()) {
+    if ((protectedRoutes.has(nextRoute) || isOrdersRoute || isSupportRoute) && !customerAuth.isAuthenticated()) {
       if (logoutNavigationActive) {
         layoutState.pendingRoute = "";
         layoutState.pendingRouteSection = "";
@@ -1038,6 +1041,7 @@ function renderRoute() {
     if (POLICY_ROUTES.has(route)) {
       currentRoute = route;
       layoutState.main.innerHTML = createCustomerPoliciesPage();
+      void applyCmsPolicyOverrides(layoutState.main, route, customerRouteGeneration);
       if (route !== "policies") {
         window.requestAnimationFrame(() => {
           layoutState.main.querySelector(`#${route}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -1049,6 +1053,24 @@ function renderRoute() {
     if (route === "products") {
       currentRoute = route;
       renderProductListPage();
+      return;
+    }
+
+    if (route.startsWith("brand/")) {
+      currentRoute = route;
+      void renderBrandDetailPage(route.slice("brand/".length), customerRouteGeneration);
+      return;
+    }
+
+    if (route === "support" || route.startsWith("support/")) {
+      currentRoute = route;
+      void renderCustomerSupportRoute(route.startsWith("support/") ? route.slice("support/".length) : null, customerRouteGeneration);
+      return;
+    }
+
+    if (route === "flash-sales") {
+      currentRoute = route;
+      void renderFlashSalesPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);
       return;
     }
 
@@ -1250,6 +1272,73 @@ function renderHomeRoute(sectionId = "") {
       scheduleCustomerSectionScroll(sectionId, false, routeGeneration);
     }
   });
+}
+
+async function renderBrandDetailPage(slug, routeGeneration) {
+  layoutState.main.innerHTML = '<div class="customer-container customer-page-shell customer-brand-page-shell" aria-live="polite"><div class="brand-page-loading">Đang tải thương hiệu…</div></div>';
+  try {
+    const module = await import("../../brands/brand-page.js?v=20261206-brand-page-v1");
+    if (routeGeneration !== customerRouteGeneration || currentRoute !== `brand/${slug}`) return;
+    await module.renderBrandPage(layoutState.main, decodeURIComponent(slug));
+  } catch (error) {
+    if (routeGeneration !== customerRouteGeneration) return;
+    console.error("Không tải được trang thương hiệu:", error);
+    layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="brand-page-error"><h1>Không thể tải thương hiệu</h1><p>Vui lòng thử lại sau.</p><a href="#brands">Quay lại thương hiệu</a></div></div>';
+  }
+}
+
+async function renderCustomerSupportRoute(ticketId, routeGeneration) {
+  layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="support-loading">Đang mở Trung tâm hỗ trợ…</div></div>';
+  try {
+    const module = await import("../../support/support-page.js?v=20261206-support-v1");
+    if (routeGeneration !== customerRouteGeneration) return;
+    await module.renderSupportPage(layoutState.main, ticketId);
+  } catch (error) {
+    if (routeGeneration !== customerRouteGeneration) return;
+    console.error("Không tải được Trung tâm hỗ trợ:", error);
+    layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="support-loading">Không thể tải Trung tâm hỗ trợ. Vui lòng thử lại.</div></div>';
+  }
+}
+
+async function fetchPublishedCms() {
+  try {
+    const payload = await getCachedPublicJson(`${API_BASE_URL}/cms`, { ttlMs: 5 * 60 * 1000, maxStaleMs: 24 * 60 * 60 * 1000, staleWhileRevalidate: true, fetchOptions: { headers: { Accept: "application/json" } } });
+    if (Array.isArray(payload?.data?.items)) return payload.data.items;
+    if (Array.isArray(payload?.data)) return payload.data;
+    if (Array.isArray(payload?.items)) return payload.items;
+    return [];
+  } catch { return []; }
+}
+
+async function applyCmsFooter(footer) {
+  const items = await fetchPublishedCms();
+  if (!footer?.isConnected) return;
+  const contact = items.find((item) => item.type === "contact");
+  const footerContent = items.find((item) => item.type === "footer");
+  const details = contact?.content && typeof contact.content === "object" ? contact.content : {};
+  const extras = footerContent?.content && typeof footerContent.content === "object" ? footerContent.content : {};
+  const description = footer.querySelector("[data-footer-description]");
+  const address = footer.querySelector("[data-footer-address]");
+  const phone = footer.querySelector("[data-footer-phone]");
+  const email = footer.querySelector("[data-footer-email]");
+  if (footerContent?.body && description) description.textContent = footerContent.body;
+  if (details.address && address) address.textContent = String(details.address).slice(0, 500);
+  if (details.phone && phone && /^[+\d ()-]{6,32}$/.test(String(details.phone))) { phone.textContent = String(details.phone); phone.href = `tel:${String(details.phone).replace(/[^+\d]/g, "")}`; }
+  if (details.email && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(details.email))) { email.textContent = String(details.email); email.href = `mailto:${String(details.email)}`; }
+  for (const social of footer.querySelectorAll("[data-footer-social]")) { const value = extras[social.dataset.footerSocial]; try { const url = new URL(value); if (url.protocol === "https:") social.href = url.href; } catch {} }
+}
+
+async function applyCmsPolicyOverrides(main, route, routeGeneration) {
+  const items = await fetchPublishedCms();
+  if (!main?.isConnected || routeGeneration !== customerRouteGeneration) return;
+  const types = { privacy: "policy_privacy", returns: "policy_return", shipping: "policy_delivery", contact: "contact" };
+  const item = items.find((candidate) => candidate.type === types[route]);
+  if (!item) return;
+  const section = main.querySelector(`#${route}`);
+  const heading = section?.querySelector(".policy-document-heading h2");
+  const lead = section?.querySelector(".policy-lead");
+  if (heading && item.title) heading.textContent = item.title;
+  if (lead && (item.body || item.subtitle)) lead.textContent = item.body || item.subtitle;
 }
 
 function syncCustomerNavigationActive(route = normalizeRoute(window.location.hash)) {
@@ -7289,9 +7378,13 @@ function getRouteParam(hash = '') {
 
 function isAppRoute(route) {
   return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
+    || route === 'flash-sales'
     || POLICY_ROUTES.has(route)
     || route.startsWith('orders/')
-    || route.startsWith('product-detail/');
+    || route.startsWith('product-detail/')
+    || route.startsWith('brand/')
+    || route === 'support'
+    || route.startsWith('support/');
 }
 
 function escapeHtml(value) {

@@ -3,6 +3,7 @@
  * It owns user business rules, password hashing, role/permission normalization, profile, avatar, and address updates.
  */
 import { AUTH_PERMISSIONS, AUTH_ROLES, getPermissionsByRole } from "../config/auth.config.js";
+import { getStaffRolePreset } from "../config/staff-role.config.js";
 import bcrypt from "bcrypt";
 import crypto from "node:crypto";
 import { UserRepository } from "../repositories/user.repository.js";
@@ -65,24 +66,57 @@ export class UserService extends BaseService {
     return user.toJSON();
   }
 
-  async createUser(payload) {
+  async createUser(payload, actor = {}) {
     const normalizedPayload = await this.normalizeUserPayload(payload, { requirePassword: true });
+    if (!Object.values(AUTH_ROLES).includes(normalizedPayload.role) || normalizedPayload.role === AUTH_ROLES.SHIPPER || normalizedPayload.role === AUTH_ROLES.GUEST) {
+      throw new AppError("Role này phải được cấp qua quy trình quản lý tài khoản chuyên biệt.", 422, "USER_ROLE_CREATION_NOT_SUPPORTED");
+    }
+    if (normalizedPayload.role !== AUTH_ROLES.CUSTOMER && actor.role !== AUTH_ROLES.ADMIN) {
+      throw new AppError("Chỉ quản trị viên cấp cao mới được tạo tài khoản nhân viên hoặc quản trị.", 403, "RBAC_ADMIN_REQUIRED");
+    }
+    if ((payload.permissions !== undefined || payload.status !== undefined) && actor.role !== AUTH_ROLES.ADMIN) {
+      throw new AppError("Chỉ quản trị viên cấp cao mới được cấp quyền hoặc trạng thái tài khoản.", 403, "RBAC_ADMIN_REQUIRED");
+    }
     await this.ensureUniqueEmail(normalizedPayload.email);
     await this.ensureUniquePhone(normalizedPayload.phone);
 
     try {
-      const user = await this.repository.create(normalizedPayload);
+      const create = async (connection) => {
+        const user = await this.repository.create(normalizedPayload, connection);
+        await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "user", action: "user.create", entityType: "user", entityId: user.id, entityLabel: user.fullName || user.email, summary: "Đã tạo tài khoản người dùng.", changes: { role: user.role, permissionCount: user.permissions?.length || 0 } }, connection);
+        return user;
+      };
+      const user = this.repository.client?.withTransaction ? await this.repository.client.withTransaction(create) : await create(null);
       return user.toJSON();
     } catch (error) {
       throw mapDuplicateUserConstraintError(error);
     }
   }
 
-  async updateUser(id, payload) {
-    await this.getUserById(id);
+  async updateUser(id, payload = {}, actor = {}) {
+    const current = await this.getUserById(id);
+    if (current.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN) {
+      throw new AppError("Chỉ quản trị viên cấp cao mới được quản lý tài khoản quản trị.", 403, "RBAC_ADMIN_REQUIRED");
+    }
+    const accessFields = ["role", "permissions", "status"].some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+    if (accessFields) {
+      if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được thay đổi vai trò, trạng thái hoặc quyền.", 403, "RBAC_ADMIN_REQUIRED");
+      return this.updateAdminUser(id, payload, actor);
+    }
+    if (payload.password) throw new AppError("Hãy dùng quy trình đổi mật khẩu để cập nhật mật khẩu.", 422, "USER_PASSWORD_UPDATE_NOT_ALLOWED");
 
-    const normalizedPayload = await this.normalizeUserPayload(payload, { requirePassword: false });
+    const normalizedPayload = {
+      email: payload.email === undefined ? current.email : String(payload.email).trim().toLowerCase(),
+      fullName: payload.fullName === undefined && payload.full_name === undefined ? current.fullName : String(payload.fullName ?? payload.full_name).trim(),
+      phone: payload.phone === undefined ? current.phone : normalizeNullableString(payload.phone),
+      avatarUrl: payload.avatarUrl === undefined ? current.avatarUrl : normalizeNullableString(payload.avatarUrl),
+      role: current.role,
+      permissions: current.permissions,
+      status: current.status,
+      address: payload.address === undefined ? current.address : normalizeAddress(payload.address)
+    };
     await this.ensureUniqueEmail(normalizedPayload.email, id);
+    await this.ensureUniquePhone(normalizedPayload.phone, id);
 
     const user = await this.repository.update(id, normalizedPayload);
     return user.toJSON();
@@ -91,7 +125,9 @@ export class UserService extends BaseService {
   async updateAdminUser(id, payload, actor = {}) {
     const currentUser = await this.getUserById(id);
     const normalizedPayload = await this.normalizeAdminUserPayload(payload, currentUser, actor);
-
+    if (currentUser.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN && (normalizedPayload.role !== undefined || normalizedPayload.status !== undefined)) {
+      throw new AppError("Chỉ quản trị viên cấp cao mới được quản lý tài khoản quản trị.", 403, "RBAC_ADMIN_REQUIRED");
+    }
     if (normalizedPayload.email && normalizedPayload.email !== currentUser.email) {
       await this.ensureUniqueEmail(normalizedPayload.email, id);
     }
@@ -123,6 +159,7 @@ export class UserService extends BaseService {
     }
 
     if (payload.role !== undefined) {
+      if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được đổi vai trò.", 403, "RBAC_ADMIN_REQUIRED");
       const normalizedRole = String(payload.role || "").trim().toUpperCase();
 
       if (!Object.values(AUTH_ROLES).includes(normalizedRole) || normalizedRole === AUTH_ROLES.GUEST) {
@@ -140,7 +177,8 @@ export class UserService extends BaseService {
       result.role = normalizedRole;
 
       if (payload.permissions === undefined) {
-        result.permissions = getPermissionsByRole(normalizedRole);
+        result.permissions = normalizedRole === AUTH_ROLES.ADMIN ? getPermissionsByRole(normalizedRole) : [];
+        result.staffRole = normalizedRole === AUTH_ROLES.STAFF ? "custom" : "custom";
       }
     }
 
@@ -154,14 +192,16 @@ export class UserService extends BaseService {
       if (String(currentUser.id) === String(actor.id) && normalizedStatus === USER_STATUS.LOCKED) {
         throw new AppError("Không thể tự khóa tài khoản đang đăng nhập.", 409, "USER_SELF_LOCK_NOT_ALLOWED");
       }
+      if (String(currentUser.id) === String(actor.id) && normalizedStatus !== USER_STATUS.ACTIVE) {
+        throw new AppError("Không thể tự vô hiệu hóa tài khoản đang đăng nhập.", 409, "USER_SELF_STATUS_CHANGE_NOT_ALLOWED");
+      }
 
       result.status = normalizedStatus;
     }
 
     if (payload.permissions !== undefined) {
-      if (currentUser.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN) {
-        throw new AppError("Only ADMIN can update ADMIN permissions.", 403, "ADMIN_PERMISSION_UPDATE_FORBIDDEN");
-      }
+      if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được phân quyền.", 403, "RBAC_ADMIN_REQUIRED");
+      if (currentUser.role === AUTH_ROLES.ADMIN) throw new AppError("Không chỉnh sửa trực tiếp quyền của quản trị viên cấp cao.", 409, "RBAC_ADMIN_PERMISSIONS_IMMUTABLE");
 
       result.permissions = normalizeAdminPermissions(payload.permissions);
     }
@@ -176,16 +216,19 @@ export class UserService extends BaseService {
     if (!Object.values(USER_STATUS).includes(normalizedStatus)) {
       throw new AppError("User status must be active, inactive, or locked.", 422, "INVALID_USER_STATUS");
     }
+    if (current.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được quản lý tài khoản quản trị.", 403, "RBAC_ADMIN_REQUIRED");
 
     if (String(id) === String(actor.id) && normalizedStatus === USER_STATUS.LOCKED) {
       throw new AppError("Không thể tự khóa tài khoản đang đăng nhập.", 409, "USER_SELF_LOCK_NOT_ALLOWED");
     }
+    if (String(id) === String(actor.id) && normalizedStatus !== USER_STATUS.ACTIVE) throw new AppError("Không thể tự vô hiệu hóa tài khoản đang đăng nhập.", 409, "USER_SELF_STATUS_CHANGE_NOT_ALLOWED");
 
     const user = await this.patchUserWithAudit(id, { status: normalizedStatus }, actor, { status: `${current.status} -> ${normalizedStatus}` });
     return user.toJSON();
   }
 
   async updateUserRole(id, role, actor = {}) {
+    if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được đổi vai trò.", 403, "RBAC_ADMIN_REQUIRED");
     const normalizedRole = String(role || "").trim().toUpperCase();
 
     if (!Object.values(AUTH_ROLES).includes(normalizedRole) || normalizedRole === AUTH_ROLES.GUEST) {
@@ -203,40 +246,79 @@ export class UserService extends BaseService {
     const current = await this.getUserById(id);
     const user = await this.patchUserWithAudit(id, {
       role: normalizedRole,
-      permissions: getPermissionsByRole(normalizedRole)
+      permissions: normalizedRole === AUTH_ROLES.ADMIN ? getPermissionsByRole(normalizedRole) : [],
+      staffRole: "custom"
     }, actor, { role: `${current.role} -> ${normalizedRole}`, permissionCount: getPermissionsByRole(normalizedRole).length });
     return user.toJSON();
   }
 
   async updateUserPermissions(id, permissions, actor = {}) {
+    if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được phân quyền.", 403, "RBAC_ADMIN_REQUIRED");
     const currentUser = await this.getUserById(id);
-
-    if (currentUser.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN) {
-      throw new AppError("Only ADMIN can update ADMIN permissions.", 403, "ADMIN_PERMISSION_UPDATE_FORBIDDEN");
-    }
+    if (currentUser.role !== AUTH_ROLES.STAFF) throw new AppError("Chỉ tài khoản nhân viên mới nhận bộ quyền chi tiết.", 409, "RBAC_STAFF_ONLY");
 
     const normalized = normalizePermissions(permissions, currentUser.role);
-    const user = await this.patchUserWithAudit(id, { permissions: normalized }, actor, { permissionCount: normalized.length });
+    const user = await this.patchUserWithAudit(id, { permissions: normalized, staffRole: "custom" }, actor, { staffRole: "custom", permissionCount: normalized.length });
+    return user.toJSON();
+  }
+
+  async updateStaffAccessProfile(id, staffRole, actor = {}) {
+    if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được phân quyền.", 403, "RBAC_ADMIN_REQUIRED");
+    const current = await this.getUserById(id);
+    if (current.role !== AUTH_ROLES.STAFF) throw new AppError("Bộ quyền nghiệp vụ chỉ áp dụng cho nhân viên.", 409, "RBAC_STAFF_ONLY");
+    const preset = getStaffRolePreset(staffRole);
+    if (!preset) throw new AppError("Vai trò nghiệp vụ không hợp lệ.", 422, "RBAC_INVALID_STAFF_ROLE");
+    const user = await this.patchUserWithAudit(id, { staffRole, permissions: preset.permissions }, actor, {
+      staffRole: `${current.staffRole || "custom"} -> ${staffRole}`,
+      permissionCount: preset.permissions.length
+    });
     return user.toJSON();
   }
 
   async patchUserWithAudit(id, fields, actor, changes) {
-    if (!this.auditRepository) return this.repository.patchFields(id, fields);
-    return this.repository.client.withTransaction(async (connection) => {
+    const apply = async (connection) => {
+      const [targetRows] = await connection.execute("SELECT role, status FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [id]);
+      const target = targetRows[0];
+      if (!target) throw new AppError("User was not found.", 404, "USER_NOT_FOUND");
+      const removesActiveAdmin = target.role === AUTH_ROLES.ADMIN
+        && target.status === USER_STATUS.ACTIVE
+        && ((fields.role !== undefined && fields.role !== AUTH_ROLES.ADMIN)
+          || (fields.status !== undefined && fields.status !== USER_STATUS.ACTIVE));
+      if (removesActiveAdmin) {
+        const [activeAdmins] = await connection.execute("SELECT id FROM users WHERE role = 'ADMIN' AND status = 'active' AND deleted_at IS NULL ORDER BY id FOR UPDATE");
+        if (activeAdmins.length <= 1) throw new AppError("Không thể hạ quyền quản trị viên cuối cùng đang hoạt động.", 409, "RBAC_LAST_ADMIN_REQUIRED");
+      }
       const updated = await this.repository.patchFields(id, fields, connection);
-      await this.auditRepository.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "user", action: "user.permission_change", entityType: "user", entityId: id, entityLabel: `user #${id}`, summary: "Đã thay đổi vai trò, trạng thái hoặc quyền truy cập tài khoản.", changes }, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "user", action: "user.permission_change", entityType: "user", entityId: id, entityLabel: `user #${id}`, summary: "Đã thay đổi vai trò, trạng thái hoặc quyền truy cập tài khoản.", changes }, connection);
       return updated;
-    });
+    };
+    if (this.repository.client?.withTransaction) return this.repository.client.withTransaction(apply);
+    return this.repository.patchFields(id, fields);
   }
 
-  async deleteUser(id, currentUserId) {
-    if (String(id) === String(currentUserId)) {
+  async deleteUser(id, actor = {}) {
+    if (String(id) === String(actor.id)) {
       throw new AppError("You cannot delete your own account.", 409, "USER_SELF_DELETE_NOT_ALLOWED");
     }
 
-    await this.getUserById(id);
-
-    const deleted = await this.repository.softDelete(id);
+    const current = await this.getUserById(id);
+    if (current.role === AUTH_ROLES.ADMIN && actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được xóa tài khoản quản trị.", 403, "RBAC_ADMIN_REQUIRED");
+    const performDelete = async (connection) => {
+      const [targetRows] = await connection.execute("SELECT role, status FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [id]);
+      const target = targetRows[0];
+      if (!target) return false;
+      if (target.role === AUTH_ROLES.ADMIN && target.status === USER_STATUS.ACTIVE) {
+        if (actor.role !== AUTH_ROLES.ADMIN) throw new AppError("Chỉ quản trị viên cấp cao mới được xóa tài khoản quản trị.", 403, "RBAC_ADMIN_REQUIRED");
+        const [activeAdmins] = await connection.execute("SELECT id FROM users WHERE role = 'ADMIN' AND status = 'active' AND deleted_at IS NULL ORDER BY id FOR UPDATE");
+        if (activeAdmins.length <= 1) throw new AppError("Không thể xóa quản trị viên cuối cùng đang hoạt động.", 409, "RBAC_LAST_ADMIN_REQUIRED");
+      }
+      const deleted = await this.repository.softDelete(id, connection);
+      if (deleted) await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "user", action: "user.delete", entityType: "user", entityId: id, entityLabel: current.fullName || current.email || `user #${id}`, severity: "warning", summary: "Đã xóa mềm tài khoản người dùng.", changes: { role: target.role, status: target.status } }, connection);
+      return deleted;
+    };
+    const deleted = this.repository.client?.withTransaction
+      ? await this.repository.client.withTransaction(performDelete)
+      : await this.repository.softDelete(id);
 
     if (!deleted) {
       throw new AppError("User could not be deleted.", 409, "USER_DELETE_FAILED");
@@ -492,8 +574,12 @@ export class UserService extends BaseService {
     }
   }
   async normalizeUserPayload(payload, options = {}) {
-    const role = payload.role || AUTH_ROLES.CUSTOMER;
-    const permissions = normalizePermissions(payload.permissions, role);
+    const role = String(payload.role || AUTH_ROLES.CUSTOMER).trim().toUpperCase();
+    const permissions = role === AUTH_ROLES.ADMIN
+      ? getPermissionsByRole(role)
+      : role === AUTH_ROLES.STAFF
+        ? normalizePermissions(payload.permissions || [], role)
+        : [];
     const passwordHash = payload.password
       ? await hashPassword(payload.password)
       : null;

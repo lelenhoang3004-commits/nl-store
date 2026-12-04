@@ -47,6 +47,10 @@ const pages = {
   auditLog: lazyRoute(() => import("../audit-log/audit-log.js"), "createAuditLogPage", "initAuditLogPage"),
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
+  brands: lazyRoute(() => import("../brands/brands.js?v=20261206-brand-management-v1"), "createBrandsPage", "initBrandsPage"),
+  cms: lazyRoute(() => import("../cms/cms.js?v=20261206-cms-v1"), "createCmsPage", "initCmsPage"),
+  support: lazyRoute(() => import("../support/support.js?v=20261206-support-v1"), "createSupportPage", "initSupportPage"),
+  promotions: lazyRoute(() => import("../promotions/promotions.js?v=20261204-promotions-v2"), "createPromotionsPage", "initPromotionsPage"),
   reports: lazyRoute(() => import("../reports/reports.js?v=20261204-business-analytics-v1"), "createReportsPage", "initReportsPage"),
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
   suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
@@ -57,7 +61,7 @@ const pages = {
   products: lazyRoute(() => import("../products/products.js?v=20261203-rating-trim-v1"), "createProductsPage", "initProductsPage"),
   reviews: lazyRoute(() => import("../reviews/reviews.js?v=20261203-rating-trim-v1"), "createReviewsPage", "initReviewsPage"),
   returns: lazyRoute(() => import("../returns/returns.js?v=20261205-return-refund-v1"), "createReturnsPage", "initReturnsPage"),
-  users: lazyRoute(() => import("../users/users.js"), "createUsersPage", "initUsersPage"),
+  users: lazyRoute(() => import("../users/users.js?v=20261204-rbac-v1"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
   settings: lazyRoute(() => import("../settings/settings.js"), "createSettingsPage", "initSettingsPage")
@@ -165,6 +169,46 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.PRODUCT_VIEW],
     render: pages.products.render,
     init: pages.products.init
+  },
+  {
+    path: "brands",
+    title: "Quản lý thương hiệu",
+    breadcrumb: "Quản lý thương hiệu",
+    menuKey: "brands",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.BRAND_VIEW],
+    render: pages.brands.render,
+    init: pages.brands.init
+  },
+  {
+    path: "support",
+    title: "Chăm sóc khách hàng",
+    breadcrumb: "Chăm sóc khách hàng",
+    menuKey: "support",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.SUPPORT_VIEW],
+    render: pages.support.render,
+    init: pages.support.init
+  },
+  {
+    path: "promotions",
+    title: "Khuyến mãi & Flash Sale",
+    breadcrumb: "Khuyến mãi & Flash Sale",
+    menuKey: "promotions",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.PROMOTION_VIEW],
+    render: pages.promotions.render,
+    init: pages.promotions.init
+  },
+  {
+    path: "cms",
+    title: "Quản lý nội dung",
+    breadcrumb: "Quản lý nội dung",
+    menuKey: "cms",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.CMS_VIEW],
+    render: pages.cms.render,
+    init: pages.cms.init
   },
   {
     path: "inventory",

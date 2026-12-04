@@ -287,7 +287,8 @@ async function sendMessage(value) {
     chatbotState.messages.push(createMessage("bot", data.reply || "Tôi đã nhận tin nhắn của bạn.", {
       products: Array.isArray(data.products) ? data.products : [],
       orders: Array.isArray(data.orders) ? data.orders : [],
-      vouchers: Array.isArray(data.vouchers) ? data.vouchers : []
+      vouchers: Array.isArray(data.vouchers) ? data.vouchers : [],
+      handoff: Boolean(data.handoffAvailable)
     }));
     chatbotState.suggestionsExpanded = false;
     renderSuggestions(Array.isArray(data.suggestions) && data.suggestions.length ? data.suggestions : DEFAULT_SUGGESTIONS);
@@ -320,6 +321,7 @@ function renderMessage(message) {
         ${renderProducts(message.products)}
         ${renderVouchers(message.vouchers)}
         ${renderOrders(message.orders)}
+        ${message.handoff ? '<a class="nl-chatbot-handoff" href="#support">Chuyển tới nhân viên hỗ trợ <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>' : ""}
         <div class="nl-chatbot-time">${escapeHtml(formatTime(message.createdAt))}</div>
       </div>
     </article>
@@ -470,7 +472,7 @@ function resetPosition() {
 }
 
 function createMessage(sender, text, extra = {}) {
-  return { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, sender, text, products: extra.products || [], orders: extra.orders || [], vouchers: extra.vouchers || [], createdAt: new Date().toISOString() };
+  return { id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, sender, text, products: extra.products || [], orders: extra.orders || [], vouchers: extra.vouchers || [], handoff: Boolean(extra.handoff), createdAt: new Date().toISOString() };
 }
 
 function loadMessages() {

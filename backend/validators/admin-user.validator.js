@@ -70,6 +70,14 @@ export function validateAdminUserPermissionsRequest({ params, body }) {
   return createValidationResult(errors);
 }
 
+export function validateAdminUserAccessProfileRequest({ params, body }) {
+  const errors = [...validateAdminUserIdRequest({ params }).errors];
+  if (!body.staffRole || !["product_manager", "warehouse_manager", "order_manager", "customer_support", "accountant", "custom"].includes(String(body.staffRole))) {
+    errors.push(createValidationError("staffRole", "staffRole is invalid.", "body", "RBAC_INVALID_STAFF_ROLE"));
+  }
+  return createValidationResult(errors);
+}
+
 function validateAdminUserPayload(body = {}) {
   const errors = [];
 

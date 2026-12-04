@@ -2,6 +2,7 @@ import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { adminUserService } from "../services/admin-user.service.js";
 import { loadTemplate } from "../router/template-cache.js";
 import { formatUserRole, formatUserStatus } from "../utils/payment-formatters.js";
+import { hasPermission } from "../permissions/access-control.js";
 
 const DEFAULT_QUERY = Object.freeze({ page: 1, limit: 10, sortBy: "createdAt", sortOrder: "desc" });
 const ROLES = ["ADMIN", "STAFF", "CUSTOMER"];
@@ -13,6 +14,26 @@ const PERMISSIONS = [
   "product:update",
   "product:delete",
   "product:manage",
+  "inventory:view",
+  "inventory:manage",
+  "supplier:view",
+  "supplier:manage",
+  "brand:view",
+  "brand:manage",
+  "cms:view",
+  "cms:manage",
+  "promotion:view",
+  "promotion:manage",
+  "support:view",
+  "support:manage",
+  "support:reply",
+  "rbac:manage",
+  "shipping:view",
+  "shipping:manage",
+  "returns:view",
+  "returns:manage",
+  "shipper:manage",
+  "review:manage",
   "category:view",
   "category:create",
   "category:update",
@@ -21,12 +42,24 @@ const PERMISSIONS = [
   "order:view",
   "order:update",
   "order:manage",
+  "user:view",
+  "user:update",
+  "user:manage",
   "payment:view",
   "payment:update",
   "payment:manage",
-  "user:view",
-  "user:update",
-  "user:manage"
+  "voucher:view",
+  "voucher:create",
+  "voucher:update",
+  "voucher:delete",
+  "voucher:manage",
+  "email:view",
+  "newsletter:view",
+  "newsletter:update",
+  "newsletter:delete",
+  "newsletter:manage",
+  "setting:manage",
+  "audit:view"
 ];
 
 let state = { users: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: false, error: null };
@@ -140,6 +173,7 @@ function normalizeUser(user = {}) {
     fullName: user.fullName ?? user.full_name ?? "",
     phone: user.phone ?? "",
     role: user.role,
+    staffRole: user.staffRole || user.staff_role || "custom",
     status: user.status,
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     createdAt: user.createdAt ?? user.created_at ?? null,
@@ -165,6 +199,8 @@ function normalizePagination(pagination = null) {
 
 function renderUserRow(user) {
   const permissions = Array.isArray(user.permissions) ? user.permissions : [];
+  const canManageUsers = hasPermission("user:manage");
+  const canManageAccess = hasPermission("rbac:manage");
   return `
     <tr>
       <td class="admin-users-id">#${escapeHtml(user.id)}</td>
@@ -173,19 +209,21 @@ function renderUserRow(user) {
       <td class="admin-users-phone">${escapeHtml(user.phone || "\u2014")}</td>
       <td><span class="admin-users-role is-${escapeHtml(String(user.role || "").toLowerCase())}">${escapeHtml(formatUserRole(user.role))}</span></td>
       <td><span class="admin-users-status is-${escapeHtml(user.status || "unknown")}">${escapeHtml(formatUserStatus(user.status))}</span></td>
-      <td><button type="button" class="admin-users-permission-chip" data-user-action="permissions" data-user-id="${escapeHtml(user.id)}">${permissions.length} quyền</button></td>
+      <td>${user.role === "STAFF" && canManageAccess ? `<button type="button" class="admin-users-permission-chip" data-user-action="permissions" data-user-id="${escapeHtml(user.id)}" title="${escapeHtml(user.staffRole)}">${permissions.length} quyền · ${escapeHtml(formatStaffRole(user.staffRole))}</button>` : `<span class="admin-users-permission-chip">${permissions.length} quyền${user.role === "STAFF" ? ` · ${escapeHtml(formatStaffRole(user.staffRole))}` : ""}</span>`}</td>
       <td class="admin-users-date">${escapeHtml(formatDate(user.createdAt))}</td>
       <td>
         <div class="admin-users-actions">
           <button type="button" data-user-action="view" data-user-id="${escapeHtml(user.id)}" title="Xem chi ti\u1ebft" aria-label="Xem chi ti\u1ebft ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-eye"></i></button>
-          <button type="button" data-user-action="edit" data-user-id="${escapeHtml(user.id)}" title="S\u1eeda" aria-label="S\u1eeda ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-pen-to-square"></i></button>
-          <button type="button" data-user-action="toggle" data-user-id="${escapeHtml(user.id)}" title="${user.status === "locked" ? "M\u1edf kh\u00f3a" : "Kh\u00f3a"}" aria-label="${user.status === "locked" ? "M\u1edf kh\u00f3a ng\u01b0\u1eddi d\u00f9ng" : "Kh\u00f3a ng\u01b0\u1eddi d\u00f9ng"}"><i class="fa-solid ${user.status === "locked" ? "fa-lock-open" : "fa-lock"}"></i></button>
-          <button type="button" data-user-action="role" data-user-id="${escapeHtml(user.id)}" title="\u0110\u1ed5i role" aria-label="\u0110\u1ed5i role ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-user-gear"></i></button>
-          <button type="button" data-user-action="permissions" data-user-id="${escapeHtml(user.id)}" title="C\u1eadp nh\u1eadt quy\u1ec1n" aria-label="C\u1eadp nh\u1eadt quy\u1ec1n ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-key"></i></button>
+          ${canManageUsers ? `<button type="button" data-user-action="edit" data-user-id="${escapeHtml(user.id)}" title="S\u1eeda" aria-label="S\u1eeda ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-pen-to-square"></i></button><button type="button" data-user-action="toggle" data-user-id="${escapeHtml(user.id)}" title="${user.status === "locked" ? "M\u1edf kh\u00f3a" : "Kh\u00f3a"}" aria-label="${user.status === "locked" ? "M\u1edf kh\u00f3a ng\u01b0\u1eddi d\u00f9ng" : "Kh\u00f3a ng\u01b0\u1eddi d\u00f9ng"}"><i class="fa-solid ${user.status === "locked" ? "fa-lock-open" : "fa-lock"}"></i></button>` : ""}
+          ${canManageAccess ? `<button type="button" data-user-action="role" data-user-id="${escapeHtml(user.id)}" title="\u0110\u1ed5i vai tr\u00f2" aria-label="\u0110\u1ed5i vai tr\u00f2 ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-user-gear"></i></button>${user.role === "STAFF" ? `<button type="button" data-user-action="permissions" data-user-id="${escapeHtml(user.id)}" title="C\u1eadp nh\u1eadt quy\u1ec1n" aria-label="C\u1eadp nh\u1eadt quy\u1ec1n ng\u01b0\u1eddi d\u00f9ng"><i class="fa-solid fa-key"></i></button>` : ""}` : ""}
         </div>
       </td>
     </tr>
   `;
+}
+
+function formatStaffRole(role) {
+  return ({ product_manager: "Sản phẩm", warehouse_manager: "Kho hàng", order_manager: "Đơn hàng", customer_support: "Chăm sóc khách", accountant: "Kế toán", custom: "Tùy chỉnh" })[role] || "Tùy chỉnh";
 }
 
 function renderPagination(root) {
@@ -263,10 +301,16 @@ function openRoleModal(root, user) {
 }
 
 function openPermissionsModal(root, user) {
+  const roleOptions = [
+    ["custom", "Quyền tùy chỉnh"], ["product_manager", "Quản lý sản phẩm"], ["warehouse_manager", "Quản lý kho hàng"],
+    ["order_manager", "Xử lý đơn hàng"], ["customer_support", "Chăm sóc khách hàng"], ["accountant", "Kế toán"]
+  ];
   openUserModal({
-    title: "Cập nhật quyền",
+    title: "Vai trò và quyền truy cập",
     body: `
       <form class="admin-users-form" data-admin-user-form>
+        <label><span>Vai trò nghiệp vụ</span><select name="staffRole" data-staff-role>${roleOptions.map(([key, label]) => `<option value="${key}" ${user.staffRole === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <p class="admin-users-form-hint">Mẫu vai trò chỉ cấp quyền cần thiết cho công việc. Có thể tinh chỉnh quyền bên dưới.</p>
         <div class="admin-users-permission-list">
           ${PERMISSIONS.map((permission) => `
             <label>
@@ -281,12 +325,31 @@ function openPermissionsModal(root, user) {
     saveText: "Lưu quyền",
     onSave: async (modal) => {
       const permissions = [...modal.querySelectorAll("input[name='permissions']:checked")].map((input) => input.value);
-      await adminUserService.updatePermissions(user.id, permissions, silent());
+      const staffRole = modal.querySelector("[data-staff-role]")?.value || "custom";
+      if (staffRole !== "custom" && staffRole !== (user.staffRole || "custom")) await adminUserService.updateAccessProfile(user.id, staffRole, silent());
+      else await adminUserService.updatePermissions(user.id, permissions, silent());
       notifySuccess("Đã cập nhật quyền.");
       closeUserModal(modal);
       await reload(root);
     }
   });
+
+  const modal = document.querySelector(".admin-users-modal.is-open");
+  modal?.querySelector("[data-staff-role]")?.addEventListener("change", (event) => {
+    const presets = {
+      product_manager: ["dashboard:view", "product:view", "product:create", "product:update", "category:view", "category:create", "category:update", "brand:view", "brand:manage"],
+      warehouse_manager: ["dashboard:view", "inventory:view", "inventory:manage", "supplier:view", "supplier:manage"],
+      order_manager: ["dashboard:view", "order:view", "order:update", "order:manage", "shipping:view", "shipping:manage", "returns:view"],
+      customer_support: ["dashboard:view", "order:view", "support:view", "support:manage", "support:reply", "returns:view"],
+      accountant: ["dashboard:view", "payment:view", "payment:update", "returns:view"]
+    };
+    const selected = new Set(presets[event.target.value] || []);
+    modal.querySelectorAll("input[name='permissions']").forEach((input) => { input.checked = selected.has(input.value); });
+  });
+  modal?.querySelectorAll("input[name='permissions']").forEach((input) => input.addEventListener("change", () => {
+    const roleSelect = modal.querySelector("[data-staff-role]");
+    if (roleSelect && roleSelect.value !== "custom") roleSelect.value = "custom";
+  }));
 }
 
 async function toggleUserLock(root, user) {
@@ -306,19 +369,6 @@ function userForm(user) {
       <label><span>Họ tên</span><input type="text" name="fullName" value="${escapeHtml(user.fullName || "")}" required></label>
       <label><span>Email</span><input type="email" name="email" value="${escapeHtml(user.email || "")}" readonly></label>
       <label><span>Số điện thoại</span><input type="tel" name="phone" value="${escapeHtml(user.phone || "")}" placeholder="Nhập số điện thoại"></label>
-      <label><span>Vai trò</span><select name="role">${ROLES.map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${formatUserRole(role)}</option>`).join("")}</select></label>
-      <label><span>Trạng thái</span><select name="status">${STATUSES.map((status) => `<option value="${status}" ${user.status === status ? "selected" : ""}>${formatUserStatus(status)}</option>`).join("")}</select></label>
-      <div>
-        <span class="admin-users-label">Quyền</span>
-        <div class="admin-users-permission-list">
-          ${PERMISSIONS.map((permission) => `
-            <label>
-              <input type="checkbox" name="permissions" value="${escapeHtml(permission)}" ${(user.permissions || []).includes(permission) ? "checked" : ""}>
-              <span>${escapeHtml(permission)}</span>
-            </label>
-          `).join("")}
-        </div>
-      </div>
       <div class="admin-users-form-error" data-user-form-error></div>
     </form>
   `;
@@ -328,10 +378,7 @@ function readUserForm(form) {
   return {
     fullName: form.fullName.value.trim(),
     email: form.email.value.trim(),
-    phone: form.phone.value.trim(),
-    role: form.role.value,
-    status: form.status.value,
-    permissions: [...form.querySelectorAll("input[name='permissions']:checked")].map((input) => input.value)
+    phone: form.phone.value.trim()
   };
 }
 

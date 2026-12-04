@@ -40,12 +40,19 @@
 }
 
 .brand-showcase-item span {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
   color: var(--color-primary);
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
+
+.brand-showcase-item img { max-width: 140px; max-height: 48px; object-fit: contain; }
+.brand-showcase-monogram { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 15px; background: #eff4ff; letter-spacing: .04em !important; }
+.brand-showcase-empty { margin: 0; padding: 18px; color: var(--color-muted, #68758d); }
 
 .brand-showcase-item strong {
   color: var(--color-text);

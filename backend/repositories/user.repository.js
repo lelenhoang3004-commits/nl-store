@@ -28,6 +28,7 @@ const USER_COLUMNS = `
   provider,
   provider_id,
   role,
+  staff_role,
   permissions,
   status,
   address_json,
@@ -37,6 +38,11 @@ const USER_COLUMNS = `
 `;
 
 export class UserRepository extends BaseRepository {
+  async countActiveAdmins(connection = null) {
+    const [rows] = await this.execute("SELECT COUNT(*) AS total FROM users WHERE role = 'ADMIN' AND status = 'active' AND deleted_at IS NULL", [], connection);
+    return Number(rows[0]?.total || 0);
+  }
+
   async findAll(options) {
     const startedAt = Date.now();
     const { whereSql, params } = this.buildWhereClause(options);
@@ -170,7 +176,7 @@ export class UserRepository extends BaseRepository {
     return rows[0] ? new User(rows[0]) : null;
   }
 
-  async create(payload) {
+  async create(payload, connection = null) {
     const startedAt = Date.now();
     const [result] = await this.execute(
       `INSERT INTO users
@@ -186,7 +192,7 @@ export class UserRepository extends BaseRepository {
         JSON.stringify(payload.permissions || []),
         payload.status,
         JSON.stringify(payload.address || null)
-      ]
+      ], connection
     );
 
     logger.sql("User create query executed.", {
@@ -195,7 +201,7 @@ export class UserRepository extends BaseRepository {
       durationMs: Date.now() - startedAt
     });
 
-    return this.findById(result.insertId);
+    return this.findById(result.insertId, connection);
   }
 
   async update(id, payload) {
@@ -258,7 +264,8 @@ export class UserRepository extends BaseRepository {
       phone: "phone",
       role: "role",
       status: "status",
-      permissions: "permissions"
+      permissions: "permissions",
+      staffRole: "staff_role"
     };
     const assignments = entries.map(([key]) => `${columnMap[key]} = ?`);
     const params = entries.map(([key, value]) => key === "permissions" ? JSON.stringify(value || []) : value);

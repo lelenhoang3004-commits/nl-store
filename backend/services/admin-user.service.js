@@ -42,6 +42,10 @@ export class AdminUserService extends UserService {
   async updateUserPermissions(id, permissions, actor = {}) {
     return toAdminUserJson(await super.updateUserPermissions(id, permissions, actor));
   }
+
+  async updateStaffAccessProfile(id, staffRole, actor = {}) {
+    return toAdminUserJson(await super.updateStaffAccessProfile(id, staffRole, actor));
+  }
 }
 
 function toAdminUserJson(user = {}) {
@@ -52,6 +56,7 @@ function toAdminUserJson(user = {}) {
     fullName: user.fullName ?? user.full_name ?? "",
     phone: user.phone ?? null,
     role: user.role,
+    staffRole: user.staffRole || user.staff_role || "custom",
     status: user.status,
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     created_at: user.createdAt ?? user.created_at ?? null,

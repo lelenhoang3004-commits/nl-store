@@ -15,6 +15,7 @@ export class User extends BaseModel {
     this.avatarUrl = attributes.avatarUrl || attributes.avatar_url || null;
     this.role = attributes.role;
     this.permissions = normalizePermissions(attributes.permissions, attributes.role);
+    this.staffRole = attributes.staffRole || attributes.staff_role || "custom";
     this.status = attributes.status;
     this.provider = attributes.provider || null;
     this.providerId = attributes.providerId || attributes.provider_id || null;
@@ -36,6 +37,7 @@ export class User extends BaseModel {
       avatarUrl: this.avatarUrl,
       role: this.role,
       permissions: this.permissions,
+      staffRole: this.staffRole,
       status: this.status,
       hasPassword: this.hasPassword,
       has_password: this.hasPassword,

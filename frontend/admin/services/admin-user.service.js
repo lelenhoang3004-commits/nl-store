@@ -20,6 +20,10 @@ class AdminUserService extends BaseService {
   updatePermissions(id, permissions, options = {}) {
     return this.patch(`${id}/permissions`, { permissions }, options);
   }
+
+  updateAccessProfile(id, staffRole, options = {}) {
+    return this.patch(`${id}/access-profile`, { staffRole }, options);
+  }
 }
 
 export const adminUserService = new AdminUserService();

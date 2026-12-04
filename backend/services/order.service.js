@@ -15,6 +15,7 @@ import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.
 import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
 import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
+import { FlashSaleService } from "./flash-sale.service.js";
 
 const ORDER_STATUS = Object.freeze({
   PENDING: "pending",
@@ -57,13 +58,14 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null, flashSaleService = null) {
     super(repository);
     this.transactionRunner = transactionRunner;
     this.idempotencyRepository = idempotencyRepository;
     this.idempotencyEnabled = idempotencyEnabled;
     this.inventoryRepository = inventoryRepository || (repository instanceof OrderRepository ? new InventoryRepository() : null);
     this.shippingRepository = shippingRepository || (repository instanceof OrderRepository ? new ShippingRepository() : null);
+    this.flashSaleService = flashSaleService || (repository instanceof OrderRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
     this.auditRepository = repository instanceof OrderRepository ? auditLogRepository : null;
   }
 
@@ -329,6 +331,7 @@ export class OrderService extends BaseService {
           note: reason,
           changedBy: customerId
         }, connection);
+        await this.flashSaleService.releaseOrderReservations(id, connection);
         await this.auditRepository?.recordEvent({ actorId: customerId, actorRole: "CUSTOMER", module: "order", action: "order.cancel", entityType: "order", entityId: id, entityLabel: order.orderCode || String(id), severity: "warning", summary: returnAfterPickup ? "Khách hủy đơn sau khi lấy hàng; đơn chuyển sang hoàn về kho." : "Khách đã hủy đơn; tồn kho được hoàn trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled`, returnAfterPickup } }, connection);
       });
     } catch (error) {
@@ -383,6 +386,7 @@ export class OrderService extends BaseService {
       }
 
       await this.repository.updateStatus(id, { status: ORDER_STATUS.COMPLETED }, connection);
+      await this.flashSaleService.captureOrderReservations(id, connection);
       await this.repository.addHistory(id, {
         status: ORDER_STATUS.COMPLETED,
         note: "Customer confirmed order received.",

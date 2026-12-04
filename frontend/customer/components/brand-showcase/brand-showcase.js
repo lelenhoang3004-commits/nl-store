@@ -7,7 +7,7 @@ export function createBrandShowcaseSection(options = {}) {
     brands = []
   } = options;
 
-  const items = brands.length ? brands : getDefaultBrands();
+  const items = brands;
 
   return `
     <section class="brand-showcase-section" data-brand-showcase-section data-reveal>
@@ -20,7 +20,7 @@ export function createBrandShowcaseSection(options = {}) {
       <div class="brand-showcase-slider" data-brand-showcase-slider>
         <div class="brand-showcase-track" data-brand-showcase-track>
           ${items.map(createBrandCard).join("")}
-          ${items.map(createBrandCard).join("")}
+          ${items.length > 1 ? items.map(createBrandCard).join("") : ""}
         </div>
       </div>
     </section>
@@ -35,29 +35,27 @@ export function initBrandShowcaseSection(root = document) {
     return;
   }
 
+  if (!track.children.length) {
+    slider.innerHTML = '<p class="brand-showcase-empty">Thương hiệu đang được cập nhật.</p>';
+    return;
+  }
   return initVisibleMarquee({ slider, track, speed: 0.45 });
 }
 
 function createBrandCard(brand) {
   const name = brand.name || "Thương hiệu";
-  const logo = brand.logo || name;
-  const href = brand.href || "#products";
+  const logo = brand.logoUrl || brand.logo_url || "";
+  const slug = brand.slug || "";
+  const href = brand.href || (slug ? `#brand/${encodeURIComponent(slug)}` : "#brands");
 
   return `
     <a class="brand-showcase-item" href="${href}">
-      <span>${logo}</span>
-      <strong>${name}</strong>
+      <span>${logo ? `<img src="${escapeHtml(logo)}" alt="" loading="lazy">` : `<span class="brand-showcase-monogram">${escapeHtml(name.slice(0, 2))}</span>`}</span>
+      <strong>${escapeHtml(name)}</strong>
     </a>
   `;
 }
 
-function getDefaultBrands() {
-  return [
-    { name: "AURELIA" },
-    { name: "ATLAS" },
-    { name: "NOVA" },
-    { name: "LINO" },
-    { name: "MERCER" },
-    { name: "ORION" }
-  ];
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 }
