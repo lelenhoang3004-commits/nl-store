@@ -66,7 +66,7 @@ let state = { users: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: fa
 let filterTimer = null;
 
 export async function createUsersPage() {
-  return loadTemplate(new URL("./index.html", import.meta.url));
+  return loadTemplate(new URL("./index.html?v=20261204-access-control-v2", import.meta.url));
 }
 
 export async function initUsersPage(root = document, route = {}) {

@@ -2,13 +2,13 @@ import { confirmPresets } from "../../admin/components/confirm/confirm.js";
 import { createFooter } from "../../admin/components/footer/footer.js";
 import { createHeader, updateBreadcrumb } from "../../admin/components/header/header.js";
 import { initNotificationCenter } from "../../admin/components/notification-center/notification-center.js";
-import { createSidebar, setActiveSidebarItem, stopAdminSidebarCounts } from "../../admin/components/sidebar/sidebar.js";
+import { createSidebar, setActiveSidebarItem, stopAdminSidebarCounts } from "../../admin/components/sidebar/sidebar.js?v=20261204-sidebar-groups-v1";
 import { closeThemeManager, initThemeManager, isThemeManagerElement, toggleThemeManager } from "../../admin/components/theme/theme-manager.js";
 import { notifyError, notifyInfo, notifyWarning } from "./notify.js";
 import { globalErrorManager } from "../../admin/errors/index.js";
 import { logoutAdminAccount, startSessionManager } from "../../admin/auth/auth-session.js";
 import { isAuthenticated } from "../../admin/permissions/user-session.js";
-import { createAdminRouter } from "../../admin/router/router.js?v=20261204-delivery-attempt-label-v1";
+import { createAdminRouter } from "../../admin/router/router.js?v=20261204-sidebar-groups-v1";
 
 const STORAGE_KEYS = {
   sidebarCollapsed: "fashion-admin-sidebar-collapsed"
