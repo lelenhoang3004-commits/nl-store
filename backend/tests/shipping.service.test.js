@@ -109,6 +109,32 @@ test("third failed delivery attempt starts return and notifies the customer in t
   assert.deepEqual(calls, ["status:failed", "event:failed", "status:returning", "event:return_started", "notification:ORDER_RETURNING"]);
 });
 
+test("a three-attempt return is closed only after its delivery estimate expires", async () => {
+  const shipment = { id: 61, order_id: 31, status: "returning", order_status: "shipping", customer_id: 17, order_code: "NL-31", payment_status: "unpaid", estimated_delivery_date: "2026-12-10" };
+  const calls = [];
+  let expired = false;
+  const repository = {
+    async listExpiredReturningShipmentIds() { return [61]; },
+    async findShipmentOrderId() { return 31; },
+    async findOrderForUpdate() { calls.push("lock-order"); return { id: 31 }; },
+    async findShipmentForUpdate() { calls.push("lock-shipment"); return shipment; },
+    async countShipmentFailures() { return 3; },
+    async isShipmentEstimateExpired() { return expired; },
+    async updateOrderStatus(_id, status) { shipment.order_status = status; calls.push(`order:${status}`); },
+    async voidPendingCod() { calls.push("void-cod"); },
+    async recordEvent(event) { calls.push(`event:${event.type}`); }
+  };
+  const notifications = { async notifyCustomer(_id, message) { calls.push(`customer:${message.type}`); }, async notifyAdmin(_message) { calls.push("admin"); } };
+  const service = new ShippingService(repository, {}, {}, notifications, transactionRunner, {});
+
+  assert.deepEqual(await service.processExpiredFailedDeliveries(), { processed: 0 });
+  assert.equal(shipment.order_status, "shipping");
+  expired = true;
+  assert.deepEqual(await service.processExpiredFailedDeliveries(), { processed: 1 });
+  assert.equal(shipment.order_status, "cancelled");
+  assert.deepEqual(calls.slice(-4), ["order:cancelled", "void-cod", "event:delivery_failed", "customer:ORDER_DELIVERY_FAILED"]);
+});
+
 test("COD is separate from delivery and is recorded only after the exact amount is confirmed", async () => {
   const shipment = { id: 61, order_id: 31, shipper_id: 8, status: "in_transit", order_status: "shipping", payment_method: "cod", customer_id: 17, order_code: "NL-31" };
   const cod = { id: 9, status: "pending", expected_amount: 125000, collected_amount: 0 };
@@ -175,6 +201,29 @@ test("returned goods are added to stock once, only after an admin confirms recei
   assert.equal(replay.replayed, true);
   assert.equal(stock.variant, 4);
   assert.equal(movements.length, 1);
+});
+
+test("warehouse can confirm a customer-cancelled return without cancelling the order twice", async () => {
+  const shipment = { id: 62, order_id: 32, status: "returning", order_status: "cancelled" };
+  const calls = [];
+  const repository = {
+    async findShipmentOrderId() { return 32; },
+    async findOrderForUpdate() { return { id: 32 }; },
+    async findShipmentForUpdate() { return shipment; },
+    async findCodForUpdate() { return { status: "void" }; },
+    async updateShipmentStatus(current, status) { current.status = status; },
+    async updateOrderStatus() { calls.push("order-status"); },
+    async voidPendingCod() { calls.push("void-cod"); },
+    async recordEvent(event) { calls.push(event.type); }
+  };
+  const service = new ShippingService(repository, { async findDetailsByOrderId() { return []; } }, {}, {}, transactionRunner, {});
+
+  const result = await service.receiveReturnedShipment(62, { id: 2, role: "ADMIN" });
+
+  assert.equal(result.status, "returned");
+  assert.equal(shipment.status, "returned");
+  assert.equal(calls.includes("order-status"), false);
+  assert.ok(calls.includes("return_received"));
 });
 
 test("shipper can only read an assigned shipment and role middleware separates the portal", async () => {

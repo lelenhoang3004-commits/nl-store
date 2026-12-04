@@ -236,6 +236,9 @@ export class OrderService extends BaseService {
         const normalizedStatus = String(order.status || "").trim().toLowerCase();
         const allowedStatuses = new Set([
           "pending",
+          "confirmed",
+          "processing",
+          "shipping",
           "pending_confirmation",
           "waiting_for_confirmation",
           "awaiting_confirmation",
@@ -251,7 +254,9 @@ export class OrderService extends BaseService {
         }
 
         const shipment = await this.shippingRepository?.findShipmentByOrderForUpdate?.(id, connection);
-        if (shipment) throw new AppError("Đơn hàng đã được phân công vận chuyển; hãy liên hệ cửa hàng để xử lý chuyến giao trước khi hủy.", 409, "ORDER_SHIPMENT_ALREADY_ASSIGNED");
+        if (!shipment && normalizedStatus === ORDER_STATUS.SHIPPING) {
+          throw new AppError("Không thể xác định trạng thái chuyến giao của đơn này.", 409, "ORDER_SHIPMENT_STATUS_UNKNOWN");
+        }
 
         const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
         const isPaid = ["paid", "success", "completed", "succeeded", "thanh toán thành công", "đã thanh toán"].includes(normalizedPaymentStatus);
@@ -261,9 +266,43 @@ export class OrderService extends BaseService {
           throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
         }
 
-        const items = await this.repository.findDetailsByOrderId(id, connection, { requireVariantColumns: true });
-        await this.repository.restoreInventory(items, connection);
-        await this.inventoryRepository?.recordCancellationMovements?.(items, customerId, connection);
+        let returnAfterPickup = false;
+        if (shipment) {
+          const shipmentStatus = String(shipment.status || "").toLowerCase();
+          if (["delivered", "returned"].includes(shipmentStatus)) {
+            throw new AppError("Đơn đã giao hoặc đã hoàn về kho; không thể hủy theo luồng này.", 409, "ORDER_SHIPMENT_ALREADY_CLOSED");
+          }
+          if (["unassigned", "assigned", "accepted"].includes(shipmentStatus)) {
+            returnAfterPickup = false;
+          } else if (["picked_up", "in_transit", "failed", "returning"].includes(shipmentStatus)) {
+            returnAfterPickup = true;
+          } else {
+            throw new AppError("Không thể xác định trạng thái chuyến giao của đơn này.", 409, "ORDER_SHIPMENT_STATUS_UNKNOWN");
+          }
+
+          const nextShipmentStatus = returnAfterPickup ? "returning" : "failed";
+          await this.shippingRepository.cancelShipmentForCustomer(shipment, nextShipmentStatus, reason, connection);
+          await this.shippingRepository.recordEvent({
+            shipmentId: Number(shipment.id),
+            orderId: Number(id),
+            actorId: customerId,
+            actorRole: "CUSTOMER",
+            type: returnAfterPickup ? "return_started" : "customer_cancelled",
+            from: shipmentStatus,
+            to: nextShipmentStatus,
+            note: returnAfterPickup
+              ? `Khách yêu cầu hủy đơn sau khi lấy hàng; chuyển hoàn về kho. ${reason}`.slice(0, 500)
+              : `Khách đã hủy đơn trước khi lấy hàng. ${reason}`.slice(0, 500),
+            metadata: { cancelledByCustomer: true, inventoryRestored: !returnAfterPickup }
+          }, connection);
+          await this.shippingRepository.voidPendingCod(shipment.id, connection);
+        }
+
+        if (!returnAfterPickup) {
+          const items = await this.repository.findDetailsByOrderId(id, connection, { requireVariantColumns: true });
+          await this.repository.restoreInventory(items, connection);
+          await this.inventoryRepository?.recordCancellationMovements?.(items, customerId, connection);
+        }
 
         const cancelled = await this.repository.cancelOrder(id, { paymentStatus: PAYMENT_STATUS.FAILED }, connection);
         if (!cancelled) {
@@ -305,7 +344,7 @@ export class OrderService extends BaseService {
     return this.getCustomerOrderById(id, customerId);
   }
   async confirmCustomerOrderReceived(id, customerId) {
-    await withTransaction(async (connection) => {
+    await this.transactionRunner(async (connection) => {
       const order = await this.repository.findByIdForUpdate(id, connection);
       if (!order) {
         throw new AppError("Order was not found.", 404, "ORDER_NOT_FOUND");
@@ -322,6 +361,22 @@ export class OrderService extends BaseService {
         throw new AppError("Only shipping orders can be confirmed as received.", 409, "ORDER_RECEIVE_CONFIRMATION_NOT_ALLOWED", {
           currentStatus: order.status
         });
+      }
+
+      const shipment = await this.shippingRepository?.findShipmentByOrderForUpdate?.(id, connection);
+      if (shipment) {
+        const shipmentStatus = String(shipment.status || "").toLowerCase();
+        if (!["in_transit", "delivered"].includes(shipmentStatus)) {
+          throw new AppError("Chuyến giao chưa ở trạng thái có thể xác nhận đã nhận hàng.", 409, "ORDER_SHIPMENT_NOT_DELIVERED");
+        }
+        if (shipmentStatus !== "delivered") {
+          await this.shippingRepository.updateShipmentStatus(shipment, "delivered", {}, connection);
+          await this.shippingRepository.recordEvent({
+            shipmentId: Number(shipment.id), orderId: Number(id), actorId: customerId,
+            actorRole: "CUSTOMER", type: "delivered", from: shipmentStatus, to: "delivered",
+            note: "Khách hàng xác nhận đã nhận được hàng."
+          }, connection);
+        }
       }
 
       await this.repository.updateStatus(id, { status: ORDER_STATUS.COMPLETED }, connection);

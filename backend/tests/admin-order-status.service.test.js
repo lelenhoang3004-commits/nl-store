@@ -4,7 +4,7 @@ import { AdminOrderService } from "../services/admin-order.service.js";
 
 function createService(initialStatus = "pending", options = {}) {
   const state = {
-    order: { id: 10, orderCode: "NL0010", status: initialStatus, paymentStatus: options.paymentStatus || "unpaid", paidAmount: options.paidAmount || 0, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
+    order: { id: 10, orderCode: "NL0010", status: initialStatus, paymentStatus: options.paymentStatus || "unpaid", paymentMethod: "cod", grandTotal: 125000, customerId: 17, shippingAddress: { wardCode: "26732", provinceCode: "79" }, paidAmount: options.paidAmount || 0, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
     histories: [],
     events: [],
     failOnStatus: options.failOnStatus || null
@@ -35,8 +35,33 @@ function createService(initialStatus = "pending", options = {}) {
     }
   };
   const notifications = { notifyAdmin: async () => {} };
-  return { service: new AdminOrderService(repository, notifications, transactionRunner), state };
+  return { service: new AdminOrderService(repository, notifications, transactionRunner, null, options.shippingRepository || null), state };
 }
+
+test("admin confirmation automatically assigns a ward shipper and sets a 2-to-4 business-day estimate", async () => {
+  const calls = [];
+  const shippingRepository = {
+    async findShipmentByOrderForUpdate(orderId) { calls.push(["existing", orderId]); return null; },
+    async findAvailableShipperForOrder(address) { calls.push(["match", address.wardCode, address.provinceCode]); return { id: 88, fullName: "Shipper khu vực" }; },
+    async createShipment(orderId, shipperId, estimate) {
+      calls.push(["create", orderId, shipperId, estimate.days]);
+      assert.ok(estimate.days >= 2 && estimate.days <= 4);
+      assert.match(estimate.date, /^\d{4}-\d{2}-\d{2}$/);
+      return 505;
+    },
+    async createPendingCod(shipmentId, orderId, amount) { calls.push(["cod", shipmentId, orderId, amount]); },
+    async recordEvent(event) { calls.push(["event", event.type, event.actorRole, event.metadata.shipperId]); }
+  };
+  const { service } = createService("pending", { shippingRepository });
+
+  const detail = await service.updateOrderStatus(10, "confirmed", { id: 7, role: "ADMIN" });
+
+  assert.equal(detail.order.status, "confirmed");
+  assert.deepEqual(calls.slice(0, 5), [
+    ["existing", 10], ["match", "26732", "79"], ["create", 10, 88, calls[2][3]],
+    ["cod", 505, 10, 125000], ["event", "assigned", "ADMIN", 88]
+  ]);
+});
 
 test("admin order status can jump forward and writes each intermediate history", async () => {
   const { service, state } = createService("pending");

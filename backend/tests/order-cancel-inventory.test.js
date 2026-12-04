@@ -44,14 +44,73 @@ test("customer cancellation does not proceed when order details cannot be loaded
   assert.equal(repository.calls.includes("cancel"), false);
 });
 
-test("customer cancellation does not restore stock for an order already assigned to a shipper", async () => {
+test("customer cancellation before pickup stops the shipment and safely restores reserved stock", async () => {
   const repository = makeOrderRepository();
-  const shippingRepository = { async findShipmentByOrderForUpdate() { return { id: 55, status: "assigned" }; } };
+  const shipment = { id: 55, order_id: 8, status: "assigned" };
+  const shippingCalls = [];
+  const shippingRepository = {
+    async findShipmentByOrderForUpdate() { return shipment; },
+    async cancelShipmentForCustomer(_shipment, status) { shipment.status = status; shippingCalls.push(`status:${status}`); },
+    async recordEvent(event) { shippingCalls.push(`event:${event.type}`); },
+    async voidPendingCod() { shippingCalls.push("void-cod"); }
+  };
   const service = new OrderService(repository, async (callback) => callback({}), {}, false, {}, shippingRepository);
 
-  await assert.rejects(service.cancelCustomerOrder(8, 12), (error) => error.code === "ORDER_SHIPMENT_ALREADY_ASSIGNED");
+  await service.cancelCustomerOrder(8, 12, { reason: "Khách đổi ý" });
+
+  assert.equal(shipment.status, "failed");
+  assert.ok(repository.calls.includes("restore"));
+  assert.ok(repository.calls.includes("cancel"));
+  assert.deepEqual(shippingCalls, ["status:failed", "event:customer_cancelled", "void-cod"]);
+});
+
+test("customer cancellation after pickup starts a return and defers stock restoration until receipt", async () => {
+  const repository = makeOrderRepository({
+    async findByIdForUpdate() { return { id: 8, customerId: 12, status: "shipping", paymentStatus: "unpaid" }; }
+  });
+  const shipment = { id: 56, order_id: 8, status: "in_transit" };
+  const shippingCalls = [];
+  const shippingRepository = {
+    async findShipmentByOrderForUpdate() { return shipment; },
+    async cancelShipmentForCustomer(_shipment, status) { shipment.status = status; shippingCalls.push(`status:${status}`); },
+    async recordEvent(event) { shippingCalls.push(`event:${event.type}`); },
+    async voidPendingCod() { shippingCalls.push("void-cod"); }
+  };
+  const service = new OrderService(repository, async (callback) => callback({}), {}, false, {}, shippingRepository);
+
+  await service.cancelCustomerOrder(8, 12, { reason: "Khách yêu cầu hủy" });
+
+  assert.equal(shipment.status, "returning");
+  assert.equal(repository.calls.includes("details"), false);
   assert.equal(repository.calls.includes("restore"), false);
-  assert.equal(repository.calls.includes("cancel"), false);
+  assert.ok(repository.calls.includes("cancel"));
+  assert.deepEqual(shippingCalls, ["status:returning", "event:return_started", "void-cod"]);
+});
+
+test("customer receipt confirmation completes both order and shipment without settling COD", async () => {
+  const order = { id: 8, customerId: 12, status: "shipping", paymentStatus: "unpaid", toJSON() { return { ...this }; } };
+  const calls = [];
+  const repository = makeOrderRepository({
+    async findByIdForUpdate() { return order; },
+    async findById() { return order; },
+    async updateStatus(_id, payload) { order.status = payload.status; calls.push(`order:${payload.status}`); },
+    async addHistory(_id, payload) { calls.push(`history:${payload.status}`); }
+  });
+  const shipment = { id: 56, order_id: 8, status: "in_transit" };
+  const shippingRepository = {
+    async findShipmentByOrderForUpdate() { return shipment; },
+    async updateShipmentStatus(_shipment, status) { shipment.status = status; calls.push(`shipment:${status}`); },
+    async recordEvent(event) { calls.push(`event:${event.type}:${event.actorRole}`); },
+    async getCustomerTracking() { return { status: shipment.status }; },
+    async confirmCodPayment() { calls.push("cod-paid"); }
+  };
+  const service = new OrderService(repository, async (callback) => callback({}), {}, false, {}, shippingRepository);
+
+  const result = await service.confirmCustomerOrderReceived(8, 12);
+
+  assert.equal(result.status, "completed");
+  assert.equal(shipment.status, "delivered");
+  assert.deepEqual(calls, ["shipment:delivered", "event:delivered:CUSTOMER", "order:completed", "history:completed"]);
 });
 
 test("order repository propagates a product inventory restore error", async () => {

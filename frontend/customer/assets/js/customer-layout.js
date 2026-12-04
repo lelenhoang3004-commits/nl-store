@@ -5542,7 +5542,7 @@ function renderCustomerShipment(shipment) {
   }
 
   const events = (Array.isArray(shipment.events) ? shipment.events : []).filter((event) => (
-    event.to && (event.from !== event.to || ["assigned", "reassigned"].includes(event.type))
+    event.to && (event.from !== event.to || ["assigned", "reassigned", "delivery_failed"].includes(event.type))
   ));
   const shipper = shipment.shipper;
   const status = String(shipment.status || "").toLowerCase();
@@ -5557,8 +5557,10 @@ function renderCustomerShipment(shipment) {
     returned: "Cửa hàng đã nhận lại hàng hoàn."
   };
 
-  statusCopy.returning = "Đơn đã giao thử đủ 3 lần và đang được hoàn về cửa hàng.";
-  const expectedDelivery = shipment.estimatedDeliveryDate && !["delivered", "returned"].includes(status)
+  statusCopy.returning = Number(shipment.failedAttempts) >= 3
+    ? "Đơn đã giao thử đủ 3 lần và đang được hoàn về cửa hàng."
+    : "Đơn đang được hoàn về cửa hàng; kho sẽ cập nhật khi nhận lại hàng.";
+  const expectedDelivery = shipment.estimatedDeliveryDate && !["delivered", "returning", "returned"].includes(status)
     ? `<div class="customer-shipment-eta"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i><span>Dự kiến giao trước <strong>${escapeHtml(formatDate(shipment.estimatedDeliveryDate))}</strong> · ${Number(shipment.estimatedDeliveryDays || 0)} ngày làm việc</span></div>`
     : "";
   const attemptSummary = Number(shipment.failedAttempts) > 0
@@ -5567,9 +5569,15 @@ function renderCustomerShipment(shipment) {
   return `<div class="customer-shipment-summary"><p>${escapeHtml(statusCopy[status] || "Thông tin vận chuyển đang được cập nhật.")}</p>${expectedDelivery}${attemptSummary}
     ${shipper ? `<div class="customer-shipment-shipper"><span class="customer-shipment-avatar"><i class="fa-solid fa-user" aria-hidden="true"></i></span><div><small>NHÂN VIÊN GIAO HÀNG</small><strong>${escapeHtml(shipper.name || "Nhân viên giao hàng")}${shipper.vehiclePlate ? ` - ${escapeHtml(shipper.vehiclePlate)}` : ""}</strong>${shipper.vehicleType ? `<span>${escapeHtml(shipper.vehicleType)}</span>` : ""}</div>${shipper.phone ? `<a href="tel:${escapeHtml(shipper.phone)}" aria-label="Gọi nhân viên giao hàng"><i class="fa-solid fa-phone" aria-hidden="true"></i><span>Gọi</span></a>` : ""}</div>` : ""}
     ${status === "failed" && shipment.failureReason ? `<div class="customer-shipment-note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i>${escapeHtml(shipment.failureReason)}</div>` : ""}
-    ${events.length ? `<ol class="customer-shipment-timeline">${events.map((event, index) => `<li class="${index === events.length - 1 ? "is-current" : ""}"><span class="customer-shipment-dot"></span><div><strong>${escapeHtml(shipmentStatusLabel(event.to))}</strong><time>${escapeHtml(formatDate(event.createdAt))}</time></div></li>`).join("")}</ol>` : `<div class="customer-shipment-waiting"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong>Đang chờ cập nhật tiến trình</strong><p>Trạng thái mới sẽ hiển thị tại đây.</p></div></div>`}
+    ${events.length ? `<ol class="customer-shipment-timeline">${events.map((event, index) => `<li class="${index === events.length - 1 ? "is-current" : ""}"><span class="customer-shipment-dot"></span><div><strong>${escapeHtml(shipmentEventLabel(event))}</strong><time>${escapeHtml(formatDate(event.createdAt))}</time></div></li>`).join("")}</ol>` : `<div class="customer-shipment-waiting"><i class="fa-regular fa-clock" aria-hidden="true"></i><div><strong>Đang chờ cập nhật tiến trình</strong><p>Trạng thái mới sẽ hiển thị tại đây.</p></div></div>`}
     <small class="customer-shipment-updated">Cập nhật gần nhất: ${escapeHtml(formatDate(shipment.updatedAt))}</small>
   </div>`;
+}
+
+function shipmentEventLabel(event = {}) {
+  if (event.type === "delivery_failed") return "Giao th?t b?i sau 3 l?n ? ?ang ch? nh?n h?ng ho?n";
+  if (event.type === "customer_cancelled") return "?? h?y tr??c khi shipper l?y h?ng";
+  return shipmentStatusLabel(event.to);
 }
 
 function shipmentStatusLabel(status) {
@@ -5588,6 +5596,9 @@ function canCustomerCancelOrder(order = {}) {
   const hasSuccessfulPayment = transactions.some((transaction) => ["paid", "success", "completed", "succeeded"].includes(String(transaction.status || "").trim().toLowerCase()));
   const allowedStatuses = new Set([
     "pending",
+    "confirmed",
+    "processing",
+    "shipping",
     "pending_confirmation",
     "waiting_for_confirmation",
     "awaiting_confirmation",

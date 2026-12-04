@@ -177,6 +177,48 @@ export class ShippingRepository extends BaseRepository {
     return rows[0] || null;
   }
 
+  async findAvailableShipperForOrder(shippingAddress, connection) {
+    const address = parseJson(shippingAddress) || {};
+    const wardCode = regionCode(address.wardCode || address.ward_code);
+    const provinceCode = regionCode(address.provinceCode || address.province_code);
+    const wardName = String(address.wardName || address.ward_name || "").trim();
+    const provinceName = String(address.provinceName || address.province_name || address.city || "").trim();
+    let coverageCondition;
+    let coverageParams;
+
+    if (wardCode && provinceCode) {
+      coverageCondition = `((area.region_level = 'ward' AND area.region_code = ? AND area.province_code = ?)
+        OR (area.region_level = 'province' AND area.region_code = ?))`;
+      coverageParams = [wardCode, provinceCode, provinceCode];
+    } else if (wardCode) {
+      coverageCondition = "area.region_level = 'ward' AND area.region_code = ?";
+      coverageParams = [wardCode];
+    } else if (wardName && provinceName) {
+      coverageCondition = `((area.region_level = 'ward' AND area.region_name = ? AND area.province_name = ?)
+        OR (area.region_level = 'province' AND area.region_name = ?))`;
+      coverageParams = [wardName, provinceName, provinceName];
+    } else {
+      return null;
+    }
+
+    const [rows] = await connection.execute(
+      `SELECT u.id, u.full_name, area.region_level, area.region_code, area.region_name
+       FROM users u
+       JOIN shipper_profiles sp ON sp.user_id = u.id
+       JOIN shipper_service_areas area ON area.shipper_id = u.id
+       WHERE u.role = 'SHIPPER' AND u.status = 'active' AND u.deleted_at IS NULL AND sp.is_available = 1
+         AND ${coverageCondition}
+       ORDER BY CASE WHEN area.region_level = 'ward' THEN 0 ELSE 1 END,
+         (SELECT COUNT(*) FROM shipments active_shipment
+          WHERE active_shipment.shipper_id = u.id
+            AND active_shipment.status IN ('assigned','accepted','picked_up','in_transit','failed','returning')) ASC,
+         u.id ASC
+       LIMIT 1 FOR UPDATE`,
+      coverageParams
+    );
+    return rows[0] ? { id: Number(rows[0].id), fullName: rows[0].full_name, regionLevel: rows[0].region_level, regionCode: String(rows[0].region_code), regionName: rows[0].region_name } : null;
+  }
+
   async findShipmentOrderId(shipmentId) {
     const [rows] = await this.client.getPool().execute("SELECT order_id FROM shipments WHERE id = ? LIMIT 1", [shipmentId]);
     return rows[0] ? Number(rows[0].order_id) : null;
@@ -268,7 +310,7 @@ export class ShippingRepository extends BaseRepository {
     if (!rows[0]) return null;
     const [events] = await this.client.getPool().execute(
       `SELECT event_type, previous_status, next_status, created_at
-       FROM shipment_events WHERE order_id = ? AND event_type IN ('assigned', 'reassigned', 'accepted', 'picked_up', 'in_transit', 'delivered', 'failed', 'return_started', 'returned', 'return_received')
+       FROM shipment_events WHERE order_id = ? AND event_type IN ('assigned', 'reassigned', 'accepted', 'picked_up', 'in_transit', 'delivered', 'failed', 'customer_cancelled', 'return_started', 'delivery_failed', 'returned', 'return_received')
        ORDER BY created_at ASC, id ASC`, [orderId]
     );
     const row = rows[0];
@@ -319,6 +361,40 @@ export class ShippingRepository extends BaseRepository {
       "SELECT COUNT(*) AS failed_attempts FROM shipment_events WHERE shipment_id = ? AND event_type = 'failed'", [shipmentId]
     );
     return Number(rows[0]?.failed_attempts || 0);
+  }
+
+  async listExpiredReturningShipmentIds(limit = 100) {
+    const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    const [rows] = await this.client.getPool().execute(
+      `SELECT sh.id
+       FROM shipments sh JOIN orders o ON o.id = sh.order_id
+       WHERE sh.status = 'returning'
+         AND sh.estimated_delivery_date <= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)
+         AND o.status NOT IN ('completed', 'cancelled', 'refunded')
+         AND (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') >= 3
+       ORDER BY sh.estimated_delivery_date ASC, sh.id ASC LIMIT ${safeLimit}`
+    );
+    return rows.map((row) => Number(row.id));
+  }
+
+  async isShipmentEstimateExpired(shipmentId, connection) {
+    const [rows] = await connection.execute(
+      "SELECT estimated_delivery_date IS NOT NULL AND estimated_delivery_date <= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR) AS expired FROM shipments WHERE id = ? LIMIT 1",
+      [shipmentId]
+    );
+    return Boolean(Number(rows[0]?.expired || 0));
+  }
+
+  async cancelShipmentForCustomer(shipment, nextStatus, reason, connection) {
+    const normalizedStatus = String(nextStatus || "");
+    if (!["failed", "returning"].includes(normalizedStatus)) throw new AppError("Customer cancellation shipment status is invalid.", 422, "INVALID_SHIPMENT_CANCELLATION_STATUS");
+    const failedAt = normalizedStatus === "failed" ? ", failed_at = CURRENT_TIMESTAMP" : "";
+    await connection.execute(
+      `UPDATE shipments SET status = ?, failure_reason = ?${failedAt}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [normalizedStatus, String(reason || "").slice(0, 500) || "Customer cancelled the order.", shipment.id]
+    );
+    shipment.status = normalizedStatus;
+    shipment.failure_reason = String(reason || "").slice(0, 500) || "Customer cancelled the order.";
   }
 
   async markShipmentReturning(shipment, connection) {
@@ -471,4 +547,9 @@ function parseJson(value) {
   if (!value) return null;
   if (typeof value === "object") return value;
   try { return JSON.parse(value); } catch { return null; }
+}
+
+function regionCode(value) {
+  const code = String(value || "").trim();
+  return /^\d{1,16}$/.test(code) ? code : "";
 }

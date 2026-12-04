@@ -6,6 +6,7 @@ import { AppError } from "../utils/app-error.util.js";
 import { createPaginationMeta, parsePagination } from "../utils/query-options.util.js";
 import { withTransaction } from "../utils/database.util.js";
 import { NotificationService } from "./notification.service.js";
+import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 
 const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipping", "completed", "cancelled", "refunded"];
 const ORDER_WORKFLOW = ["pending", "confirmed", "processing", "shipping", "completed"];
@@ -106,8 +107,40 @@ export class AdminOrderService extends BaseService {
           changedBy: adminUser.id
         }, connection);
       }
+      if (["confirmed", "processing", "shipping"].includes(status)) {
+        await this.autoAssignOrderToAreaShipper(order, adminUser, connection);
+      }
     });
     return this.getOrderDetail(orderId);
+  }
+
+  async autoAssignOrderToAreaShipper(order, adminUser, connection) {
+    const repository = this.shippingRepository;
+    if (!repository?.findAvailableShipperForOrder) return null;
+    const existing = await repository.findShipmentByOrderForUpdate(order.id, connection);
+    if (existing) return existing;
+    const shipper = await repository.findAvailableShipperForOrder(order.shippingAddress, connection);
+    if (!shipper) return null;
+
+    const estimate = createDeliveryEstimate();
+    const shipmentId = await repository.createShipment(order.id, shipper.id, estimate, connection);
+    const codAmount = String(order.paymentMethod || "").toLowerCase() === "cod"
+      && String(order.paymentStatus || "").toLowerCase() !== "paid"
+      ? Number(order.grandTotal || 0)
+      : 0;
+    await repository.createPendingCod(shipmentId, order.id, codAmount, connection);
+    await repository.recordEvent({
+      shipmentId,
+      orderId: Number(order.id),
+      actorId: adminUser.id,
+      actorRole: adminUser.role || "ADMIN",
+      type: "assigned",
+      from: "unassigned",
+      to: "assigned",
+      note: `Tự động phân công cho ${shipper.fullName} theo khu vực giao hàng.`,
+      metadata: { shipperId: Number(shipper.id), estimatedDeliveryDays: estimate.days, estimatedDeliveryDate: estimate.date }
+    }, connection);
+    return { shipmentId, shipperId: Number(shipper.id), ...estimate };
   }
 
   async cancelOrder(orderId, reason, adminUser) {

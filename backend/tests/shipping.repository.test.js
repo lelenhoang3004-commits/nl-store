@@ -69,6 +69,27 @@ test("filters active shippers by the order ward while including province-wide co
   }
 });
 
+test("auto-assignment prioritizes the exact ward and only selects available active shippers", async () => {
+  let statement = "";
+  let params = [];
+  const repository = new ShippingRepository({});
+  const connection = {
+    async execute(sql, values) {
+      statement = sql;
+      params = values;
+      return [[{ id: 88, full_name: "Shipper khu vực", region_level: "ward", region_code: "26732", region_name: "Phường 1" }]];
+    }
+  };
+
+  const shipper = await repository.findAvailableShipperForOrder({ wardCode: "26732", provinceCode: "79" }, connection);
+
+  assert.deepEqual(shipper, { id: 88, fullName: "Shipper khu vực", regionLevel: "ward", regionCode: "26732", regionName: "Phường 1" });
+  assert.deepEqual(params, ["26732", "79", "79"]);
+  assert.match(statement, /u\.status = 'active'.*sp\.is_available = 1/s);
+  assert.match(statement, /area\.region_level = 'ward' THEN 0 ELSE 1/);
+  assert.match(statement, /LIMIT 1 FOR UPDATE$/);
+});
+
 test("customer tracking never exposes a generated ward placeholder phone number", async () => {
   const calls = [];
   const repository = new ShippingRepository({ getPool: () => ({

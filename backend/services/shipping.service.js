@@ -248,7 +248,7 @@ export class ShippingService {
       const shipment = await this.lockShipmentOrderFirst(shipmentId, connection);
       if (!shipment) throw new AppError("Không tìm thấy chuyến giao.", 404, "SHIPMENT_NOT_FOUND");
       if (shipment.status === "returned") return { status: "returned", replayed: true };
-      if (["completed", "cancelled"].includes(String(shipment.order_status || "").toLowerCase())) throw new AppError("Đơn hàng đã kết thúc; không thể nhận hoàn và cộng lại tồn kho.", 409, "SHIPMENT_ORDER_ALREADY_CLOSED");
+      if (["completed", "refunded"].includes(String(shipment.order_status || "").toLowerCase())) throw new AppError("Đơn hàng đã kết thúc; không thể nhận hoàn và cộng lại tồn kho.", 409, "SHIPMENT_ORDER_ALREADY_CLOSED");
       if (shipment.status !== "returning") throw new AppError("Chỉ xác nhận nhận hàng hoàn sau khi đơn đã đủ 3 lần giao thất bại và chuyển sang trạng thái đang hoàn.", 409, "SHIPMENT_NOT_RETURNABLE");
       const cod = await this.repository.findCodForUpdate(shipment.id, connection);
       if (cod?.status === "collected" || cod?.status === "reconciled") throw new AppError("COD đã thu; cần xử lý hoàn tiền trước khi nhận hàng hoàn.", 409, "SHIPMENT_COD_ALREADY_COLLECTED");
@@ -263,6 +263,58 @@ export class ShippingService {
       await connection.execute("INSERT INTO order_histories (order_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [shipment.order_id, shipment.order_status, "Kho đã nhận hàng hoàn; tồn kho được cộng lại một lần.", admin.id]);
       return { status: "returned", replayed: false, itemCount: items.length };
     });
+  }
+
+  async processExpiredFailedDeliveries() {
+    const shipmentIds = await this.repository.listExpiredReturningShipmentIds(100);
+    let processed = 0;
+    for (const shipmentId of shipmentIds) {
+      await this.transactionRunner(async (connection) => {
+        const shipment = await this.lockShipmentOrderFirst(shipmentId, connection);
+        if (!shipment || shipment.status !== "returning") return;
+        const orderStatus = String(shipment.order_status || "").toLowerCase();
+        if (["completed", "cancelled", "refunded"].includes(orderStatus)) return;
+        const failedAttempts = await this.repository.countShipmentFailures(shipment.id, connection);
+        if (failedAttempts < 3 || !await this.repository.isShipmentEstimateExpired(shipment.id, connection)) return;
+
+        const note = "Đơn giao thất bại sau 3 lần thử và đã tới ngày giao tối đa; đơn được đóng, chờ kho xác nhận nhận hàng hoàn.";
+        await this.repository.updateOrderStatus(shipment.order_id, "cancelled", note, null, connection);
+        await this.repository.voidPendingCod(shipment.id, connection);
+        await this.repository.recordEvent({
+          shipmentId: shipment.id,
+          orderId: shipment.order_id,
+          actorId: null,
+          actorRole: "SYSTEM",
+          type: "delivery_failed",
+          from: "returning",
+          to: "returning",
+          note,
+          metadata: { failedAttempts, estimatedDeliveryDate: shipment.estimated_delivery_date }
+        }, connection);
+        if (shipment.customer_id) {
+          await this.notificationService.notifyCustomer(shipment.customer_id, {
+            type: "ORDER_DELIVERY_FAILED",
+            title: "Đơn hàng giao không thành công",
+            message: `Đơn ${shipment.order_code} đã giao thử 3 lần và chuyển hoàn về cửa hàng. Kho sẽ cập nhật sau khi nhận lại hàng.`,
+            link: `#orders/${shipment.order_id}`,
+            relatedId: shipment.order_id,
+            eventKey: `shipment-delivery-failed:${shipment.id}`
+          }, connection);
+        }
+        if (["paid", "partial"].includes(String(shipment.payment_status || "").toLowerCase())) {
+          await this.notificationService.notifyAdmin({
+            type: "ORDER_DELIVERY_FAILED",
+            title: "Đơn đã thanh toán cần xử lý hoàn tiền",
+            message: `Đơn ${shipment.order_code} giao thất bại sau 3 lần; cần kiểm tra và xử lý hoàn tiền riêng.`,
+            link: `#orders/${shipment.order_id}`,
+            relatedId: shipment.order_id,
+            eventKey: `shipment-delivery-refund-review:${shipment.id}`
+          }, connection);
+        }
+        processed += 1;
+      });
+    }
+    return { processed };
   }
 
   async lockShipmentOrderFirst(shipmentId, connection, shipperId = null) {
