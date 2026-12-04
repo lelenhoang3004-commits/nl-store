@@ -1,10 +1,11 @@
 import "../config/app.config.js";
-import { randomBytes, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { mkdir, writeFile, chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIETNAM_ADMINISTRATIVE_2025 } from "../../frontend/assets/data/vietnam-administrative-2025.js";
 import { createWardShipperPhone, isWardShipperPhone } from "../utils/ward-shipper-phones.js";
+import { createWardShipperLicensePlate, isWardShipperLicensePlate } from "../utils/ward-shipper-license-plates.js";
 
 const VEHICLE_MODELS = Object.freeze([
   "Honda Wave Alpha", "Honda Wave RSX", "Honda Blade 110", "Honda Future 125", "Honda Super Dream", "Honda Super Cub C125",
@@ -52,6 +53,7 @@ try {
       || String(account.provinceCode || "") !== area.provinceCode) {
       throw new Error("A generated account does not match the official ward catalog.");
     }
+    account.provinceName = area.provinceName;
     if (seenRegions.has(area.wardCode)) throw new Error("More than one generated account covers the same ward.");
     seenRegions.add(area.wardCode);
     const blankCount = [account.phone, account.vehicleType, account.vehiclePlate].filter((value) => !value).length;
@@ -61,11 +63,14 @@ try {
   const pending = accounts.filter((account) => !account.phone && !account.vehicleType && !account.vehiclePlate);
   const occupiedPhones = await loadReservedPhones(pool);
   const usedPhones = new Set(occupiedPhones);
-  const usedPlates = new Set(accounts.map((account) => account.vehiclePlate).filter(Boolean));
+  const usedPlates = new Set([
+    ...accounts.map((account) => account.vehiclePlate).filter(Boolean),
+    ...await loadReservedPlates(pool)
+  ]);
   for (const account of pending) {
     account.phone = createWardShipperPhone(usedPhones);
     account.vehicleType = VEHICLE_MODELS[randomInt(VEHICLE_MODELS.length)];
-    account.vehiclePlate = createDemoPlate(account.provinceCode, usedPlates);
+    account.vehiclePlate = createWardShipperLicensePlate(account.provinceName, usedPlates);
   }
 
   for (let start = 0; start < pending.length; start += BATCH_SIZE) {
@@ -90,11 +95,12 @@ try {
   }
 
   const verified = await loadAccounts(pool);
+  for (const account of verified) account.provinceName = expected.get(account.email)?.provinceName || "";
   if (verified.length !== expected.size || new Set(verified.map((account) => account.phone)).size !== expected.size
     || new Set(verified.map((account) => account.vehiclePlate)).size !== expected.size
     || verified.some((account) => !isWardShipperPhone(account.phone)
     || !VEHICLE_MODELS.includes(account.vehicleType)
-    || !/^DEMO-\d{1,16}-[A-F0-9]{6}$/.test(account.vehiclePlate || ""))) {
+    || !isWardShipperLicensePlate(account.vehiclePlate, account.provinceName))) {
     throw new Error("Fleet data verification failed.");
   }
   await mkdir(privateDirectory, { recursive: true });
@@ -103,7 +109,7 @@ try {
     updated: pending.length,
     totalVerified: verified.length,
     uniqueShipperPhones: new Set(verified.map((account) => account.phone)).size,
-    uniqueDemoPlates: new Set(verified.map((account) => account.vehiclePlate)).size,
+    uniqueLicensePlates: new Set(verified.map((account) => account.vehiclePlate)).size,
     generatedShipperPhonesHiddenFromCustomers: true,
     fleetFile: fleetCsvPath
   }, null, 2));
@@ -160,12 +166,14 @@ async function loadReservedPhones(pool) {
   return rows.map((row) => String(row.phone));
 }
 
-function createDemoPlate(provinceCode, used) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const plate = `DEMO-${provinceCode}-${randomBytes(3).toString("hex").toUpperCase()}`;
-    if (!used.has(plate)) { used.add(plate); return plate; }
-  }
-  throw new Error("Could not allocate a unique demo plate.");
+async function loadReservedPlates(pool) {
+  const [rows] = await pool.execute(
+    `SELECT sp.vehicle_plate
+     FROM shipper_profiles sp JOIN users u ON u.id = sp.user_id
+     WHERE sp.vehicle_plate IS NOT NULL AND u.deleted_at IS NULL AND u.email NOT LIKE ?`,
+    [`shipper-ward-%@${ACCOUNT_DOMAIN}`]
+  );
+  return rows.map((row) => String(row.vehicle_plate));
 }
 
 async function updatePhones(connection, accounts) {
@@ -198,7 +206,7 @@ async function writePrivateFile(path, contents) {
 }
 
 function toCsv(accounts) {
-  const rows = [["email", "phone", "vehicle_model", "demo_plate", "ward_code", "province_code"]];
+  const rows = [["email", "phone", "vehicle_model", "vehicle_plate", "ward_code", "province_code"]];
   for (const account of accounts) rows.push([account.email, account.phone, account.vehicleType, account.vehiclePlate, account.wardCode, account.provinceCode]);
   return `${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
