@@ -15,6 +15,7 @@
     "db:provision-ward-shippers": "node scripts/provision-ward-shippers.js --provision",
     "db:rename-ward-shippers": "node scripts/rename-ward-shippers.js",
     "db:randomize-ward-shipper-fleet": "node scripts/randomize-ward-shipper-fleet.js --apply",
+    "db:randomize-ward-shipper-phones": "node scripts/randomize-ward-shipper-phones.js",
     "db:prune-audit-logs": "node scripts/prune-audit-logs.js"
   },
   "keywords": [

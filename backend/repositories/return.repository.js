@@ -136,7 +136,8 @@ export class ReturnRepository {
   }
 
   async listTasks(requestId, connection = null) {
-    const [rows] = await exec(`SELECT t.*, COALESCE(u.full_name, u.email) AS shipper_name, u.phone AS shipper_phone
+    const [rows] = await exec(`SELECT t.*, COALESCE(u.full_name, u.email) AS shipper_name,
+        CASE WHEN u.email LIKE 'shipper-ward-%@accounts.nlstore.invalid' THEN NULL ELSE u.phone END AS shipper_phone
       FROM return_logistics_tasks t LEFT JOIN users u ON u.id = t.shipper_id WHERE t.request_id = ? ORDER BY t.id`, [requestId], connection);
     return rows.map(mapTask);
   }

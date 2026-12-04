@@ -4,6 +4,7 @@ import { mkdir, writeFile, chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIETNAM_ADMINISTRATIVE_2025 } from "../../frontend/assets/data/vietnam-administrative-2025.js";
+import { createWardShipperPhone, isWardShipperPhone } from "../utils/ward-shipper-phones.js";
 
 const VEHICLE_MODELS = Object.freeze([
   "Honda Wave Alpha", "Honda Wave RSX", "Honda Blade 110", "Honda Future 125", "Honda Super Dream", "Honda Super Cub C125",
@@ -15,7 +16,6 @@ const VEHICLE_MODELS = Object.freeze([
   "SYM Attila", "SYM Shark", "SYM Elite 50", "Kymco Like 50", "Kymco Candy Hermosa 50"
 ]);
 const ACCOUNT_DOMAIN = "accounts.nlstore.invalid";
-const PLACEHOLDER_PHONE_PREFIX = "000";
 const BATCH_SIZE = 100;
 const projectRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const privateDirectory = resolve(projectRoot, ".private");
@@ -63,7 +63,7 @@ try {
   const usedPhones = new Set(occupiedPhones);
   const usedPlates = new Set(accounts.map((account) => account.vehiclePlate).filter(Boolean));
   for (const account of pending) {
-    account.phone = createNonDialablePhone(usedPhones);
+    account.phone = createWardShipperPhone(usedPhones);
     account.vehicleType = VEHICLE_MODELS[randomInt(VEHICLE_MODELS.length)];
     account.vehiclePlate = createDemoPlate(account.provinceCode, usedPlates);
   }
@@ -92,7 +92,7 @@ try {
   const verified = await loadAccounts(pool);
   if (verified.length !== expected.size || new Set(verified.map((account) => account.phone)).size !== expected.size
     || new Set(verified.map((account) => account.vehiclePlate)).size !== expected.size
-    || verified.some((account) => !account.phone?.startsWith(PLACEHOLDER_PHONE_PREFIX)
+    || verified.some((account) => !isWardShipperPhone(account.phone)
     || !VEHICLE_MODELS.includes(account.vehicleType)
     || !/^DEMO-\d{1,16}-[A-F0-9]{6}$/.test(account.vehiclePlate || ""))) {
     throw new Error("Fleet data verification failed.");
@@ -102,9 +102,9 @@ try {
   console.log(JSON.stringify({
     updated: pending.length,
     totalVerified: verified.length,
-    uniquePhonePlaceholders: new Set(verified.map((account) => account.phone)).size,
+    uniqueShipperPhones: new Set(verified.map((account) => account.phone)).size,
     uniqueDemoPlates: new Set(verified.map((account) => account.vehiclePlate)).size,
-    customerCallsSuppressedForPlaceholderAccounts: true,
+    generatedShipperPhonesHiddenFromCustomers: true,
     fleetFile: fleetCsvPath
   }, null, 2));
 } finally {
@@ -156,16 +156,8 @@ async function loadAccounts(executor) {
 }
 
 async function loadReservedPhones(pool) {
-  const [rows] = await pool.execute("SELECT phone FROM users WHERE phone LIKE '000%' AND phone IS NOT NULL");
+  const [rows] = await pool.execute("SELECT phone FROM users WHERE phone IS NOT NULL");
   return rows.map((row) => String(row.phone));
-}
-
-function createNonDialablePhone(used) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const phone = `${PLACEHOLDER_PHONE_PREFIX}${String(randomInt(1, 10_000_000)).padStart(7, "0")}`;
-    if (!used.has(phone)) { used.add(phone); return phone; }
-  }
-  throw new Error("Could not allocate a unique synthetic phone placeholder.");
 }
 
 function createDemoPlate(provinceCode, used) {
@@ -206,7 +198,7 @@ async function writePrivateFile(path, contents) {
 }
 
 function toCsv(accounts) {
-  const rows = [["email", "phone_placeholder", "vehicle_model", "demo_plate", "ward_code", "province_code"]];
+  const rows = [["email", "phone", "vehicle_model", "demo_plate", "ward_code", "province_code"]];
   for (const account of accounts) rows.push([account.email, account.phone, account.vehicleType, account.vehiclePlate, account.wardCode, account.provinceCode]);
   return `${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}\r\n`;
 }
