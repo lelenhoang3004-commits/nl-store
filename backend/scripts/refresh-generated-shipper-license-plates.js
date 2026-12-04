@@ -3,7 +3,7 @@ import { mkdir, writeFile, chmod } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VIETNAM_ADMINISTRATIVE_2025 } from "../../frontend/assets/data/vietnam-administrative-2025.js";
-import { createWardShipperLicensePlate, isWardShipperLicensePlate } from "../utils/ward-shipper-license-plates.js";
+import { createWardShipperLicensePlate, getWardShipperPlateCodes, isWardShipperLicensePlate } from "../utils/ward-shipper-license-plates.js";
 
 const ACCOUNT_DOMAIN = "accounts.nlstore.invalid";
 const EXPECTED_ACCOUNT_COUNT = 3321;
@@ -50,8 +50,9 @@ try {
     seenWards.add(account.wardCode);
     account.provinceName = area.provinceName;
 
-    const legacyPlate = new RegExp(`^DEMO-${escapeRegExp(area.provinceCode)}-[A-F0-9]{6}$`).test(account.vehiclePlate);
-    if (!legacyPlate && !isWardShipperLicensePlate(account.vehiclePlate, area.provinceName)) {
+    const demoPlate = new RegExp(`^DEMO-${escapeRegExp(area.provinceCode)}-[A-F0-9]{6}$`).test(account.vehiclePlate);
+    const previousFormatPlate = isPreviousFormatPlate(account.vehiclePlate, area.provinceName);
+    if (!demoPlate && !previousFormatPlate && !isWardShipperLicensePlate(account.vehiclePlate, area.provinceName)) {
       throw new Error(`Unexpected plate value for ${account.email}. No plates were changed.`);
     }
   }
@@ -65,7 +66,8 @@ try {
     if (isWardShipperLicensePlate(account.vehiclePlate, account.provinceName)) usedPlates.add(account.vehiclePlate);
   }
 
-  const pending = accounts.filter((account) => account.vehiclePlate.startsWith("DEMO-"));
+  const pending = accounts.filter((account) => account.vehiclePlate.startsWith("DEMO-")
+    || isPreviousFormatPlate(account.vehiclePlate, account.provinceName));
   for (const account of pending) {
     account.previousPlate = account.vehiclePlate;
     account.vehiclePlate = createWardShipperLicensePlate(account.provinceName, usedPlates);
@@ -225,3 +227,7 @@ function toCsv(accounts) {
 
 function csvCell(value) { return `"${String(value ?? "").replace(/"/g, '""')}"`; }
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function isPreviousFormatPlate(plate, provinceName) {
+  const match = /^(\d{2})-[ABCDEFGHKLMNPSTUVXYZ]{2} \d{3}\.\d{2}$/.exec(String(plate || "").trim().toUpperCase());
+  return Boolean(match && getWardShipperPlateCodes(provinceName).includes(match[1]));
+}

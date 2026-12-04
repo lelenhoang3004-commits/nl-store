@@ -53,9 +53,9 @@ export function createWardShipperLicensePlate(provinceName, usedPlates = new Set
   const codes = getWardShipperPlateCodes(provinceName);
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const code = codes[randomInt(codes.length)];
-    const series = `${MOTORCYCLE_SERIES_LETTERS[randomInt(MOTORCYCLE_SERIES_LETTERS.length)]}${MOTORCYCLE_SERIES_LETTERS[randomInt(MOTORCYCLE_SERIES_LETTERS.length)]}`;
+    const series = MOTORCYCLE_SERIES_LETTERS[randomInt(MOTORCYCLE_SERIES_LETTERS.length)];
     const number = String(randomInt(1, 100000)).padStart(5, "0");
-    const plate = `${code}-${series} ${number.slice(0, 3)}.${number.slice(3)}`;
+    const plate = `${code}${series}-${number.slice(0, 3)}.${number.slice(3)}`;
     if (!usedPlates.has(plate)) {
       usedPlates.add(plate);
       return plate;
@@ -65,7 +65,7 @@ export function createWardShipperLicensePlate(provinceName, usedPlates = new Set
 }
 
 export function isWardShipperLicensePlate(plate, provinceName) {
-  const match = /^(\d{2})-([ABCDEFGHKLMNPSTUVXYZ]{2}) (\d{3})\.(\d{2})$/.exec(String(plate || "").trim().toUpperCase());
+  const match = /^(\d{2})([ABCDEFGHKLMNPSTUVXYZ])-(\d{3})\.(\d{2})$/.exec(String(plate || "").trim().toUpperCase());
   return Boolean(match && getWardShipperPlateCodes(provinceName).includes(match[1])
     && Number(`${match[3]}${match[4]}`) > 0);
 }
