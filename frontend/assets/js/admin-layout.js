@@ -2,7 +2,7 @@ import { confirmPresets } from "../../admin/components/confirm/confirm.js";
 import { createFooter } from "../../admin/components/footer/footer.js";
 import { createHeader, updateBreadcrumb } from "../../admin/components/header/header.js";
 import { initNotificationCenter } from "../../admin/components/notification-center/notification-center.js";
-import { createSidebar, setActiveSidebarItem, stopAdminSidebarCounts } from "../../admin/components/sidebar/sidebar.js?v=20261204-sidebar-refined-v2";
+import { createSidebar, setActiveSidebarItem, stopAdminSidebarCounts } from "../../admin/components/sidebar/sidebar.js?v=20261204-sidebar-contrast-v3";
 import { closeThemeManager, initThemeManager, isThemeManagerElement, toggleThemeManager } from "../../admin/components/theme/theme-manager.js";
 import { notifyError, notifyInfo, notifyWarning } from "./notify.js";
 import { globalErrorManager } from "../../admin/errors/index.js";

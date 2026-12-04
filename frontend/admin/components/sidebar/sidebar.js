@@ -34,7 +34,7 @@ export const adminMenuGroups = [
     label: "Tổng quan",
     items: [
       { page: "dashboard", icon: "fa-table-cells-large", label: "Bảng điều khiển", permissions: [PERMISSIONS.DASHBOARD_VIEW] },
-      { page: "reports", icon: "fa-chart-line", label: "Báo cáo và thống kê", isEmphasized: true, permissions: [PERMISSIONS.DASHBOARD_VIEW] }
+      { page: "reports", icon: "fa-chart-line", label: "Báo cáo và thống kê", permissions: [PERMISSIONS.DASHBOARD_VIEW] }
     ]
   },
   {
@@ -43,9 +43,9 @@ export const adminMenuGroups = [
     items: [
       { page: "products", icon: "fa-shirt", label: "Quản lý sản phẩm", badgeKey: "products", permissions: [PERMISSIONS.PRODUCT_VIEW] },
       { page: "inventory", icon: "fa-boxes-stacked", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] },
-      { page: "suppliers", icon: "fa-truck-field", label: "Quản lý nhà cung cấp", isEmphasized: true, permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" },
+      { page: "suppliers", icon: "fa-truck-field", label: "Quản lý nhà cung cấp", permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" },
       { page: "categories", icon: "fa-tags", label: "Quản lý danh mục", permissions: [PERMISSIONS.CATEGORY_VIEW] },
-      { page: "brands", icon: "fa-copyright", label: "Quản lý thương hiệu", isEmphasized: true, permissions: [PERMISSIONS.BRAND_VIEW] },
+      { page: "brands", icon: "fa-copyright", label: "Quản lý thương hiệu", permissions: [PERMISSIONS.BRAND_VIEW] },
       { page: "reviews", icon: "fa-star", label: "Quản lý đánh giá", permissions: [PERMISSIONS.REVIEW_MANAGE] }
     ]
   },
@@ -56,7 +56,7 @@ export const adminMenuGroups = [
       { page: "orders", icon: "fa-box-open", label: "Quản lý đơn hàng", badgeKey: "orders", permissions: [PERMISSIONS.ORDER_VIEW] },
       { page: "shipping", icon: "fa-truck-fast", label: "Quản lý vận chuyển", permissions: [PERMISSIONS.SHIPPING_VIEW] },
       { page: "payments", icon: "fa-credit-card", label: "Quản lý thanh toán", badgeKey: "payments", permissions: [PERMISSIONS.PAYMENT_VIEW] },
-      { page: "returns", icon: "fa-arrow-rotate-left", label: "Đổi trả và hoàn tiền", isEmphasized: true, permissions: [PERMISSIONS.RETURNS_VIEW] }
+      { page: "returns", icon: "fa-arrow-rotate-left", label: "Đổi trả và hoàn tiền", permissions: [PERMISSIONS.RETURNS_VIEW] }
     ]
   },
   {
@@ -65,9 +65,9 @@ export const adminMenuGroups = [
     items: [
       { page: "users", icon: "fa-users", label: "Quản lý người dùng", permissions: [PERMISSIONS.USER_VIEW] },
       { page: "vouchers", icon: "fa-ticket", label: "Quản lý mã giảm giá", permissions: [PERMISSIONS.VOUCHER_VIEW] },
-      { page: "promotions", icon: "fa-fire", label: "Quản lý khuyến mãi", isEmphasized: true, permissions: [PERMISSIONS.PROMOTION_VIEW] },
-      { page: "cms", icon: "fa-table-columns", label: "Quản lý nội dung", isEmphasized: true, permissions: [PERMISSIONS.CMS_VIEW] },
-      { page: "support", icon: "fa-headset", label: "Chăm sóc khách hàng", isEmphasized: true, permissions: [PERMISSIONS.SUPPORT_VIEW] },
+      { page: "promotions", icon: "fa-fire", label: "Quản lý khuyến mãi", permissions: [PERMISSIONS.PROMOTION_VIEW] },
+      { page: "cms", icon: "fa-table-columns", label: "Quản lý nội dung", permissions: [PERMISSIONS.CMS_VIEW] },
+      { page: "support", icon: "fa-headset", label: "Chăm sóc khách hàng", permissions: [PERMISSIONS.SUPPORT_VIEW] },
       { page: "emails", icon: "fa-envelope", label: "Đăng ký Email", badgeKey: "emails", permissions: [PERMISSIONS.EMAIL_VIEW] }
     ]
   },
@@ -75,8 +75,8 @@ export const adminMenuGroups = [
     id: "system",
     label: "Hệ thống",
     items: [
-      { page: "access-control", icon: "fa-shield-halved", label: "Quản lý phân quyền", isEmphasized: true, permissions: [PERMISSIONS.RBAC_MANAGE] },
-      { page: "audit-log", icon: "fa-clock-rotate-left", label: "Nhật ký hoạt động", isEmphasized: true, permissions: [PERMISSIONS.AUDIT_VIEW] },
+      { page: "access-control", icon: "fa-shield-halved", label: "Quản lý phân quyền", permissions: [PERMISSIONS.RBAC_MANAGE] },
+      { page: "audit-log", icon: "fa-clock-rotate-left", label: "Nhật ký hoạt động", permissions: [PERMISSIONS.AUDIT_VIEW] },
       { page: "settings", icon: "fa-gear", label: "Cài đặt", permissions: [PERMISSIONS.SETTING_VIEW] }
     ]
   }
@@ -208,7 +208,7 @@ function createMenuItem(item, activePage) {
   const meta = badge ? `<span class="nav-item-meta">${badge}</span>` : "";
 
   return `
-    <a class="nav-item${activeClass}${item.isEmphasized ? " is-emphasized" : ""}" href="#${item.page}" data-page="${item.page}" title="${item.label}">
+    <a class="nav-item${activeClass}" href="#${item.page}" data-page="${item.page}" title="${item.label}">
       <i class="fa-solid ${item.icon}" aria-hidden="true"></i>
       <span class="nav-label">${item.label}</span>
       ${meta}
