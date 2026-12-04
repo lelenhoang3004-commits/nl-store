@@ -5575,8 +5575,8 @@ function renderCustomerShipment(shipment) {
 }
 
 function shipmentEventLabel(event = {}) {
-  if (event.type === "delivery_failed") return "Giao th?t b?i sau 3 l?n ? ?ang ch? nh?n h?ng ho?n";
-  if (event.type === "customer_cancelled") return "?? h?y tr??c khi shipper l?y h?ng";
+  if (event.type === "delivery_failed") return "Giao thất bại sau 3 lần · Đang chờ nhận hàng hoàn";
+  if (event.type === "customer_cancelled") return "Đã hủy trước khi shipper lấy hàng";
   return shipmentStatusLabel(event.to);
 }
 
