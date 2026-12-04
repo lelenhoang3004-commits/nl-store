@@ -1,0 +1,489 @@
+/* Shared visual system for the newer Admin workspaces. */
+:root {
+  --feature-radius-card: 18px;
+  --feature-radius-control: 11px;
+  --feature-border: #dfe7f2;
+  --feature-shadow: 0 10px 28px rgba(22, 45, 83, 0.055);
+  --feature-shadow-hover: 0 16px 34px rgba(22, 45, 83, 0.095);
+}
+
+body.theme-dark {
+  --feature-border: rgba(148, 163, 184, 0.2);
+  --feature-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  --feature-shadow-hover: 0 16px 36px rgba(0, 0, 0, 0.3);
+}
+
+body :is(
+  .reports-page,
+  .suppliers-page,
+  .brands-page,
+  .returns-admin-page,
+  .promotions-page,
+  .cms-page,
+  .admin-support-page,
+  .admin-users-page,
+  .audit-log-page
+) {
+  width: min(100%, 1540px);
+  margin-inline: auto;
+  align-content: start;
+  gap: clamp(15px, 1.45vw, 21px);
+  color: var(--color-text);
+}
+
+body :is(
+  .reports-hero,
+  .suppliers-hero,
+  .brands-hero,
+  .returns-hero,
+  .promotions-hero,
+  .cms-hero,
+  .admin-support-hero,
+  .admin-users-hero,
+  .audit-log-heading
+) {
+  position: relative;
+  min-width: 0;
+  padding: clamp(22px, 2.15vw, 31px);
+  overflow: hidden;
+  border: 1px solid var(--feature-border);
+  border-left: 4px solid #3b82f6;
+  border-radius: 21px;
+  background:
+    radial-gradient(circle at 94% 2%, rgba(59, 130, 246, 0.11), transparent 31%),
+    linear-gradient(125deg, var(--color-card), color-mix(in srgb, var(--color-card) 91%, #eff6ff));
+  box-shadow: var(--feature-shadow);
+}
+
+body :is(
+  .reports-hero h1,
+  .suppliers-hero h1,
+  .brands-hero h1,
+  .returns-hero h1,
+  .promotions-hero h1,
+  .cms-hero h1,
+  .admin-support-hero h1,
+  .admin-users-hero h1,
+  .audit-log-heading h1
+) {
+  color: var(--color-text);
+  font-size: clamp(1.55rem, 2.15vw, 2rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.04em;
+}
+
+body :is(
+  .reports-eyebrow,
+  .suppliers-eyebrow,
+  .brands-eyebrow,
+  .returns-eyebrow,
+  .promotions-hero > div > span,
+  .cms-kicker,
+  .admin-support-hero > div > span,
+  .admin-users-eyebrow,
+  .audit-log-eyebrow
+) {
+  color: #2563eb;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+body :is(
+  .reports-hero p,
+  .suppliers-hero p,
+  .brands-hero p,
+  .returns-hero p,
+  .promotions-hero p,
+  .cms-hero p,
+  .admin-support-hero p,
+  .admin-users-hero p,
+  .audit-log-heading p
+) {
+  max-width: 760px;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+
+body :is(
+  .reports-filter-card,
+  .reports-card,
+  .reports-kpi,
+  .suppliers-stats article,
+  .suppliers-card,
+  .brands-stats article,
+  .brands-form-card,
+  .brands-catalog,
+  .returns-stats article,
+  .returns-card,
+  .promo-stats article,
+  .promo-editor,
+  .promo-campaigns,
+  .promo-card,
+  .cms-stats article,
+  .cms-editor,
+  .cms-list,
+  .cms-item,
+  .admin-support-stats article,
+  .admin-support-workspace > aside,
+  .admin-support-thread,
+  .admin-users-filters,
+  .admin-users-card,
+  .audit-log-stats article,
+  .audit-log-panel,
+  .audit-timeline-card
+) {
+  border-color: var(--feature-border);
+  border-radius: var(--feature-radius-card);
+  background-color: var(--color-card);
+  box-shadow: var(--feature-shadow);
+}
+
+body :is(
+  .reports-kpi,
+  .suppliers-stats article,
+  .brands-stats article,
+  .returns-stats article,
+  .promo-stats article,
+  .cms-stats article,
+  .admin-support-stats article,
+  .audit-log-stats article
+) {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+body :is(
+  .reports-kpi,
+  .suppliers-stats article,
+  .brands-stats article,
+  .returns-stats article,
+  .promo-stats article,
+  .cms-stats article,
+  .admin-support-stats article,
+  .audit-log-stats article
+):hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-primary) 25%, var(--feature-border));
+  box-shadow: var(--feature-shadow-hover);
+}
+
+body :is(
+  .reports-card-heading h2,
+  .suppliers-list-heading h2,
+  .brands-form-heading h2,
+  .returns-list-header h2,
+  .promo-editor h2,
+  .cms-editor h2,
+  .admin-support-thread-header h2,
+  .audit-timeline-card h3
+) {
+  color: var(--color-text);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+body :is(
+  .reports-page,
+  .suppliers-page,
+  .brands-page,
+  .returns-admin-page,
+  .promotions-page,
+  .cms-page,
+  .admin-support-page,
+  .admin-users-page,
+  .audit-log-page
+) :is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+  select,
+  textarea
+) {
+  min-height: 40px;
+  border: 1px solid var(--feature-border);
+  border-radius: var(--feature-radius-control);
+  color: var(--color-text);
+  background-color: var(--color-card);
+  font-family: var(--admin-font-family);
+  font-size: 0.78rem;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+body :is(
+  .reports-page,
+  .suppliers-page,
+  .brands-page,
+  .returns-admin-page,
+  .promotions-page,
+  .cms-page,
+  .admin-support-page,
+  .admin-users-page,
+  .audit-log-page
+) :is(input, select, textarea):focus-visible {
+  border-color: #5b8ff0;
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+}
+
+body :is(.reports-page, .suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page, .admin-users-page, .audit-log-page) input::placeholder,
+body :is(.reports-page, .suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page, .admin-users-page, .audit-log-page) textarea::placeholder {
+  color: #8795aa;
+  opacity: 1;
+}
+
+body :is(
+  .suppliers-table,
+  .returns-table,
+  .admin-users-table,
+  .supplier-detail-table
+) {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+body :is(.suppliers-table, .returns-table, .admin-users-table, .supplier-detail-table) th {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--feature-border);
+  color: var(--color-muted);
+  background: color-mix(in srgb, var(--color-card) 92%, #eff4fb);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.045em;
+}
+
+body :is(.suppliers-table, .returns-table, .admin-users-table, .supplier-detail-table) td {
+  padding: 12px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--feature-border) 72%, transparent);
+  color: var(--color-text-soft);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+body :is(.suppliers-table, .returns-table, .admin-users-table) tbody tr {
+  transition: background-color 150ms ease;
+}
+
+body :is(.suppliers-table, .returns-table, .admin-users-table) tbody tr:hover {
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-card));
+}
+
+body :is(.suppliers-table td strong, .returns-table td strong, .admin-users-table td strong) {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+body :is(.supplier-modal, .returns-modal, .admin-users-modal-dialog) {
+  border: 1px solid var(--feature-border);
+  border-radius: 20px;
+  background: var(--color-card);
+  color: var(--color-text);
+  box-shadow: 0 28px 80px rgba(15, 35, 70, 0.22);
+}
+
+body :is(.supplier-modal, .returns-modal, .admin-users-modal-dialog) :is(h2, h3, strong) {
+  color: var(--color-text);
+}
+
+body :is(.supplier-modal, .returns-modal, .admin-users-modal-dialog) :is(label, small, p) {
+  color: var(--color-text-soft);
+}
+
+body :is(.reports-button-primary, .suppliers-primary, .brands-primary, .promotions-hero > button, .cms-hero > button) {
+  min-height: 43px;
+  padding-inline: 17px;
+  border: 1px solid #2563eb;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(125deg, #2563eb, #0f8fc5);
+  box-shadow: 0 9px 20px rgba(37, 99, 235, 0.18);
+  font-size: 0.78rem;
+  font-weight: 750;
+  transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease;
+}
+
+body :is(.reports-button-primary, .suppliers-primary, .brands-primary, .promotions-hero > button, .cms-hero > button):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 13px 24px rgba(37, 99, 235, 0.24);
+  filter: saturate(1.06);
+}
+
+body :is(.reports-button-secondary, .suppliers-secondary, .brands-secondary, .cms-form-actions .cms-secondary, .reports-status button) {
+  min-height: 40px;
+  padding-inline: 14px;
+  border: 1px solid var(--feature-border);
+  border-radius: 11px;
+  color: var(--color-text-soft);
+  background: var(--color-card);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+body :is(.reports-button, .suppliers-primary, .suppliers-secondary, .brands-primary, .brands-secondary, .brand-toggle, .returns-refresh, .returns-filters > button, .promo-editor button, .promo-card button, .cms-hero button, .cms-form-actions button, .cms-preview-tools button, .admin-support-page button, .admin-users-page button, .audit-log-page button) {
+  font-family: var(--admin-font-family);
+  cursor: pointer;
+  transition: transform 150ms ease, border-color 150ms ease, color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+body :is(.reports-button, .suppliers-primary, .suppliers-secondary, .brands-primary, .brands-secondary, .brand-toggle, .returns-refresh, .returns-filters > button, .promo-editor button, .promo-card button, .cms-hero button, .cms-form-actions button, .cms-preview-tools button, .admin-support-page button, .admin-users-page button, .audit-log-page button):focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.22);
+  outline-offset: 2px;
+}
+
+body.theme-dark :is(
+  .suppliers-hero,
+  .brands-hero,
+  .returns-hero,
+  .promotions-hero,
+  .cms-hero,
+  .admin-support-hero,
+  .suppliers-stats article,
+  .suppliers-card,
+  .brands-stats article,
+  .brands-form-card,
+  .brands-catalog,
+  .returns-stats article,
+  .returns-card,
+  .promo-stats article,
+  .promo-editor,
+  .promo-campaigns,
+  .promo-card,
+  .cms-stats article,
+  .cms-editor,
+  .cms-list,
+  .cms-item,
+  .admin-support-stats article,
+  .admin-support-workspace > aside,
+  .admin-support-thread
+) {
+  border-color: var(--feature-border);
+  background: var(--color-card);
+  box-shadow: var(--feature-shadow);
+}
+
+body.theme-dark :is(.suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page) {
+  color: var(--color-text);
+}
+
+body.theme-dark :is(.suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page) :is(h1, h2, h3, strong, td, th) {
+  color: var(--color-text);
+}
+
+body.theme-dark :is(.suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page) :is(p, small, em, time, label) {
+  color: var(--color-muted);
+}
+
+body.theme-dark :is(
+  .suppliers-hero h1,
+  .suppliers-list-heading h2,
+  .suppliers-table td strong,
+  .brands-hero h1,
+  .brands-form-heading h2,
+  .returns-hero h1,
+  .returns-list-header h2,
+  .promotions-hero h1,
+  .promo-editor h2,
+  .cms-hero h1,
+  .cms-editor h2,
+  .cms-item-main h2,
+  .admin-support-hero h1,
+  .admin-support-row > strong,
+  .admin-support-thread-header h2
+) {
+  color: var(--color-text);
+}
+
+body.theme-dark :is(
+  .suppliers-hero p,
+  .suppliers-list-heading p,
+  .suppliers-stats small,
+  .suppliers-stats em,
+  .suppliers-table td,
+  .brands-hero p,
+  .returns-hero p,
+  .returns-list-header p,
+  .promotions-hero p,
+  .cms-hero p,
+  .cms-item-main p,
+  .admin-support-hero p,
+  .admin-support-row time,
+  .admin-support-row > span,
+  .admin-support-message p
+) {
+  color: var(--color-muted);
+}
+
+body.theme-dark :is(.suppliers-table th, .returns-table th, .admin-users-table th) {
+  color: #cbd5e1;
+  background: #172235;
+}
+
+body.theme-dark :is(.suppliers-table td, .returns-table td, .admin-users-table td) {
+  color: #cbd5e1;
+}
+
+body.theme-dark :is(
+  .suppliers-page,
+  .brands-page,
+  .returns-admin-page,
+  .promotions-page,
+  .cms-page,
+  .admin-support-page,
+  .admin-users-page,
+  .audit-log-page
+) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]), select, textarea) {
+  border-color: var(--feature-border);
+  color: var(--color-text);
+  background-color: #0f172a;
+}
+
+body.theme-dark :is(.admin-support-filters, .admin-support-thread-settings, .admin-users-modal-dialog footer, .cms-item-image) {
+  border-color: var(--feature-border);
+  background: #172235;
+}
+
+body.theme-dark :is(.supplier-note, .supplier-inline-form, .supplier-catalog-row, .supplier-receipt-total) {
+  border-color: var(--feature-border);
+  color: var(--color-text-soft);
+  background: #172235;
+}
+
+body.theme-dark :is(.admin-support-row, .admin-support-thread-messages, .admin-support-message, .admin-support-thread > form, .cms-toolbar) {
+  border-color: var(--feature-border);
+  background: var(--color-card);
+  color: var(--color-text);
+}
+
+body.theme-dark :is(.admin-support-row:hover, .admin-support-row.is-active, .admin-support-message.is-customer) {
+  background: #172a47;
+}
+
+@media (max-width: 900px) {
+  body :is(.suppliers-hero, .brands-hero, .returns-hero, .promotions-hero, .cms-hero, .admin-support-hero, .admin-users-hero, .audit-log-heading) {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  body :is(.reports-page, .suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page, .admin-users-page, .audit-log-page) {
+    gap: 14px;
+  }
+
+  body :is(.reports-hero, .suppliers-hero, .brands-hero, .returns-hero, .promotions-hero, .cms-hero, .admin-support-hero, .admin-users-hero, .audit-log-heading) {
+    padding: 19px;
+    border-radius: 17px;
+  }
+
+  body :is(.reports-hero, .suppliers-hero, .brands-hero, .returns-hero, .promotions-hero, .cms-hero, .admin-support-hero, .admin-users-hero) {
+    flex-direction: column;
+  }
+
+  body :is(.reports-hero h1, .suppliers-hero h1, .brands-hero h1, .returns-hero h1, .promotions-hero h1, .cms-hero h1, .admin-support-hero h1, .admin-users-hero h1, .audit-log-heading h1) {
+    font-size: 1.45rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body :is(.reports-page, .suppliers-page, .brands-page, .returns-admin-page, .promotions-page, .cms-page, .admin-support-page, .admin-users-page, .audit-log-page) :is(.reports-kpi, .suppliers-stats article, .brands-stats article, .returns-stats article, .promo-stats article, .cms-stats article, .admin-support-stats article, .audit-log-stats article, button, input, select, textarea) {
+    transition: none;
+  }
+}
