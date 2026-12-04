@@ -22,6 +22,7 @@ const DEFAULT_SUGGESTIONS = [
   "Thời gian giao hàng",
   "Liên hệ hỗ trợ"
 ];
+const COLLAPSED_SUGGESTION_COUNT = 4;
 const WELCOME_MESSAGE = "Xin chào! Tôi là trợ lý của N&L Store. Tôi có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
 
 let chatbotState = {
@@ -80,7 +81,7 @@ function createChatbotHtml() {
       <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Trợ lý N&L Store">
         <header class="nl-chatbot-header">
           <div class="nl-chatbot-avatar"><span class="nl-chatbot-online-dot" aria-hidden="true"></span>${avatarImage()}</div>
-          <div class="nl-chatbot-title"><strong>N&amp;L AI Assistant</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Trợ lý mua sắm</span></div>
+          <div class="nl-chatbot-title"><strong>N&amp;L AI Assistant</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
           <button class="nl-chatbot-new" type="button" data-chatbot-clear aria-label="Tạo cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
           <button class="nl-chatbot-reset" type="button" data-chatbot-reset aria-label="Đưa chatbot về vị trí mặc định"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></button>
           <button class="nl-chatbot-close" type="button" data-chatbot-close aria-label="Đóng chatbot"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -91,7 +92,6 @@ function createChatbotHtml() {
           <form class="nl-chatbot-form" data-chatbot-form>
             <textarea class="nl-chatbot-input" data-chatbot-input maxlength="1000" rows="1" placeholder="Nhập câu hỏi của bạn..." aria-label="Nội dung tin nhắn"></textarea>
             <span class="nl-chatbot-actions"><button class="nl-chatbot-send" type="submit" data-chatbot-send aria-label="Gửi tin nhắn"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i></button><button class="nl-chatbot-stop" type="button" data-chatbot-stop aria-label="Dừng câu trả lời"><i class="fa-solid fa-stop" aria-hidden="true"></i></button></span>
-            <span class="nl-chatbot-clear-hint">Lịch sử được lưu trên thiết bị này</span>
           </form>
         </div>
       </div>
@@ -475,9 +475,9 @@ function renderSuggestions(suggestions = null) {
   if (!target) return;
   if (Array.isArray(suggestions)) chatbotState.currentSuggestions = suggestions;
   const items = uniqueSuggestions(chatbotState.currentSuggestions).slice(0, 12);
-  const visibleItems = chatbotState.suggestionsExpanded ? items : items.slice(0, 6);
-  const moreButton = items.length > 6
-    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more>${chatbotState.suggestionsExpanded ? "Thu gọn" : "Xem thêm"}</button>`
+  const visibleItems = chatbotState.suggestionsExpanded ? items : items.slice(0, COLLAPSED_SUGGESTION_COUNT);
+  const moreButton = items.length > COLLAPSED_SUGGESTION_COUNT
+    ? `<button class="nl-chatbot-suggestion is-more" type="button" data-chatbot-more aria-expanded="${chatbotState.suggestionsExpanded}" aria-label="${chatbotState.suggestionsExpanded ? "Thu gọn gợi ý" : `Xem thêm ${items.length - COLLAPSED_SUGGESTION_COUNT} gợi ý`}"><span>${chatbotState.suggestionsExpanded ? "Thu gọn" : `Xem thêm ${items.length - COLLAPSED_SUGGESTION_COUNT} gợi ý`}</span><i class="fa-solid ${chatbotState.suggestionsExpanded ? "fa-chevron-up" : "fa-chevron-down"}" aria-hidden="true"></i></button>`
     : "";
   target.innerHTML = visibleItems.map(createSuggestionButton).join("") + moreButton;
 }
