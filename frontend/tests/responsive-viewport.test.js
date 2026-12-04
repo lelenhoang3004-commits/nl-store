@@ -104,6 +104,17 @@ test("customer layout reflows after portrait-to-landscape resize", async () => {
   }
 });
 
+test("store root takes visitors to the customer storefront", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+    await page.waitForURL((url) => url.pathname === "/customer/", { timeout: 5_000 });
+    assert.equal(new URL(page.url()).pathname, "/customer/");
+  } finally {
+    await page.close();
+  }
+});
+
 test("authenticated admin pages stay within the viewport from phone to desktop", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
