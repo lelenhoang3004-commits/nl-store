@@ -367,7 +367,7 @@ export class CartService extends BaseService {
 
       const subtotal = selectedItems.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
       const voucherResult = normalizedPayload.voucherCode
-        ? await this.voucherService.validateVoucher({ code: normalizedPayload.voucherCode, orderTotal: subtotal }, { connection, forUpdate: true })
+        ? await this.voucherService.validateVoucher({ code: normalizedPayload.voucherCode, orderTotal: subtotal, userId }, { connection, forUpdate: true })
         : null;
       if (voucherResult?.voucher?.id) await this.rewardsService?.assertTierVoucherAllowed(userId, voucherResult.voucher.id, connection);
       const discountTotal = voucherResult ? Number(voucherResult.discountAmount || 0) : 0;
@@ -375,7 +375,7 @@ export class CartService extends BaseService {
         ? await this.rewardsService.reserveCheckout(userId, { requestedPoints: normalizedPayload.loyaltyPoints, eligibleMerchandiseAmount: Math.max(0, subtotal - discountTotal), connection })
         : { requestedPoints: 0, discountAmount: 0, eligibleAmount: Math.max(0, subtotal - discountTotal), earnedPoints: 0, policySnapshot: null };
       const orderDiscountTotal = discountTotal + Number(loyalty.discountAmount || 0);
-      const totals = calculateCheckoutTotals({ subtotal, discountTotal: orderDiscountTotal });
+      const totals = calculateCheckoutTotals({ subtotal, discountTotal: orderDiscountTotal, shippingDiscountPercent: loyalty.shippingDiscountPercent || 0 });
       const shippingFee = totals.shippingFee;
       const taxTotal = totals.taxTotal;
       const grandTotal = totals.grandTotal;
@@ -970,12 +970,14 @@ export class CartService extends BaseService {
 }
 
 
-export function calculateCheckoutTotals({ subtotal = 0, discountTotal = 0 } = {}) {
+export function calculateCheckoutTotals({ subtotal = 0, discountTotal = 0, shippingDiscountPercent = 0 } = {}) {
   const normalizedSubtotal = Math.max(Math.round(Number(subtotal || 0)), 0);
   const normalizedDiscount = Math.min(Math.max(Math.round(Number(discountTotal || 0)), 0), normalizedSubtotal);
   const eligibleAmount = Math.max(normalizedSubtotal - normalizedDiscount, 0);
   const taxTotal = Math.round(eligibleAmount - eligibleAmount / 1.1);
-  const shippingFee = eligibleAmount > 0 && eligibleAmount >= 500000 ? 0 : eligibleAmount > 0 ? 30000 : 0;
+  const baseShippingFee = eligibleAmount > 0 && eligibleAmount >= 500000 ? 0 : eligibleAmount > 0 ? 30000 : 0;
+  const shippingRate = Number.isFinite(Number(shippingDiscountPercent)) ? Math.min(100, Math.max(0, Number(shippingDiscountPercent))) : 0;
+  const shippingFee = Math.max(0, baseShippingFee - Math.round(baseShippingFee * shippingRate / 100));
   const grandTotal = eligibleAmount + shippingFee;
 
   return {

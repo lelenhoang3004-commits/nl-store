@@ -66,6 +66,43 @@ test("checkout preview calculates the cap, discount, and projected earn from cur
   assert.equal(preview.projectedEarnPoints, 9);
 });
 
+test("checkout preview returns the shipping benefit from the current member tier", async () => {
+  const silverPolicy = { ...policy, tiers: policy.tiers.map((tier) => ({ ...tier, shippingDiscountPercent: tier.tierCode === "silver" ? 25 : 0 })) };
+  const { service } = fixture({ account: { tier_code: "silver", available_points: 0 } });
+  service.repository.getPolicy = async () => silverPolicy;
+  const preview = await service.previewCheckout(17, 100_000, 0);
+  assert.equal(preview.shippingDiscountPercent, 25);
+});
+
+test("birthday preference stores only a valid month and day and can be removed", async () => {
+  const { service, state } = fixture();
+  const saved = await service.saveBirthday(17, { month: 2, day: 29 });
+  assert.deepEqual(saved, { month: 2, day: 29, consented: true });
+  assert.equal(state.account.birthday_month, 2);
+  assert.equal(state.account.birthday_day, 29);
+  await assert.rejects(service.saveBirthday(17, { month: 4, day: 31 }), { code: "REWARDS_BIRTHDAY_INVALID" });
+  assert.deepEqual(await service.saveBirthday(17, { month: null, day: null }), { month: null, day: null, consented: false });
+  assert.equal(state.account.birthday_month, null);
+  assert.equal(state.account.birthday_day, null);
+});
+
+test("birthday voucher is issued once for the opted-in customer during their birthday month", async () => {
+  const { service, state, connection } = fixture();
+  service.getVietnamCalendarParts = () => ({ year: 2026, month: 12 });
+  let issueArgs;
+  service.repository.hasBirthdayVoucher = async () => null;
+  service.repository.issueBirthdayVoucher = async (args) => { issueArgs = args; return { id: 91, code: args.code, name: "Quà sinh nhật" }; };
+  service.notificationService = { notifyCustomer: async () => {} };
+  const vouchers = await service.ensureBirthdayVoucher({ user_id: 17, birthday_month: 12, birthday_day: 5 }, { isEnabled: true, birthdayVoucherTemplateId: 4, birthdayVoucherValidDays: 30 }, connection);
+  assert.equal(vouchers.length, 1);
+  assert.equal(issueArgs.userId, 17);
+  assert.equal(issueArgs.year, 2026);
+  assert.equal(issueArgs.templateId, 4);
+  assert.equal(issueArgs.validDays, 30);
+  assert.match(issueArgs.code, /^NLB20261217[A-F0-9]{8}$/);
+  assert.equal(state.calls.some(([name]) => name === "insertLedger"), false);
+});
+
 test("checkout rejects points beyond the configured per-order redemption cap", async () => {
   const { service } = fixture({ account: { available_points: 500 } });
   await assert.rejects(

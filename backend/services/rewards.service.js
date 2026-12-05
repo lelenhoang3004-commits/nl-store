@@ -29,17 +29,20 @@ export class RewardsService {
       const [expiringRows] = await connection.execute(`SELECT COALESCE(SUM(remaining_points),0) AS points, MIN(expires_at) AS next_expiry
         FROM loyalty_points_ledger WHERE user_id=? AND status='posted' AND remaining_points>0 AND expires_at > CURRENT_TIMESTAMP AND expires_at <= DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 30 DAY)`, [userId]);
       const ledger = await this.repository.getLedger(userId, { page, limit }, connection);
+      const birthdayVouchers = await this.ensureBirthdayVoucher(refreshed, policy.settings, connection);
       return {
         account: {
           tier: tier?.tierCode || "member", tierName: tier?.displayName || "Member",
           lifetimeSpend: Number(refreshed.lifetime_spend || 0), availablePoints: Number(refreshed.available_points || 0),
           pendingPoints: Number(refreshed.pending_points || 0), pointsDebt: Number(refreshed.points_debt || 0),
           pointsExpiringSoon: Number(expiringRows[0]?.points || 0), nextExpiryAt: expiringRows[0]?.next_expiry || null,
+          birthdayMonth: refreshed.birthday_month == null ? null : Number(refreshed.birthday_month),
+          birthdayDay: refreshed.birthday_day == null ? null : Number(refreshed.birthday_day),
           nextTier: nextTier ? { tier: nextTier.tierCode, name: nextTier.displayName, minimumSpend: nextTier.minimumSpend, remainingSpend: Math.max(0, nextTier.minimumSpend - Number(refreshed.lifetime_spend || 0)) } : null,
           progressPercent: nextTier ? Math.min(100, Math.round(Number(refreshed.lifetime_spend || 0) / nextTier.minimumSpend * 100)) : 100
         },
         policy,
-        vouchers: await this.repository.listTierVouchers(tier?.tierCode || "member", connection),
+        vouchers: [...await this.repository.listTierVouchers(tier?.tierCode || "member", connection), ...birthdayVouchers],
         ledger: { ...ledger, pagination: { page, limit, total: ledger.total, pages: Math.ceil(ledger.total / limit) } }
       };
     });
@@ -67,6 +70,7 @@ export class RewardsService {
         maxDiscountVnd: maxPoints * settings.pointValueVnd, pointValueVnd: settings.pointValueVnd,
         maxRedemptionPercent: settings.maxRedemptionPercent, isEnabled: settings.isEnabled,
         tierCode: tier?.tierCode || "member", earnRatePercent: Number(tier?.earnRatePercent || 0),
+        shippingDiscountPercent: settings.isEnabled ? Number(tier?.shippingDiscountPercent || 0) : 0,
         projectedEarnPoints, appliedPoints, projectedEligibleAmount
       };
     });
@@ -112,9 +116,11 @@ export class RewardsService {
       discountAmount,
       eligibleAmount,
       earnedPoints,
+      shippingDiscountPercent: settings.isEnabled ? Number(tier?.shippingDiscountPercent || 0) : 0,
       policySnapshot: {
         tierCode: tier?.tierCode || "member", tierName: tier?.displayName || "Member",
         earnRatePercent: Number(tier?.earnRatePercent || 0), pointValueVnd: settings.pointValueVnd,
+        shippingDiscountPercent: settings.isEnabled ? Number(tier?.shippingDiscountPercent || 0) : 0,
         maxRedemptionPercent: settings.maxRedemptionPercent, pointExpiryDays: settings.pointExpiryDays,
         eligibleAmount, redeemedPoints: requested, redemptionDiscountAmount: discountAmount
       }
@@ -233,6 +239,61 @@ export class RewardsService {
     return { ...stats, policy, tierVouchers, vouchers };
   }
 
+  async saveBirthday(userIdValue, payload = {}) {
+    const userId = positiveInt(userIdValue, 1, Number.MAX_SAFE_INTEGER, 0);
+    const rawMonth = payload.month;
+    const rawDay = payload.day;
+    const clearing = [null, "", undefined].includes(rawMonth) && [null, "", undefined].includes(rawDay);
+    let month = null;
+    let day = null;
+    if (!clearing) {
+      month = positiveInt(rawMonth, 1, 12, 0);
+      day = positiveInt(rawDay, 1, 31, 0);
+      if (!month || !day || day > new Date(Date.UTC(2000, month, 0)).getUTCDate()) {
+        throw new AppError("Tháng và ngày sinh chưa hợp lệ.", 422, "REWARDS_BIRTHDAY_INVALID");
+      }
+    }
+    await this.transactionRunner(async (connection) => {
+      const account = await this.repository.getAccount(userId, connection, true);
+      if (!account) throw new AppError("Không tìm thấy tài khoản thành viên.", 404, "REWARDS_MEMBER_NOT_FOUND");
+      await this.repository.updateAccount(userId, { birthday_month: month, birthday_day: day }, connection);
+    });
+    return { month, day, consented: !clearing };
+  }
+
+  async ensureBirthdayVoucher(account, settings, connection) {
+    const month = Number(account?.birthday_month || 0);
+    const day = Number(account?.birthday_day || 0);
+    const templateId = Number(settings?.birthdayVoucherTemplateId || 0);
+    if (!month || !day) return [];
+    if (!settings?.isEnabled || !templateId) return this.repository.listBirthdayVouchers(Number(account.user_id), connection);
+    const today = this.getVietnamCalendarParts();
+    if (month !== Number(today?.month)) return this.repository.listBirthdayVouchers(Number(account.user_id), connection);
+    const year = Number(today.year);
+    if (await this.repository.hasBirthdayVoucher(Number(account.user_id), year, connection)) {
+      return this.repository.listBirthdayVouchers(Number(account.user_id), connection);
+    }
+    const code = `NLB${year}${String(month).padStart(2, "0")}${Number(account.user_id)}${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`.slice(0, 40);
+    const voucher = await this.repository.issueBirthdayVoucher({ userId: Number(account.user_id), year, code, templateId, validDays: positiveInt(settings.birthdayVoucherValidDays, 1, 60, 30) }, connection);
+    if (voucher) {
+      await this.notificationService?.notifyCustomer(Number(account.user_id), {
+        type: "MEMBERSHIP_BIRTHDAY_VOUCHER",
+        title: "Quà sinh nhật N&L Rewards đã sẵn sàng",
+        message: "Mã ưu đãi sinh nhật đã được thêm vào ví N&L Rewards của bạn.",
+        link: "#rewards",
+        relatedId: voucher.id,
+        eventKey: `rewards-birthday:${account.user_id}:${year}`
+      }, connection);
+      return [voucher];
+    }
+    return [];
+  }
+
+  getVietnamCalendarParts(now = new Date()) {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "numeric" }).formatToParts(now);
+    return { year: Number(parts.find((part) => part.type === "year")?.value), month: Number(parts.find((part) => part.type === "month")?.value) };
+  }
+
   async adminListMembers(query = {}) {
     const page = positiveInt(query.page, 1, 100000, 1);
     const limit = positiveInt(query.limit, 1, 100, 20);
@@ -274,6 +335,9 @@ export class RewardsService {
     const tiersInput = Array.isArray(payload.tiers) ? payload.tiers : [];
     const policy = await this.transactionRunner(async (connection) => {
       const current = await this.repository.getPolicy(connection);
+      if (settings.birthdayVoucherTemplateId && !await this.repository.isActiveVoucher(settings.birthdayVoucherTemplateId, connection)) {
+        throw new AppError("Voucher sinh nhật phải đang hoạt động.", 422, "REWARDS_BIRTHDAY_VOUCHER_INVALID");
+      }
       const tiers = current.tiers.map((tier) => {
         const update = tiersInput.find((item) => String(item.tierCode || "").toLowerCase() === tier.tierCode);
         return update ? normalizeTierInput(tier.tierCode, update, tier) : tier;
@@ -287,7 +351,7 @@ export class RewardsService {
         const tier = resolveTier(activePolicy.tiers, Number(account.lifetime_spend || 0));
         await this.repository.updateAccount(Number(account.user_id), { tier_code: tier?.tierCode || "member" }, connection);
       }
-      await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "rewards", action: "rewards.policy_update", entityType: "policy", entityId: "nl-rewards", summary: "Admin đã cập nhật chính sách thành viên và tích điểm.", changes: { settings, tiers: tiers.map(({ tierCode, minimumSpend, earnRatePercent, isActive }) => ({ tierCode, minimumSpend, earnRatePercent, isActive })) } }, connection);
+      await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "rewards", action: "rewards.policy_update", entityType: "policy", entityId: "nl-rewards", summary: "Admin đã cập nhật chính sách thành viên và tích điểm.", changes: { settings, tiers: tiers.map(({ tierCode, minimumSpend, earnRatePercent, shippingDiscountPercent, isActive }) => ({ tierCode, minimumSpend, earnRatePercent, shippingDiscountPercent, isActive })) } }, connection);
       return this.repository.getPolicy(connection);
     });
     return policy;
@@ -349,8 +413,8 @@ function safeMoney(value) { const n = Number(value); return Number.isFinite(n) ?
 function positiveInt(value, min, max, fallback) { const n = Number(value); return Number.isSafeInteger(n) && n >= min && n <= max ? n : fallback; }
 function resolveTier(tiers, spend) { return [...tiers].filter((tier) => tier.isActive && tier.minimumSpend <= spend).sort((a, b) => b.minimumSpend - a.minimumSpend)[0] || tiers.find((tier) => tier.tierCode === "member"); }
 function normalizeTier(value) { const tier = String(value || "").trim().toLowerCase(); if (!TIER_CODES.has(tier)) throw new AppError("Hạng thành viên không hợp lệ.", 422, "REWARDS_TIER_INVALID"); return tier; }
-function normalizeSettings(value) { const pointValueVnd = positiveInt(value.pointValueVnd, 1, 1000000, 100); const maxRedemptionPercent = Number(value.maxRedemptionPercent); const pointExpiryDays = positiveInt(value.pointExpiryDays, 1, 3650, 365); if (!Number.isFinite(maxRedemptionPercent) || maxRedemptionPercent < 1 || maxRedemptionPercent > 100) throw new AppError("Giới hạn dùng điểm phải từ 1% đến 100%.", 422, "REWARDS_POLICY_INVALID"); return { isEnabled: value.isEnabled !== false, pointValueVnd, maxRedemptionPercent, pointExpiryDays }; }
-function normalizeTierInput(code, value, current) { const minimumSpend = safeMoney(value.minimumSpend); const earnRatePercent = Number(value.earnRatePercent); const displayName = String(value.displayName || current.displayName).trim().slice(0, 40); const perks = Array.isArray(value.perks) ? value.perks.map((item) => String(item).trim().slice(0, 140)).filter(Boolean).slice(0, 12) : current.perks; if (!displayName || !Number.isFinite(earnRatePercent) || earnRatePercent < 0 || earnRatePercent > 100) throw new AppError("Thông tin hạng thành viên chưa hợp lệ.", 422, "REWARDS_TIER_INVALID"); return { ...current, tierCode: code, displayName, minimumSpend, earnRatePercent, perks, isActive: code === "member" ? true : value.isActive !== false }; }
+function normalizeSettings(value) { const pointValueVnd = positiveInt(value.pointValueVnd, 1, 1000000, 100); const maxRedemptionPercent = Number(value.maxRedemptionPercent); const pointExpiryDays = positiveInt(value.pointExpiryDays, 1, 3650, 365); const birthdayVoucherTemplateId = value.birthdayVoucherTemplateId == null || value.birthdayVoucherTemplateId === "" ? null : positiveInt(value.birthdayVoucherTemplateId, 1, Number.MAX_SAFE_INTEGER, 0); const birthdayVoucherValidDays = positiveInt(value.birthdayVoucherValidDays, 1, 60, 30); if (!Number.isFinite(maxRedemptionPercent) || maxRedemptionPercent < 1 || maxRedemptionPercent > 100 || (value.birthdayVoucherTemplateId != null && value.birthdayVoucherTemplateId !== "" && !birthdayVoucherTemplateId)) throw new AppError("Chính sách Rewards chưa hợp lệ.", 422, "REWARDS_POLICY_INVALID"); return { isEnabled: value.isEnabled !== false, pointValueVnd, maxRedemptionPercent, pointExpiryDays, birthdayVoucherTemplateId, birthdayVoucherValidDays }; }
+function normalizeTierInput(code, value, current) { const minimumSpend = safeMoney(value.minimumSpend); const earnRatePercent = Number(value.earnRatePercent); const shippingDiscountPercent = Number(value.shippingDiscountPercent ?? current.shippingDiscountPercent ?? 0); const displayName = String(value.displayName || current.displayName).trim().slice(0, 40); const perks = Array.isArray(value.perks) ? value.perks.map((item) => String(item).trim().slice(0, 140)).filter(Boolean).slice(0, 12) : current.perks; if (!displayName || !Number.isFinite(earnRatePercent) || earnRatePercent < 0 || earnRatePercent > 100 || !Number.isFinite(shippingDiscountPercent) || shippingDiscountPercent < 0 || shippingDiscountPercent > 100) throw new AppError("Thông tin hạng thành viên chưa hợp lệ.", 422, "REWARDS_TIER_INVALID"); return { ...current, tierCode: code, displayName, minimumSpend, earnRatePercent, shippingDiscountPercent, perks, isActive: code === "member" ? true : value.isActive !== false }; }
 function validateTierThresholds(tiers) { const codes = ["member", "silver", "gold", "diamond"]; const ordered = codes.map((code) => tiers.find((tier) => tier.tierCode === code)); if (ordered.some((tier) => !tier) || ordered[0].minimumSpend !== 0 || ordered.slice(1).some((tier, index) => !tier.isActive || tier.minimumSpend <= ordered[index].minimumSpend)) throw new AppError("Ngưỡng hạng phải tăng dần; Member luôn bắt đầu từ 0đ.", 422, "REWARDS_TIER_THRESHOLDS_INVALID"); }
 function parseJson(value) { if (!value) return null; if (typeof value === "object") return value; try { return JSON.parse(value); } catch { return null; } }
 function mapMember(row = {}) { return { userId: Number(row.id), name: row.full_name, email: row.email, phone: row.phone, tierCode: row.tier_code, lifetimeSpend: Number(row.lifetime_spend || 0), availablePoints: Number(row.available_points || 0), pendingPoints: Number(row.pending_points || 0), pointsDebt: Number(row.points_debt || 0) }; }

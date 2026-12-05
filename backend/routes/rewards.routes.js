@@ -9,4 +9,5 @@ const controller = new RewardsController();
 router.use(authenticate, authorize({ roles: [AUTH_ROLES.CUSTOMER] }));
 router.get("/me", controller.customerWallet);
 router.get("/checkout-options", controller.checkoutPreview);
+router.put("/birthday", controller.saveBirthday);
 export default router;

@@ -7,8 +7,8 @@ export class RewardsRepository {
 
   async getPolicy(connection = null) {
     const executor = this.executor(connection);
-    const [[settings]] = await executor.execute(`SELECT is_enabled, point_value_vnd, max_redemption_percent, point_expiry_days, updated_at FROM loyalty_settings WHERE id = 1`);
-    const [tiers] = await executor.execute(`SELECT tier_code, display_name, minimum_spend, earn_rate_percent, perks_json, sort_order, is_active FROM loyalty_tiers ORDER BY sort_order, minimum_spend`);
+    const [[settings]] = await executor.execute(`SELECT is_enabled, point_value_vnd, max_redemption_percent, point_expiry_days, birthday_voucher_template_id, birthday_voucher_valid_days, updated_at FROM loyalty_settings WHERE id = 1`);
+    const [tiers] = await executor.execute(`SELECT tier_code, display_name, minimum_spend, earn_rate_percent, shipping_discount_percent, perks_json, sort_order, is_active FROM loyalty_tiers ORDER BY sort_order, minimum_spend`);
     return { settings: mapSettings(settings), tiers: tiers.map(mapTier) };
   }
 
@@ -19,7 +19,7 @@ export class RewardsRepository {
   async getAccount(userId, connection = null, forUpdate = false) {
     const executor = this.executor(connection);
     if (connection) await this.ensureAccount(userId, connection);
-    const [rows] = await executor.execute(`SELECT user_id, tier_code, lifetime_spend, available_points, pending_points, points_debt FROM loyalty_accounts WHERE user_id = ? ${forUpdate ? "FOR UPDATE" : ""}`, [userId]);
+    const [rows] = await executor.execute(`SELECT user_id, tier_code, lifetime_spend, available_points, pending_points, points_debt, birthday_month, birthday_day FROM loyalty_accounts WHERE user_id = ? ${forUpdate ? "FOR UPDATE" : ""}`, [userId]);
     return rows[0] || null;
   }
 
@@ -112,6 +112,32 @@ export class RewardsRepository {
     return rows.map((row) => ({ id: Number(row.id), code: row.code, name: row.name, description: row.description, discountType: row.discount_type, discountValue: Number(row.discount_value || 0), maxDiscountAmount: row.max_discount_amount == null ? null : Number(row.max_discount_amount), minOrderAmount: Number(row.min_order_amount || 0), expiresAt: row.expires_at }));
   }
 
+  async hasBirthdayVoucher(userId, year, connection = null) {
+    const [rows] = await this.executor(connection).execute(`SELECT voucher_id FROM loyalty_birthday_vouchers WHERE user_id=? AND benefit_year=? LIMIT 1`, [userId, year]);
+    return rows[0] || null;
+  }
+
+  async issueBirthdayVoucher({ userId, year, code, templateId, validDays }, connection) {
+    const executor = this.executor(connection);
+    const [result] = await executor.execute(`INSERT INTO vouchers
+      (code, name, description, discount_type, discount_value, max_discount_amount, min_order_amount, quantity, used_quantity, starts_at, expires_at, status, conditions)
+      SELECT ?, CONCAT('Quà sinh nhật N&L · ', name), 'Voucher sinh nhật dành riêng cho tài khoản thành viên đã xác thực.', discount_type, discount_value, max_discount_amount, min_order_amount, 1, 0, CURRENT_TIMESTAMP, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? DAY), 'active', JSON_OBJECT('loyaltyBirthdayUserId', ?, 'loyaltyBirthdayYear', ?)
+      FROM vouchers WHERE id=? AND status='active' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP)`, [code, validDays, userId, year, templateId]);
+    if (!Number(result.affectedRows || 0)) return null;
+    await executor.execute(`INSERT INTO loyalty_birthday_vouchers (user_id,benefit_year,voucher_id) VALUES (?,?,?)`, [userId, year, result.insertId]);
+    const [rows] = await executor.execute(`SELECT id,code,name,description,discount_type,discount_value,max_discount_amount,min_order_amount,expires_at FROM vouchers WHERE id=? LIMIT 1`, [result.insertId]);
+    const voucher = rows[0];
+    return voucher ? mapVoucher(voucher) : null;
+  }
+
+  async listBirthdayVouchers(userId, connection = null) {
+    const [rows] = await this.executor(connection).execute(`SELECT v.id,v.code,v.name,v.description,v.discount_type,v.discount_value,v.max_discount_amount,v.min_order_amount,v.expires_at
+      FROM loyalty_birthday_vouchers b JOIN vouchers v ON v.id=b.voucher_id
+      WHERE b.user_id=? AND v.status='active' AND v.deleted_at IS NULL AND (v.expires_at IS NULL OR v.expires_at>CURRENT_TIMESTAMP)
+      ORDER BY b.benefit_year DESC`, [userId]);
+    return rows.map(mapVoucher);
+  }
+
   async dashboard(connection = null) {
     const executor = this.executor(connection);
     const [[members]] = await executor.execute(`SELECT COUNT(*) AS total FROM users WHERE UPPER(role) = 'CUSTOMER' AND deleted_at IS NULL`);
@@ -158,8 +184,17 @@ export class RewardsRepository {
   }
 
   async listActiveVouchers(connection = null) {
-    const [rows] = await this.executor(connection).execute(`SELECT id, code, name, description FROM vouchers WHERE status='active' AND deleted_at IS NULL AND (starts_at IS NULL OR starts_at <= CURRENT_TIMESTAMP) AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) ORDER BY code LIMIT 250`);
+    const [rows] = await this.executor(connection).execute(`SELECT v.id, v.code, v.name, v.description FROM vouchers v
+      LEFT JOIN loyalty_birthday_vouchers b ON b.voucher_id=v.id
+      WHERE v.status='active' AND v.deleted_at IS NULL AND b.voucher_id IS NULL
+        AND (v.starts_at IS NULL OR v.starts_at <= CURRENT_TIMESTAMP) AND (v.expires_at IS NULL OR v.expires_at > CURRENT_TIMESTAMP)
+      ORDER BY v.code LIMIT 250`);
     return rows.map((row) => ({ id: Number(row.id), code: row.code, name: row.name, description: row.description }));
+  }
+
+  async isActiveVoucher(id, connection = null) {
+    const [rows] = await this.executor(connection).execute(`SELECT id FROM vouchers WHERE id=? AND status='active' AND deleted_at IS NULL AND (starts_at IS NULL OR starts_at<=CURRENT_TIMESTAMP) AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) LIMIT 1`, [id]);
+    return Boolean(rows[0]);
   }
 
   async listAccountsForTierRefresh(connection) {
@@ -168,7 +203,7 @@ export class RewardsRepository {
   }
 
   async updateTier(tierCode, tier, connection) {
-    await this.executor(connection).execute(`UPDATE loyalty_tiers SET display_name=?, minimum_spend=?, earn_rate_percent=?, perks_json=?, is_active=?, updated_at=CURRENT_TIMESTAMP WHERE tier_code=?`, [tier.displayName, tier.minimumSpend, tier.earnRatePercent, JSON.stringify(tier.perks), tier.isActive ? 1 : 0, tierCode]);
+    await this.executor(connection).execute(`UPDATE loyalty_tiers SET display_name=?, minimum_spend=?, earn_rate_percent=?, shipping_discount_percent=?, perks_json=?, is_active=?, updated_at=CURRENT_TIMESTAMP WHERE tier_code=?`, [tier.displayName, tier.minimumSpend, tier.earnRatePercent, tier.shippingDiscountPercent, JSON.stringify(tier.perks), tier.isActive ? 1 : 0, tierCode]);
   }
 
   async replaceTierVouchers(tierCode, voucherIds, actorId, connection) {
@@ -181,7 +216,7 @@ export class RewardsRepository {
   }
 
   async updateSettings(settings, actorId, connection) {
-    await this.executor(connection).execute(`UPDATE loyalty_settings SET is_enabled=?, point_value_vnd=?, max_redemption_percent=?, point_expiry_days=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE id=1`, [settings.isEnabled ? 1 : 0, settings.pointValueVnd, settings.maxRedemptionPercent, settings.pointExpiryDays, actorId]);
+    await this.executor(connection).execute(`UPDATE loyalty_settings SET is_enabled=?, point_value_vnd=?, max_redemption_percent=?, point_expiry_days=?, birthday_voucher_template_id=?, birthday_voucher_valid_days=?, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE id=1`, [settings.isEnabled ? 1 : 0, settings.pointValueVnd, settings.maxRedemptionPercent, settings.pointExpiryDays, settings.birthdayVoucherTemplateId, settings.birthdayVoucherValidDays, actorId]);
   }
 
   async getMember(userId, connection = null) {
@@ -191,6 +226,7 @@ export class RewardsRepository {
   }
 }
 
-function mapSettings(row = {}) { return { isEnabled: Boolean(row.is_enabled), pointValueVnd: Number(row.point_value_vnd || 100), maxRedemptionPercent: Number(row.max_redemption_percent || 20), pointExpiryDays: Number(row.point_expiry_days || 365), updatedAt: row.updated_at || null }; }
-function mapTier(row = {}) { let perks = row.perks_json; try { if (typeof perks === "string") perks = JSON.parse(perks); } catch { perks = []; } return { tierCode: row.tier_code, displayName: row.display_name, minimumSpend: Number(row.minimum_spend || 0), earnRatePercent: Number(row.earn_rate_percent || 0), perks: Array.isArray(perks) ? perks : [], sortOrder: Number(row.sort_order || 0), isActive: Boolean(row.is_active) }; }
+function mapSettings(row = {}) { return { isEnabled: Boolean(row.is_enabled), pointValueVnd: Number(row.point_value_vnd || 100), maxRedemptionPercent: Number(row.max_redemption_percent || 20), pointExpiryDays: Number(row.point_expiry_days || 365), birthdayVoucherTemplateId: row.birthday_voucher_template_id == null ? null : Number(row.birthday_voucher_template_id), birthdayVoucherValidDays: Number(row.birthday_voucher_valid_days || 30), updatedAt: row.updated_at || null }; }
+function mapTier(row = {}) { let perks = row.perks_json; try { if (typeof perks === "string") perks = JSON.parse(perks); } catch { perks = []; } return { tierCode: row.tier_code, displayName: row.display_name, minimumSpend: Number(row.minimum_spend || 0), earnRatePercent: Number(row.earn_rate_percent || 0), shippingDiscountPercent: Number(row.shipping_discount_percent || 0), perks: Array.isArray(perks) ? perks : [], sortOrder: Number(row.sort_order || 0), isActive: Boolean(row.is_active) }; }
+function mapVoucher(row = {}) { return { id: Number(row.id), code: row.code, name: row.name, description: row.description, discountType: row.discount_type, discountValue: Number(row.discount_value || 0), maxDiscountAmount: row.max_discount_amount == null ? null : Number(row.max_discount_amount), minOrderAmount: Number(row.min_order_amount || 0), expiresAt: row.expires_at || null }; }
 function mapLedger(row = {}) { return { id: Number(row.id), orderId: row.order_id == null ? null : Number(row.order_id), eventType: row.event_type, status: row.status, pointsDelta: Number(row.points_delta || 0), eligibleSpendDelta: Number(row.eligible_spend_delta || 0), reason: row.reason, expiresAt: row.expires_at, createdAt: row.created_at }; }

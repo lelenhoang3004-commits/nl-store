@@ -278,13 +278,15 @@ function ensureDiscountIsValid(discountType, discountValue) {
   if (discountType === DISCOUNT_TYPE.PERCENTAGE && discountValue > 100) throw new AppError("Phần trăm giảm phải từ 1 đến 100.", 422, "VOUCHER_PERCENT_TOO_HIGH");
 }
 
-function conditionsMatch(conditions) {
+function conditionsMatch(conditions, payload = {}) {
   if (!conditions) return true;
   let parsed = conditions;
   if (typeof conditions === "string") {
     try { parsed = JSON.parse(conditions); } catch { return false; }
   }
-  if (!parsed || parsed.scope === "all") return true;
+  if (!parsed) return true;
+  if (parsed.loyaltyBirthdayUserId != null && Number(parsed.loyaltyBirthdayUserId) !== Number(payload.userId || 0)) return false;
+  if (parsed.scope === "all") return true;
   return true;
 }
 

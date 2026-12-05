@@ -6,6 +6,7 @@ export class RewardsController extends BaseController {
   constructor(service = new RewardsService()) { super(); this.service = service; }
   customerWallet = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerWallet(req.user.id, req.query), "Rewards wallet retrieved."));
   checkoutPreview = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.previewCheckout(req.user.id, req.query.eligibleMerchandiseAmount, req.query.requestedPoints), "Rewards checkout options retrieved."));
+  saveBirthday = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.saveBirthday(req.user.id, req.body), "Rewards birthday preference saved."));
   adminDashboard = asyncHandler(async (_req, res) => this.sendSuccess(res, await this.service.adminDashboard(), "Rewards dashboard retrieved."));
   adminMembers = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminListMembers(req.query), "Rewards members retrieved."));
   adminMember = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminMemberDetail(req.params.userId), "Rewards member retrieved."));

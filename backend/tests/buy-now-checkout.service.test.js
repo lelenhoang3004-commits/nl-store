@@ -160,4 +160,7 @@ test("checkout totals expose included VAT and free shipping threshold", () => {
     shippingFee: 0,
     grandTotal: 500000
   });
+
+  assert.equal(calculateCheckoutTotals({ subtotal: 199000, discountTotal: 0, shippingDiscountPercent: 50 }).shippingFee, 15000);
+  assert.equal(calculateCheckoutTotals({ subtotal: 199000, discountTotal: 0, shippingDiscountPercent: 150 }).shippingFee, 0);
 });

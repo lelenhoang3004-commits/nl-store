@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS loyalty_tiers (
   display_name VARCHAR(40) NOT NULL,
   minimum_spend DECIMAL(14,2) UNSIGNED NOT NULL DEFAULT 0,
   earn_rate_percent DECIMAL(5,2) UNSIGNED NOT NULL DEFAULT 1,
+  shipping_discount_percent DECIMAL(5,2) UNSIGNED NOT NULL DEFAULT 0,
   perks_json JSON NULL,
   sort_order TINYINT UNSIGNED NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
@@ -30,11 +31,14 @@ CREATE TABLE IF NOT EXISTS loyalty_settings (
   point_value_vnd DECIMAL(10,2) UNSIGNED NOT NULL DEFAULT 100,
   max_redemption_percent DECIMAL(5,2) UNSIGNED NOT NULL DEFAULT 20,
   point_expiry_days SMALLINT UNSIGNED NOT NULL DEFAULT 365,
+  birthday_voucher_template_id BIGINT UNSIGNED NULL,
+  birthday_voucher_valid_days SMALLINT UNSIGNED NOT NULL DEFAULT 30,
   updated_by BIGINT UNSIGNED NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  CONSTRAINT fk_loyalty_settings_updater FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+  CONSTRAINT fk_loyalty_settings_updater FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_loyalty_birthday_voucher_template FOREIGN KEY (birthday_voucher_template_id) REFERENCES vouchers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS loyalty_accounts (
@@ -44,11 +48,24 @@ CREATE TABLE IF NOT EXISTS loyalty_accounts (
   available_points BIGINT UNSIGNED NOT NULL DEFAULT 0,
   pending_points BIGINT UNSIGNED NOT NULL DEFAULT 0,
   points_debt BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  birthday_month TINYINT UNSIGNED NULL,
+  birthday_day TINYINT UNSIGNED NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
   KEY idx_loyalty_account_tier_spend (tier_code, lifetime_spend),
   CONSTRAINT fk_loyalty_account_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS loyalty_birthday_vouchers (
+  user_id BIGINT UNSIGNED NOT NULL,
+  benefit_year SMALLINT UNSIGNED NOT NULL,
+  voucher_id BIGINT UNSIGNED NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, benefit_year),
+  UNIQUE KEY uq_loyalty_birthday_voucher (voucher_id),
+  CONSTRAINT fk_loyalty_birthday_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_loyalty_birthday_voucher FOREIGN KEY (voucher_id) REFERENCES vouchers(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS loyalty_points_ledger (

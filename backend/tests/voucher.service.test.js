@@ -98,3 +98,22 @@ test("voucher validates min order, max discount, expired and usage limit", () =>
   assert.throws(() => service.validateVoucherRules({ ...voucher, expiresAt: new Date(Date.now() - 86400000).toISOString() }, 500000), { code: "VOUCHER_EXPIRED" });
   assert.throws(() => service.validateVoucherRules({ ...voucher, usedQuantity: 10 }, 500000), { code: "VOUCHER_USAGE_LIMIT_EXCEEDED" });
 });
+
+test("birthday vouchers are restricted to the authenticated customer", () => {
+  const voucher = {
+    code: "NLB20261217ABCDEF12",
+    status: "active",
+    discountType: "percentage",
+    discountValue: 10,
+    minOrderAmount: 0,
+    maxDiscountAmount: 50000,
+    quantity: 1,
+    usedQuantity: 0,
+    startsAt: null,
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    conditions: { loyaltyBirthdayUserId: 17, loyaltyBirthdayYear: 2026 }
+  };
+  assert.throws(() => service.validateVoucherRules(voucher, 200000, { userId: 18 }), { code: "VOUCHER_CONDITIONS_NOT_MET" });
+  assert.equal(service.validateVoucherRules(voucher, 200000, { userId: 17 }).discountAmount, 20000);
+  assert.throws(() => service.validateVoucherRules(voucher, 200000), { code: "VOUCHER_CONDITIONS_NOT_MET" });
+});
