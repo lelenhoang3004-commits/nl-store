@@ -3103,6 +3103,7 @@ function renderCheckoutRewardsSection(summary = {}) {
   return `<section class="customer-checkout-rewards" data-checkout-rewards hidden aria-label="Sử dụng điểm thưởng">
     <div class="customer-checkout-rewards-heading"><span class="customer-checkout-rewards-icon"><i class="fa-solid fa-award" aria-hidden="true"></i></span><div><strong>Dùng điểm N&amp;L Rewards</strong><small data-checkout-rewards-balance>Điểm khả dụng</small></div></div>
     <label><span>Điểm muốn dùng</span><input type="number" min="0" step="1" value="${Math.max(0, Number(summary.loyaltyPoints || 0))}" data-checkout-rewards-points inputmode="numeric"><small data-checkout-rewards-limit></small></label>
+    <div class="customer-checkout-rewards-apply-row"><button type="button" class="customer-checkout-rewards-apply" data-checkout-rewards-apply>Áp dụng điểm</button><span data-checkout-rewards-applied role="status" aria-live="polite" hidden></span></div>
     <div class="customer-checkout-rewards-result"><span>Ưu đãi từ điểm</span><strong data-checkout-rewards-discount>${formatCurrency(0)}</strong></div>
     <p data-checkout-rewards-estimate>Điểm dự kiến được cộng sau khi đơn hoàn tất và thanh toán.</p>
     <p class="customer-checkout-rewards-error" data-checkout-rewards-error hidden></p>
@@ -3151,7 +3152,7 @@ function setCheckoutRewardsPoints(container, summary, value) {
   if (!raw) { summary.loyaltyPoints = 0; }
   else if (!/^\d+$/.test(raw)) {
     if (error) { error.hidden = false; error.textContent = "Nhập số điểm nguyên, không âm."; }
-    return;
+    return false;
   } else {
     const requested = Number(raw);
     const maxPoints = Math.max(0, Number(options.maxRedeemablePoints || 0));
@@ -3164,11 +3165,30 @@ function setCheckoutRewardsPoints(container, summary, value) {
   const discountCap = Math.floor(base * Number(options.maxRedemptionPercent || 0) / 100);
   const maxPoints = Math.min(Number(options.availablePoints || 0), Math.floor(discountCap / Math.max(1, Number(options.pointValueVnd || 100))));
   summary.loyaltyPoints = Math.min(Number(summary.loyaltyPoints || 0), maxPoints);
+  if (input) input.value = String(summary.loyaltyPoints);
   const eligible = Math.max(0, base - summary.loyaltyPoints * Number(options.pointValueVnd || 100));
   summary.projectedEarnPoints = options.isEnabled
     ? Math.floor(eligible * Number(options.earnRatePercent || 0) / 100 / Math.max(1, Number(options.pointValueVnd || 100)))
     : 0;
   renderCheckoutRewardsTotals(container, summary);
+  return true;
+}
+
+function updateCheckoutRewardsApplyState(panel, summary, pending = false) {
+  const button = panel?.querySelector("[data-checkout-rewards-apply]");
+  const status = panel?.querySelector("[data-checkout-rewards-applied]");
+  if (!button || !status) return;
+  const points = Math.max(0, Number(summary.loyaltyPoints || 0));
+  button.textContent = points > 0 ? "Cập nhật điểm" : "Áp dụng điểm";
+  status.hidden = false;
+  status.classList.toggle("is-pending", pending);
+  if (pending) {
+    status.textContent = "Bạn vừa thay đổi số điểm. Hãy bấm áp dụng để cập nhật ưu đãi.";
+    return;
+  }
+  status.textContent = points > 0
+    ? `Đã áp dụng ${new Intl.NumberFormat("vi-VN").format(points)} điểm · giảm ${formatCurrency(summary.loyaltyDiscountAmount || 0)}`
+    : "Bạn chưa sử dụng điểm cho đơn hàng này.";
 }
 
 async function refreshCheckoutRewardsOptions(container, summary) {
@@ -3188,7 +3208,23 @@ async function refreshCheckoutRewardsOptions(container, summary) {
     renderCheckoutRewardsTotals(container, summary);
     if (input && input.dataset.rewardsBound !== "true") {
       input.dataset.rewardsBound = "true";
-      input.addEventListener("input", () => setCheckoutRewardsPoints(container, summary, input.value));
+      const applyButton = panel.querySelector("[data-checkout-rewards-apply]");
+      input.addEventListener("input", () => {
+        const error = panel.querySelector("[data-checkout-rewards-error]");
+        if (error) error.hidden = true;
+        updateCheckoutRewardsApplyState(panel, summary, true);
+      });
+      const applyPoints = () => {
+        if (!setCheckoutRewardsPoints(container, summary, input.value)) return;
+        updateCheckoutRewardsApplyState(panel, summary);
+      };
+      applyButton?.addEventListener("click", applyPoints);
+      input.addEventListener("keydown", event => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        applyPoints();
+      });
+      if (Number(summary.loyaltyPoints || 0) > 0) updateCheckoutRewardsApplyState(panel, summary);
     }
   } catch {
     panel.hidden = true;
