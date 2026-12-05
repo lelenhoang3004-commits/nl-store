@@ -17,6 +17,10 @@ class ProductService extends BaseService {
   updateStatus(id, status, options = {}) { return mutateProduct(this.client.patch(this.path(id, "status"), { status }, options)); }
   deleteProduct(id, options = {}) { return mutateProduct(this.remove(id, options)); }
   getVariants(id, options = {}) { return this.client.get(this.path(id, "variants"), options); }
+  listTryOnAssets(id, options = {}) { return this.client.get(this.path(id, "try-on-assets"), options); }
+  createTryOnAsset(id, payload, options = {}) { return this.client.post(this.path(id, "try-on-assets"), payload, options); }
+  updateTryOnAsset(id, assetId, payload, options = {}) { return this.client.patch(this.path(id, "try-on-assets", assetId), payload, options); }
+  deleteTryOnAsset(id, assetId, options = {}) { return this.client.delete(this.path(id, "try-on-assets", assetId), options); }
   createVariant(id, payload, options = {}) { return mutateProduct(this.client.post(this.path(id, "variants"), payload, options)); }
   createVariantsBulk(id, variants, options = {}) { return mutateProduct(this.client.post(this.path(id, "variants", "bulk"), { variants }, options)); }
   updateVariant(id, variantId, payload, options = {}) { return mutateProduct(this.client.patch(this.path(id, "variants", variantId), payload, options)); }

@@ -122,14 +122,54 @@ export class CmsService {
     return { items: rows.map(normalizeRow), pagination: { page, limit, totalItems: Number(counts[0]?.total || 0), totalPages: Math.ceil(Number(counts[0]?.total || 0) / limit) } };
   }
 
-  async save(payload, actor, id = null) {
+  async listProductTryOnAssets(productId) {
+    const [rows] = await pool().execute(
+      `SELECT * FROM cms_contents
+       WHERE content_type = 'mix_match_tryon'
+         AND CAST(JSON_UNQUOTE(JSON_EXTRACT(content_json, '$.productId')) AS UNSIGNED) = ?
+       ORDER BY updated_at DESC, id DESC`,
+      [Number(productId)]
+    );
+    return rows.map(normalizeRow);
+  }
+
+  async saveProductTryOnAsset(productId, payload, actor, id = null) {
+    const expectedProductId = Number(productId);
+    const content = typeof payload?.content === "string" ? parseJson(payload.content) : payload?.content;
+    if (payload?.type !== "mix_match_tryon" || Number(content?.productId) !== expectedProductId) {
+      throw invalid("Ảnh thử đồ phải thuộc đúng sản phẩm đang được chỉnh sửa.");
+    }
+    return this.save(payload, actor, id, expectedProductId);
+  }
+
+  async removeProductTryOnAsset(productId, assetId, actor) {
+    return databaseClient.withTransaction(async (connection) => {
+      const [rows] = await connection.execute(
+        `SELECT content_key AS contentKey, title, content_type AS type, content_json AS content
+         FROM cms_contents WHERE id = ? FOR UPDATE`,
+        [assetId]
+      );
+      const current = rows[0];
+      if (!current || current.type !== "mix_match_tryon" || Number(parseJson(current.content).productId) !== Number(productId)) {
+        throw new AppError("Không tìm thấy ảnh thử đồ thuộc sản phẩm này.", 404, "PRODUCT_TRYON_ASSET_NOT_FOUND");
+      }
+      await connection.execute("DELETE FROM cms_contents WHERE id = ?", [assetId]);
+      await auditLogRepository.recordEvent({ actorId: actor?.id, actorRole: actor?.role, module: "content", action: "content.change", entityType: "cms_content", entityId: assetId, entityLabel: current.contentKey, severity: "warning", summary: "Đã gỡ ảnh thử đồ khỏi sản phẩm." }, connection);
+      return { id: Number(assetId), deleted: true };
+    });
+  }
+
+  async save(payload, actor, id = null, expectedTryOnProductId = null) {
     const data = normalizePayload(payload);
     if (data.tryOnConfig) await validateTransparentTryOnImage(data.imageUrl);
     return databaseClient.withTransaction(async (connection) => {
       if (data.tryOnConfig) await validateTryOnReferences(connection, data.tryOnConfig);
       if (id) {
-        const [currentRows] = await connection.execute("SELECT id, content_key AS contentKey, title FROM cms_contents WHERE id = ? FOR UPDATE", [id]);
+        const [currentRows] = await connection.execute("SELECT id, content_key AS contentKey, title, content_type AS type, content_json AS content FROM cms_contents WHERE id = ? FOR UPDATE", [id]);
         if (!currentRows[0]) throw new AppError("Không tìm thấy nội dung.", 404, "CMS_CONTENT_NOT_FOUND");
+        if (expectedTryOnProductId !== null && (currentRows[0].type !== "mix_match_tryon" || Number(parseJson(currentRows[0].content).productId) !== expectedTryOnProductId)) {
+          throw new AppError("Không tìm thấy ảnh thử đồ thuộc sản phẩm này.", 404, "PRODUCT_TRYON_ASSET_NOT_FOUND");
+        }
         await connection.execute(`UPDATE cms_contents SET content_key=?, content_type=?, title=?, subtitle=?, body=?, image_url=?, link_url=?,
           content_json=?, status=?, starts_at=?, ends_at=?, sort_order=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`, [...sqlValues(data), id]);
       } else {

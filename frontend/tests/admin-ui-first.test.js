@@ -371,3 +371,98 @@ test("admin product create opens immediately and saves without changing the butt
     await page.close();
   }
 });
+
+test("product editor configures a transparent variant fitting asset with direct drag and resize", async () => {
+  const page = await openTestPage();
+  const apiBase = "https://nl-store.onrender.com/api/v1";
+  const variants = [
+    { id: 6121, sku: "FIT-612-S-BLK", color: "Đen", size: "S", price: 250000, stock: 4, status: "active" },
+    { id: 6122, sku: "FIT-612-M-BLK", color: "Đen", size: "M", price: 250000, stock: 3, status: "active" }
+  ];
+  let savedPayload;
+  let updatedPayload;
+  let deletedAsset = false;
+  await page.route("https://nl-store.onrender.com/uploads/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='#3575e8'/></svg>" }));
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "tryon-csrf-token" } }) });
+    if (url.pathname.endsWith("/categories")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [] } }) });
+    if (url.pathname.endsWith("/uploads/images") && request.method() === "POST") return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { image: { url: "https://nl-store.onrender.com/uploads/images/fitting-shirt.png" } } }) });
+    if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [] } }) });
+    if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "POST") {
+      savedPayload = request.postDataJSON();
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { content: { id: 7612, ...savedPayload } } }) });
+    }
+    if (url.pathname.endsWith("/admin/products/612/try-on-assets/7612") && request.method() === "PATCH") {
+      updatedPayload = request.postDataJSON();
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { content: { id: 7612, ...updatedPayload } } }) });
+    }
+    if (url.pathname.endsWith("/admin/products/612/try-on-assets/7612") && request.method() === "DELETE") { deletedAsset = true; return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { content: { id: 7612, deleted: true } } }) }); }
+    if (url.pathname.endsWith("/admin/products/612/variants")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { variants } }) });
+    if (url.pathname.endsWith("/admin/products/612") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { product: { id: 612, name: "Áo sơ mi công sở", sku: "FIT-612", categoryName: "Áo nữ", price: 250000, salePrice: null, stock: 7, status: "active", variants } } }) });
+    if (url.pathname.endsWith("/admin/products") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [{ id: 612, name: "Áo sơ mi công sở", sku: "FIT-612", categoryName: "Áo nữ", price: 250000, salePrice: null, stock: 7, status: "active" }], pagination: { page: 1, limit: 10, total: 1, totalPages: 1 } } }) });
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+  });
+  try {
+    await page.addStyleTag({ url: `${frontendServer.baseUrl}/admin/products/products.css` });
+    await page.evaluate(async () => {
+      window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+      localStorage.setItem("fashion_admin_access_token", "tryon-admin-token");
+      localStorage.setItem("fashion_admin_user", JSON.stringify({ id: 1, name: "Admin", role: "ADMIN" }));
+      const products = await import("/admin/products/products.js?v=product-tryon-test");
+      const root = document.createElement("main"); root.innerHTML = await products.createProductsPage({ route: { params: {} } }); document.body.append(root); products.initProductsPage(root, { params: {} });
+    });
+    await page.locator("[data-product-edit='612']").waitFor({ state: "visible" });
+    await page.locator("[data-product-edit='612']").click();
+    await page.locator("[data-product-tryon]").waitFor({ state: "visible" });
+    await page.locator("[data-tryon-variant] option[value='6121']").waitFor({ state: "attached" });
+    await page.locator("[data-tryon-variant]").selectOption("6121");
+    assert.equal(await page.locator("[data-tryon-zone]").inputValue(), "top", "the editor suggests the body region from the product category");
+    assert.equal(await page.locator("[data-tryon-save]").isDisabled(), true, "an unconfigured variant cannot publish an image");
+    const transparentPng = await page.evaluate(() => { const canvas = document.createElement("canvas"); canvas.width = 8; canvas.height = 8; const context = canvas.getContext("2d"); context.fillStyle = "#101010"; context.fillRect(2, 2, 4, 4); return canvas.toDataURL("image/png").split(",")[1]; });
+    await page.locator("[data-tryon-file]").setInputFiles({ name: "shirt-fitting.png", mimeType: "image/png", buffer: Buffer.from(transparentPng, "base64") });
+    await page.locator("[data-tryon-save]").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelector("[data-tryon-save]")?.disabled === false);
+    assert.equal(await page.locator("[data-tryon-move] image").getAttribute("href"), "https://nl-store.onrender.com/uploads/images/fitting-shirt.png");
+    await page.locator("[data-tryon-move] image").scrollIntoViewIfNeeded();
+    const beforeMove = await page.locator("[data-tryon-x]").inputValue();
+    const imageBox = await page.locator("[data-tryon-move] image").boundingBox();
+    await page.mouse.move(imageBox.x + imageBox.width / 2, imageBox.y + imageBox.height / 2);
+    await page.mouse.down(); await page.mouse.move(imageBox.x + imageBox.width / 2 + 12, imageBox.y + imageBox.height / 2 + 8); await page.mouse.up();
+    assert.notEqual(await page.locator("[data-tryon-x]").inputValue(), beforeMove, "dragging the transparent layer changes its stored x coordinate");
+    const beforeResize = await page.locator("[data-tryon-width]").inputValue();
+    const handleBox = await page.locator("[data-tryon-resize]").boundingBox();
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2); await page.mouse.down();
+    await page.mouse.move(handleBox.x + handleBox.width / 2 + 10, handleBox.y + handleBox.height / 2 + 8); await page.mouse.up();
+    assert.notEqual(await page.locator("[data-tryon-width]").inputValue(), beforeResize, "dragging the corner handle resizes the layer");
+    await page.locator("[data-tryon-save]").click();
+    await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Đã lưu"));
+    assert.equal(savedPayload.type, "mix_match_tryon");
+    assert.equal(savedPayload.status, "published");
+    assert.deepEqual(savedPayload.content, { productId: 612, variantId: 6121, gender: "male", zone: "top", x: Number(await page.locator("[data-tryon-x]").inputValue()), y: Number(await page.locator("[data-tryon-y]").inputValue()), width: Number(await page.locator("[data-tryon-width]").inputValue()), height: Number(await page.locator("[data-tryon-height]").inputValue()), rotation: 0, zIndex: 20 });
+    await page.locator("[data-tryon-x]").fill("31");
+    await page.locator("[data-tryon-save]").click();
+    await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Đã lưu"));
+    assert.equal(updatedPayload.content.x, 31, "editing an existing fitting configuration updates that exact asset");
+    await page.locator("[data-tryon-variant]").selectOption("6122");
+    assert.equal(await page.locator("[data-tryon-save]").isDisabled(), true, "another size does not accidentally reuse the first variant asset");
+    await page.locator("[data-tryon-variant]").selectOption("6121");
+    await page.locator("[data-tryon-gender]").selectOption("female");
+    assert.equal(await page.locator("[data-tryon-save]").isDisabled(), true, "male assets do not leak into the female model");
+    await page.locator("[data-tryon-gender]").selectOption("male");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("[data-tryon-delete]").click();
+    await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Chưa có ảnh"));
+    assert.equal(deletedAsset, true, "removal goes through the product-scoped asset API");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileLayout = await page.locator(".admin-tryon-layout").evaluate((layout) => ({
+      columns: getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length,
+      sectionWidth: layout.closest("[data-product-tryon]").clientWidth,
+      sectionScrollWidth: layout.closest("[data-product-tryon]").scrollWidth,
+      overflow: [...layout.closest("[data-product-tryon]").querySelectorAll("*")].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => ({ selector: node.className?.baseVal || node.className || node.tagName, client: node.clientWidth, scroll: node.scrollWidth }))
+    }));
+    assert.equal(mobileLayout.columns, 1, "the editor stacks its controls and preview on mobile");
+    assert.ok(mobileLayout.sectionScrollWidth <= mobileLayout.sectionWidth + 1, `the fitting editor does not create mobile horizontal overflow: ${JSON.stringify(mobileLayout)}`);
+  } finally { await page.close(); }
+});

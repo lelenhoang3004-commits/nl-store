@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
 import { AdminProductController } from "../controllers/admin-product.controller.js";
+import { AdminProductTryOnController } from "../controllers/admin-product-tryon.controller.js";
 import { ProductVariantController } from "../controllers/product-variant.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
@@ -14,10 +15,13 @@ import {
   validateUpdateAdminProductRequest
 } from "../validators/admin-product.validator.js";
 import { validateBulkCreateVariantRequest, validateCreateVariantRequest, validateDeleteAllVariantsRequest, validateDeleteVariantRequest, validateStatusUpdateVariantRequest, validateStockUpdateVariantRequest, validateUpdateVariantRequest, validateVariantListRequest } from "../validators/product-variant.validator.js";
+import { validateCmsBody } from "../validators/cms.validator.js";
+import { validateProductTryOnAssetParams } from "../validators/admin-product-tryon.validator.js";
 
 const router = Router();
 const controller = new AdminProductController();
 const variantController = new ProductVariantController();
+const tryOnController = new AdminProductTryOnController();
 const roles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
 const view = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_VIEW] });
 const create = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE, AUTH_PERMISSIONS.PRODUCT_CREATE], permissionMode: "any" });
@@ -26,6 +30,10 @@ const remove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE,
 const bulkRemove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE] });
 
 router.use(authenticate);
+router.get("/:productId/try-on-assets", view, validateRequest(validateProductTryOnAssetParams), tryOnController.list);
+router.post("/:productId/try-on-assets", update, validateRequest(validateProductTryOnAssetParams), validateRequest(validateCmsBody), tryOnController.create);
+router.patch("/:productId/try-on-assets/:assetId", update, validateRequest(validateProductTryOnAssetParams), validateRequest(validateCmsBody), tryOnController.update);
+router.delete("/:productId/try-on-assets/:assetId", update, validateRequest(validateProductTryOnAssetParams), tryOnController.remove);
 router.get("/:productId/variants", view, validateRequest(validateVariantListRequest), variantController.list);
 router.post("/:productId/variants/bulk", create, validateRequest(validateBulkCreateVariantRequest), variantController.bulkCreate);
 router.post("/:productId/variants", create, validateRequest(validateCreateVariantRequest), variantController.create);
