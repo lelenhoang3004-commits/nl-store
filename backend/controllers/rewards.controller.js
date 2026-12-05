@@ -12,6 +12,7 @@ export class RewardsController extends BaseController {
   adminMember = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminMemberDetail(req.params.userId), "Rewards member retrieved."));
   adminAdjust = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminAdjustPoints(req.params.userId, req.body, req.user), "Rewards points adjusted."));
   adminIssue = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminIssuePoints(req.params.userId, req.body, req.user), "Rewards points issued."));
+  adminIssueBulk = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminIssuePointsBulk(req.body, req.user), "Rewards points issued to customers."));
   adminUpdatePolicy = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminUpdatePolicy(req.body, req.user), "Rewards policy updated."));
   adminSetTierVouchers = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.adminSetTierVouchers(req.params.tierCode, req.body, req.user), "Tier vouchers updated."));
 }

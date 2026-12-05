@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { NotificationService } from "./notification.service.js";
 
 const MAX_LEDGER_PAGE = 50;
+const MAX_BULK_ISSUE_RECIPIENTS = 100;
 const TIER_CODES = new Set(["member", "silver", "gold", "diamond"]);
 
 export class RewardsService {
@@ -348,6 +349,47 @@ export class RewardsService {
     return this.adminAdjustPoints(userIdValue, { ...payload, points, idempotencyKey }, actor);
   }
 
+  async adminIssuePointsBulk(payload = {}, actor) {
+    const points = Number(payload.points);
+    const reason = String(payload.reason || "").trim().slice(0, 450);
+    const requestKey = String(payload.idempotencyKey || "").trim();
+    const suppliedIds = Array.isArray(payload.userIds) ? payload.userIds : [];
+    const userIds = [...new Set(suppliedIds.map((value) => Number(value)))];
+    if (!Number.isSafeInteger(points) || points < 1 || points > 10000000 || reason.length < 5
+      || suppliedIds.length < 1 || suppliedIds.length > MAX_BULK_ISSUE_RECIPIENTS
+      || userIds.some((userId) => !Number.isSafeInteger(userId) || userId < 1)
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) {
+      throw new AppError(`Nhập danh sách từ 1 đến ${MAX_BULK_ISSUE_RECIPIENTS} khách hàng, số điểm hợp lệ và lý do phát hành.`, 422, "REWARDS_BULK_ISSUANCE_INVALID");
+    }
+    return this.transactionRunner(async (connection) => {
+      let issuedCount = 0;
+      let alreadyIssuedCount = 0;
+      for (const userId of userIds) {
+        const member = await this.repository.getMember(userId, connection);
+        if (!member) throw new AppError(`Không tìm thấy khách hàng #${userId}; đợt này chưa ghi nhận điểm nào.`, 404, "REWARDS_MEMBER_NOT_FOUND");
+        const account = await this.repository.getAccount(userId, connection, true);
+        await this.expirePoints(account, connection);
+        const key = `admin-bulk:${actor.id}:${requestKey}:${userId}`;
+        const existing = await this.repository.findLedgerByKey(key, connection);
+        if (existing) {
+          if (Number(existing.user_id) !== userId || Number(existing.points_delta) !== points || existing.event_type !== "admin_adjustment") {
+            throw new AppError("Mã đợt phát hành đã được dùng cho giao dịch khác.", 409, "REWARDS_BULK_ISSUANCE_KEY_CONFLICT");
+          }
+          alreadyIssuedCount += 1;
+          continue;
+        }
+        const inserted = await this.creditPoints({
+          userId, points, eventType: "admin_adjustment", reason: `Phát hành hàng loạt: ${reason}`.slice(0, 500),
+          key, actorId: actor.id, account, connection, neverExpires: true
+        });
+        if (!inserted) { alreadyIssuedCount += 1; continue; }
+        issuedCount += 1;
+        await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "rewards", action: "rewards.points_adjust", entityType: "user", entityId: userId, entityLabel: member.email, summary: "Admin đã phát hành điểm N&L Rewards theo đợt.", changes: { points, reason, requestKey } }, connection);
+      }
+      return { requestedCount: userIds.length, issuedCount, alreadyIssuedCount, pointsPerCustomer: points, totalPointsIssued: issuedCount * points };
+    });
+  }
+
   async adminUpdatePolicy(payload = {}, actor) {
     const settings = normalizeSettings(payload.settings || {});
     const tiersInput = Array.isArray(payload.tiers) ? payload.tiers : [];
@@ -407,8 +449,8 @@ export class RewardsService {
     const current = account || await this.repository.getAccount(userId, connection, true);
     const debtOffset = Math.min(Number(current.points_debt || 0), Number(points));
     const remaining = Number(points) - debtOffset;
-    const policy = await this.repository.getPolicy(connection);
-    const expiryDays = Number(policy.settings.pointExpiryDays || 365);
+    const policy = neverExpires ? null : await this.repository.getPolicy(connection);
+    const expiryDays = Number(policy?.settings.pointExpiryDays || 365);
     const expiresAt = neverExpires ? null : new Date(Date.now() + Math.max(1, expiryDays) * 86400000);
     const inserted = await this.repository.insertLedger({ userId, orderId, eventType, status: "posted", pointsDelta: points, remainingPoints: remaining, idempotencyKey: key, reason, policySnapshot: neverExpires ? null : { pointExpiryDays: expiryDays }, expiresAt, actorId }, connection);
     if (inserted) await this.repository.updateAccount(userId, { available_points: Number(current.available_points || 0) + remaining, points_debt: Math.max(0, Number(current.points_debt || 0) - debtOffset) }, connection);

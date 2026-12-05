@@ -2,10 +2,10 @@ import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 
-const state = { root: null, dashboard: null, members: [], page: 1, limit: 12, total: 0, search: "", tier: "all", selectedMember: null, issueMember: null, issueSearchResults: [], issueSearchId: 0, issueRequestKey: "", issueRequestFingerprint: "", timer: null, requestId: 0 };
+const state = { root: null, dashboard: null, members: [], page: 1, limit: 12, total: 0, search: "", tier: "all", selectedMember: null, issueMember: null, issueSearchResults: [], issueSearchId: 0, issueRequestKey: "", issueRequestFingerprint: "", bulkRecipientCount: 0, bulkPreviewId: 0, bulkIssueKey: "", bulkIssueFingerprint: "", bulkIssueLocked: false, isBulkIssuing: false, timer: null, requestId: 0 };
 const tierLabels = { member: "Member", silver: "Silver", gold: "Gold", diamond: "Diamond" };
-export async function createRewardsPage() { return loadTemplate(new URL("./index.html?v=20261205-rewards-v3", import.meta.url)); }
-export function initRewardsPage(root = document) { state.root = root; bind(root); void loadDashboard(root); void loadMembers(root); return () => { clearTimeout(state.timer); state.requestId++; state.issueSearchId++; state.root = null; }; }
+export async function createRewardsPage() { return loadTemplate(new URL("./index.html?v=20261205-rewards-v4", import.meta.url)); }
+export function initRewardsPage(root = document) { state.root = root; bind(root); void loadDashboard(root); void loadMembers(root); return () => { clearTimeout(state.timer); state.requestId++; state.issueSearchId++; state.bulkPreviewId++; state.root = null; }; }
 function bind(root) {
   root.querySelector("[data-rewards-policy-save]")?.addEventListener("click", () => void savePolicy(root));
   root.querySelector("[data-rewards-filter]")?.addEventListener("click", () => { state.page = 1; state.tier = root.querySelector("[data-rewards-tier-filter]")?.value || "all"; state.search = root.querySelector("[data-rewards-search]")?.value.trim() || ""; void loadMembers(root); });
@@ -14,6 +14,13 @@ function bind(root) {
   root.querySelector("[data-rewards-members]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-member]"); if (button) void openMember(root, Number(button.dataset.rewardsMember)); });
   root.querySelector("[data-rewards-members]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-issue-member]"); if (button) openIssueModal(root, state.members.find((member) => Number(member.userId) === Number(button.dataset.rewardsIssueMember))); });
   root.querySelector("[data-rewards-issue-open]")?.addEventListener("click", () => openIssueModal(root));
+  root.querySelector("[data-rewards-bulk-open]")?.addEventListener("click", () => openBulkIssueModal(root));
+  root.querySelectorAll("[data-rewards-bulk-close]").forEach((button) => button.addEventListener("click", () => closeBulkIssueModal(root)));
+  root.querySelector("[data-rewards-bulk-modal]")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeBulkIssueModal(root); });
+  root.querySelector("[data-rewards-bulk-modal]")?.addEventListener("keydown", (event) => { if (event.key === "Escape") closeBulkIssueModal(root); });
+  root.querySelector("[data-rewards-bulk-tier]")?.addEventListener("change", () => void refreshBulkRecipientCount(root));
+  root.querySelector("[data-rewards-bulk-form]")?.elements.points?.addEventListener("input", () => renderBulkPreview(root));
+  root.querySelector("[data-rewards-bulk-form]")?.addEventListener("submit", (event) => { event.preventDefault(); void issueBulkPoints(root); });
   root.querySelectorAll("[data-rewards-issue-close]").forEach((button) => button.addEventListener("click", () => closeIssueModal(root)));
   root.querySelector("[data-rewards-issue-modal]")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeIssueModal(root); });
   root.querySelector("[data-rewards-issue-modal]")?.addEventListener("keydown", (event) => { if (event.key === "Escape") closeIssueModal(root); });
@@ -156,6 +163,138 @@ async function issueMemberPoints(root) {
   }
 }
 function makeRequestUuid() { return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => { const random = Math.random() * 16 | 0; return (char === "x" ? random : (random & 3 | 8)).toString(16); }); }
+function openBulkIssueModal(root) {
+  const form = root.querySelector("[data-rewards-bulk-form]");
+  form.reset(); state.bulkRecipientCount = 0; state.bulkIssueKey = ""; state.bulkIssueFingerprint = ""; state.bulkIssueLocked = false; state.isBulkIssuing = false;
+  root.querySelector("[data-rewards-bulk-modal]").hidden = false;
+  setBulkFormBusy(root, false);
+  renderBulkPreview(root);
+  void refreshBulkRecipientCount(root);
+}
+function closeBulkIssueModal(root) {
+  if (state.isBulkIssuing) return;
+  if (state.bulkIssueLocked) {
+    notifyError("Đợt phát đã bắt đầu. Hãy xác nhận lại để tiếp tục đúng đợt và tránh phát trùng.");
+    return;
+  }
+  root.querySelector("[data-rewards-bulk-modal]").hidden = true;
+  root.querySelector("[data-rewards-bulk-form]")?.reset();
+  state.bulkPreviewId++; state.bulkRecipientCount = 0; state.bulkIssueKey = ""; state.bulkIssueFingerprint = ""; state.bulkIssueLocked = false;
+}
+async function refreshBulkRecipientCount(root) {
+  const requestId = ++state.bulkPreviewId;
+  const form = root.querySelector("[data-rewards-bulk-form]");
+  const tier = form.elements.tier.value || "all";
+  const countLabel = root.querySelector("[data-rewards-bulk-count]");
+  state.bulkRecipientCount = 0;
+  countLabel.textContent = "Đang tính số khách hàng…";
+  renderBulkPreview(root);
+  try {
+    const response = await apiClient.get("/admin/rewards/members", { params: { page: 1, limit: 1, tier }, showLoading: false });
+    if (!root.isConnected || requestId !== state.bulkPreviewId) return;
+    state.bulkRecipientCount = Number(response.data?.pagination?.total || 0);
+    countLabel.textContent = `${fmt(state.bulkRecipientCount)} khách hàng trong nhóm này`;
+    renderBulkPreview(root);
+  } catch (error) {
+    if (requestId !== state.bulkPreviewId) return;
+    countLabel.textContent = "Chưa thể tải số lượng khách hàng.";
+    renderBulkPreview(root);
+    root.querySelector("[data-rewards-bulk-status]").textContent = error.message || "Không thể tính số khách hàng nhận điểm.";
+  }
+}
+function renderBulkPreview(root) {
+  const form = root.querySelector("[data-rewards-bulk-form]");
+  if (!form) return;
+  const points = Number(form.elements.points.value);
+  const total = Number.isSafeInteger(points) && points > 0 ? points * state.bulkRecipientCount : 0;
+  root.querySelector("[data-rewards-bulk-total]").textContent = `${fmt(total)} điểm`;
+  const status = root.querySelector("[data-rewards-bulk-status]");
+  if (state.bulkRecipientCount > 0) {
+    status.textContent = Number.isSafeInteger(points) && points > 0
+      ? `${fmt(state.bulkRecipientCount)} khách hàng · ${fmt(points)} điểm/người · tổng ${fmt(total)} điểm.`
+      : `Sẽ phát cùng một mức điểm cho ${fmt(state.bulkRecipientCount)} khách hàng.`;
+  } else if (root.querySelector("[data-rewards-bulk-count]").textContent !== "Đang tính số khách hàng…") {
+    status.textContent = "Không có khách hàng trong nhóm này.";
+  }
+  const submit = root.querySelector("[data-rewards-bulk-submit]");
+  if (!state.isBulkIssuing) submit.disabled = state.bulkRecipientCount < 1;
+}
+function setBulkFormBusy(root, busy) {
+  root.querySelectorAll("[data-rewards-bulk-form] input,[data-rewards-bulk-form] select,[data-rewards-bulk-form] textarea,[data-rewards-bulk-form] button,[data-rewards-bulk-close]").forEach((control) => {
+    const isSubmit = control.matches("[data-rewards-bulk-submit]");
+    control.disabled = busy || (state.bulkIssueLocked && !isSubmit);
+  });
+  if (!busy) root.querySelector("[data-rewards-bulk-submit]").disabled = state.bulkRecipientCount < 1;
+}
+async function issueBulkPoints(root) {
+  if (state.isBulkIssuing) return;
+  const form = root.querySelector("[data-rewards-bulk-form]");
+  const tier = form.elements.tier.value || "all";
+  const points = Number(form.elements.points.value);
+  const reason = form.elements.reason.value.trim();
+  const expectedCount = state.bulkRecipientCount;
+  if (!expectedCount || !Number.isSafeInteger(points) || points < 1 || points > 10000000 || reason.length < 5) { form.reportValidity(); return; }
+  const groupLabel = form.elements.tier.selectedOptions[0]?.textContent || "Tất cả khách hàng";
+  const totalPreview = expectedCount * points;
+  if (!globalThis.confirm(`Xác nhận phát ${fmt(points)} điểm cho mỗi khách hàng thuộc nhóm “${groupLabel}”?\n\nSố khách hàng: ${fmt(expectedCount)}\nTổng điểm dự kiến: ${fmt(totalPreview)} điểm\nLý do: ${reason}`)) return;
+  const fingerprint = JSON.stringify({ tier, points, reason });
+  if (!state.bulkIssueKey || state.bulkIssueFingerprint !== fingerprint) {
+    state.bulkIssueKey = globalThis.crypto?.randomUUID?.() || makeRequestUuid();
+    state.bulkIssueFingerprint = fingerprint;
+  }
+  state.isBulkIssuing = true; setBulkFormBusy(root, true);
+  const status = root.querySelector("[data-rewards-bulk-status]");
+  let processed = 0; let issued = 0; let alreadyIssued = 0;
+  try {
+    const ids = [];
+    const pageSize = 100;
+    const pages = Math.ceil(expectedCount / pageSize);
+    for (let page = 1; page <= pages; page += 1) {
+      status.textContent = `Đang chuẩn bị danh sách khách hàng (${page}/${pages})…`;
+      const response = await apiClient.get("/admin/rewards/members", { params: { page, limit: pageSize, tier }, showLoading: false });
+      const pageTotal = Number(response.data?.pagination?.total || 0);
+      if (pageTotal !== expectedCount) {
+        state.bulkRecipientCount = pageTotal;
+        root.querySelector("[data-rewards-bulk-count]").textContent = `${fmt(pageTotal)} khách hàng trong nhóm này`;
+        renderBulkPreview(root);
+        status.textContent = "Danh sách khách hàng vừa thay đổi. Hãy kiểm tra tổng mới rồi xác nhận lại đợt phát hành.";
+        notifyError("Số lượng khách hàng đã thay đổi; chưa bắt đầu phát điểm.");
+        return;
+      }
+      ids.push(...(response.data?.items || []).map((member) => Number(member.userId)));
+    }
+    if (ids.length !== expectedCount || new Set(ids).size !== expectedCount) {
+      status.textContent = "Danh sách khách hàng thay đổi trong lúc chuẩn bị. Hãy xác nhận lại đợt phát hành.";
+      notifyError("Danh sách người nhận chưa ổn định; chưa bắt đầu phát điểm.");
+      return;
+    }
+    for (let offset = 0; offset < ids.length; offset += pageSize) {
+      const userIds = ids.slice(offset, offset + pageSize);
+      status.textContent = `Đang phát điểm: ${fmt(Math.min(offset + userIds.length, ids.length))}/${fmt(ids.length)} khách hàng…`;
+      state.bulkIssueLocked = true;
+      const response = await apiClient.post("/admin/rewards/issuances/bulk", { userIds, points, reason, idempotencyKey: state.bulkIssueKey }, { showLoading: false });
+      const result = response.data || {};
+      processed += userIds.length;
+      issued += Number(result.issuedCount || 0);
+      alreadyIssued += Number(result.alreadyIssuedCount || 0);
+      status.textContent = `Đã xử lý ${fmt(processed)}/${fmt(ids.length)} khách hàng · phát mới ${fmt(issued * points)} điểm.`;
+    }
+    if (issued) notifySuccess(`Đợt phát điểm hoàn tất: ${fmt(issued)} khách hàng nhận ${fmt(issued * points)} điểm.`);
+    else notifySuccess(`Đợt này đã được xử lý trước đó; không phát trùng ${fmt(alreadyIssued)} giao dịch.`);
+    state.bulkIssueLocked = false;
+    state.isBulkIssuing = false;
+    closeBulkIssueModal(root);
+    await Promise.all([loadMembers(root), loadDashboard(root)]);
+  } catch (error) {
+    status.textContent = state.bulkIssueLocked
+      ? `Đã xử lý ${fmt(processed)}/${fmt(expectedCount)} khách hàng. Giữ nguyên thông tin rồi xác nhận lại để tiếp tục đợt này an toàn.`
+      : `Đã xử lý ${fmt(processed)}/${fmt(expectedCount)} khách hàng. Có thể xác nhận lại để tiếp tục.`;
+    notifyError(error.message || "Đợt phát điểm bị gián đoạn. Bạn có thể xác nhận lại để tiếp tục.");
+  } finally {
+    state.isBulkIssuing = false;
+    if (root.isConnected && !root.querySelector("[data-rewards-bulk-modal]").hidden) setBulkFormBusy(root, false);
+  }
+}
 function closeMember(root) { root.querySelector("[data-rewards-modal]").hidden = true; state.selectedMember = null; root.querySelector("[data-rewards-adjust-form]")?.reset(); }
 async function adjustMemberPoints(root) { if (!state.selectedMember) return; const form = root.querySelector("[data-rewards-adjust-form]"); const button = form.querySelector("[data-rewards-adjust-submit]"); const points = Number(form.elements.points.value); button.disabled = true; try { await apiClient.post(`/admin/rewards/members/${state.selectedMember}/adjustments`, { points, reason: form.elements.reason.value.trim() }, { showLoading: false }); notifySuccess("Đã ghi nhận điều chỉnh điểm và nhật ký."); form.reset(); await openMember(root, state.selectedMember); await loadMembers(root); await loadDashboard(root); } catch (error) { notifyError(error.message || "Không thể điều chỉnh điểm."); } finally { button.disabled = false; } }
 function stat(icon, title, value, note, color, isMoney = false) { return `<article><span class="rewards-stat-icon is-${color}"><i class="fa-solid ${icon}"></i></span><div><small>${title}</small><strong>${isMoney ? currency(value) : fmt(value)}</strong><em>${note}</em></div></article>`; }

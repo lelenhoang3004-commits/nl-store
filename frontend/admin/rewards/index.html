@@ -25,8 +25,8 @@
   <section class="rewards-admin-panel">
     <div class="rewards-panel-heading"><div><span class="rewards-admin-eyebrow">MEMBER DIRECTORY</span><h2>Tra cứu khách hàng</h2><p>Xem hạng, điểm khả dụng và lịch sử giao dịch.</p></div></div>
     <div class="rewards-issue-entry">
-      <div><strong>Thưởng điểm thủ công</strong><span>Ghi điểm thưởng cho khách hàng và lưu vào ví Rewards cùng nhật ký.</span></div>
-      <button type="button" class="rewards-primary" data-rewards-issue-open><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Phát hành điểm</button>
+      <div><strong>Phát điểm thưởng</strong><span>Phát cho một khách hàng hoặc gửi cùng mức điểm đến cả nhóm khách hàng.</span></div>
+      <div class="rewards-issue-entry-actions"><button type="button" class="rewards-secondary" data-rewards-issue-open>Phát cho một khách</button><button type="button" class="rewards-primary" data-rewards-bulk-open><i class="fa-solid fa-users" aria-hidden="true"></i> Phát điểm hàng loạt</button></div>
     </div>
     <div class="rewards-member-filters"><label class="rewards-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" placeholder="Tìm tên, email, số điện thoại hoặc ID" data-rewards-search></label><select data-rewards-tier-filter aria-label="Lọc theo hạng"><option value="all">Tất cả hạng</option><option value="member">Member</option><option value="silver">Silver</option><option value="gold">Gold</option><option value="diamond">Diamond</option></select><button type="button" class="rewards-secondary" data-rewards-filter>Lọc</button></div>
     <div class="rewards-table-wrap"><table class="rewards-table"><thead><tr><th>Khách hàng</th><th>Hạng</th><th>Chi tiêu hợp lệ</th><th>Điểm khả dụng</th><th>Điểm chờ</th><th></th></tr></thead><tbody data-rewards-members><tr><td colspan="6" class="rewards-table-message">Đang tải thành viên…</td></tr></tbody></table></div>
@@ -50,6 +50,23 @@
         <label><span>Lý do phát hành</span><textarea name="reason" rows="3" minlength="5" maxlength="500" required placeholder="Ví dụ: Quà tri ân khách hàng thân thiết"></textarea></label>
         <button type="submit" class="rewards-primary" data-rewards-issue-submit disabled><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Xác nhận phát hành</button>
         <small class="rewards-issue-note">Giao dịch được lưu vào sổ Rewards; điểm nợ (nếu có) sẽ được bù trước.</small>
+      </form>
+    </section>
+  </div>
+  <div class="rewards-modal-backdrop" data-rewards-bulk-modal hidden>
+    <section class="rewards-issue-modal" role="dialog" aria-modal="true" aria-labelledby="rewards-bulk-title">
+      <header>
+        <div><span class="rewards-admin-eyebrow">BULK POINTS</span><h2 id="rewards-bulk-title">Phát điểm cho nhiều khách hàng</h2><p>Chọn nhóm nhận điểm, nhập mức điểm cho mỗi người và xem tổng phân bổ trước khi xác nhận.</p></div>
+        <button type="button" class="rewards-close" data-rewards-bulk-close aria-label="Đóng">×</button>
+      </header>
+      <form class="rewards-issue-form" data-rewards-bulk-form>
+        <label><span>Nhóm khách hàng nhận điểm</span><select name="tier" data-rewards-bulk-tier><option value="all">Tất cả khách hàng</option><option value="member">Member</option><option value="silver">Silver</option><option value="gold">Gold</option><option value="diamond">Diamond</option></select><small data-rewards-bulk-count>Đang tính số khách hàng…</small></label>
+        <label><span>Số điểm cho mỗi khách hàng</span><input type="number" name="points" min="1" max="10000000" step="1" required placeholder="Ví dụ: 100"></label>
+        <div class="rewards-bulk-total"><span>Tổng điểm dự kiến phát hành</span><strong data-rewards-bulk-total>0 điểm</strong></div>
+        <label><span>Lý do phát hành</span><textarea name="reason" rows="3" minlength="5" maxlength="500" required placeholder="Ví dụ: Quà tri ân khách hàng thân thiết"></textarea></label>
+        <p class="rewards-bulk-status" data-rewards-bulk-status role="status" aria-live="polite">Chọn nhóm và mức điểm để xem trước đợt phát hành.</p>
+        <button type="submit" class="rewards-primary" data-rewards-bulk-submit disabled><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Xác nhận phát điểm</button>
+        <small class="rewards-issue-note">Hệ thống tự chia thành các lô nhỏ, lưu từng khách vào sổ Rewards và có thể tiếp tục an toàn nếu mạng gián đoạn.</small>
       </form>
     </section>
   </div>

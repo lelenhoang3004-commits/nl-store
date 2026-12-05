@@ -15,6 +15,7 @@ router.get("/members", view, controller.adminMembers);
 router.get("/members/:userId", view, controller.adminMember);
 router.post("/members/:userId/adjustments", manage, controller.adminAdjust);
 router.post("/members/:userId/issuances", manage, controller.adminIssue);
+router.post("/issuances/bulk", manage, controller.adminIssueBulk);
 router.put("/policy", manage, controller.adminUpdatePolicy);
 router.put("/tiers/:tierCode/vouchers", manage, controller.adminSetTierVouchers);
 export default router;
