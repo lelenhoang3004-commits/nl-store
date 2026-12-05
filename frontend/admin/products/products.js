@@ -11,7 +11,7 @@ import { uploadService } from "../services/upload.service.js";
 import { syncProductVariantState } from "./variant-state.js";
 import { createProductPaginationModel } from "./pagination.js";
 import { formatProductStatus } from "../utils/payment-formatters.js";
-import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261205-upload-response-v1";
+import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261205-upload-response-v2";
 
 const OLD_UPLOAD_LOST_MESSAGE = "Ảnh cũ đã mất, vui lòng tải lại ảnh.";
 const PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='12'%3EKhong co anh%3C/text%3E%3C/svg%3E";

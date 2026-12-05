@@ -171,7 +171,7 @@ export function bindProductTryOnSection(modal, product) {
       if (!(await hasTransparentPixels(file))) throw new Error("Ảnh chưa có vùng trong suốt. Hãy tải ảnh trang phục đã tách nền riêng.");
       setStatus("Đang tải ảnh thử đồ lên kho ảnh N&L…");
       const response = await uploadService.uploadProductImage(file, { showLoading: false, showErrorToast: false });
-      const uploaded = response.data?.files?.[0] || response.data?.images?.[0] || response.data?.image || response.data?.file || response.data?.items?.[0] || response.data?.data?.files?.[0] || response.data?.data?.image;
+      const uploaded = response.data?.url ? response.data : response.data?.files?.[0] || response.data?.images?.[0] || response.data?.image || response.data?.file || response.data?.items?.[0] || response.data?.data?.files?.[0] || response.data?.data?.image;
       if (!uploaded?.url) throw new Error("Kho ảnh không trả về đường dẫn hợp lệ.");
       imageUrl = uploaded.url;
       root.querySelector("[data-tryon-upload-title]").textContent = file.name;

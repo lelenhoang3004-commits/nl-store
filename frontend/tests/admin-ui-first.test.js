@@ -388,7 +388,7 @@ test("product editor configures a transparent variant fitting asset with direct 
     const url = new URL(request.url());
     if (url.pathname.endsWith("/security/csrf-token")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "tryon-csrf-token" } }) });
     if (url.pathname.endsWith("/categories")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { categories: [] } }) });
-    if (url.pathname.endsWith("/uploads/images") && request.method() === "POST") return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { files: [{ url: "https://nl-store.onrender.com/uploads/images/fitting-shirt.png" }] } }) });
+    if (url.pathname.endsWith("/uploads/images") && request.method() === "POST") return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { url: "https://nl-store.onrender.com/uploads/images/fitting-shirt.png", fileName: "fitting-shirt.png", extension: ".png" } }) });
     if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [] } }) });
     if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "POST") {
       savedPayload = request.postDataJSON();
