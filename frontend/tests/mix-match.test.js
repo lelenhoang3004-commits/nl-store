@@ -52,11 +52,33 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
       { id: 9122, sku: "MIX-912-L", size: "L", color: "Xanh navy", price: 240000, stock: 1, status: "active" }
     ]
   };
+  const jacket = { id: 913, name: "Áo khoác denim", sku: "MIX-913", brand: "N&L", categoryName: "Áo khoác", status: "active", price: 320000, salePrice: null, stock: 4, thumbnailUrl: "/uploads/images/mix-match-product.png", variants: [] };
+  const jeans = {
+    id: 914, name: "Quần jean", sku: "MIX-914", brand: "N&L", categoryName: "Quần nam", status: "active", price: 350000, salePrice: null, stock: 0, thumbnailUrl: "/uploads/images/mix-match-product.png",
+    variants: [
+      { id: 9141, sku: "MIX-914-M", size: "M", color: "Xanh dương", price: 350000, stock: 2, status: "active" },
+      { id: 9142, sku: "MIX-914-L", size: "L", color: "Đen", price: 365000, stock: 1, status: "active" }
+    ]
+  };
+  const sneakers = { id: 915, name: "Giày sneaker", sku: "MIX-915", brand: "N&L", categoryName: "Giày dép", status: "active", price: 450000, salePrice: null, stock: 5, thumbnailUrl: "/uploads/images/mix-match-product.png", variants: [] };
+  const hoodie = {
+    id: 917, name: "Áo hoodie", sku: "MIX-917", brand: "N&L", categoryName: "Áo nam", status: "active", price: 210000, salePrice: null, stock: 0, thumbnailUrl: "/uploads/images/mix-match-product.png",
+    variants: [
+      { id: 9171, sku: "MIX-917-M", size: "M", color: "Be", colorCode: "#c9b58e", price: 210000, stock: 3, status: "active" },
+      { id: 9172, sku: "MIX-917-L", size: "L", color: "Xanh navy", colorCode: "#24365e", price: 215000, stock: 2, status: "active" }
+    ]
+  };
+  const products = [product, jacket, jeans, sneakers, hoodie];
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const productMatch = url.pathname.match(/\/products\/(\d+)$/);
+    if (productMatch && request.method() === "GET") {
+      const found = products.find((item) => item.id === Number(productMatch[1]));
+      return route.fulfill({ status: found ? 200 : 404, contentType: "application/json", body: JSON.stringify({ data: { product: found || null } }) });
+    }
     if (url.pathname.endsWith("/products") && request.method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products: [product], pagination: { page: 1, totalPages: 1, totalItems: 1 } } }) });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products, pagination: { page: 1, totalPages: 1, totalItems: products.length } } }) });
     }
     if (url.pathname.endsWith("/cms") && request.method() === "GET") {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
@@ -75,6 +97,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     page.setDefaultTimeout(6000);
     await page.goto(`${frontendServer.baseUrl}/customer/#mix-match`, { waitUntil: "domcontentloaded" });
     assert.equal(await page.locator("[data-mix-gender='male']").getAttribute("aria-pressed"), "true");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the fitting room should fit a phone viewport without horizontal page overflow");
     const modelBounds = await page.locator("[data-mix-mannequin] svg").boundingBox();
     assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
     const catalogImage = page.locator(".mix-product-image img").first();
@@ -95,12 +118,48 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await variantSelect.waitFor({ state: "visible" });
     await variantSelect.selectOption("9121");
     assert.match(await page.locator("[data-mix-total]").textContent(), /250\.000/);
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#293447");
+    await variantSelect.selectOption("9122");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /240\.000/);
+    await page.locator("[data-mix-add='913']").click();
+    assert.deepEqual(await page.locator("[data-mix-outfit-layer]").evaluateAll((layers) => layers.map((layer) => layer.dataset.mixOutfitLayer)), ["top", "outer"]);
+    await page.locator("[data-mix-add='917']").click();
+    assert.equal(await page.locator("[data-mix-item-count]").textContent(), "2 món", "a new top replaces the top already worn");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-product-id"), "917");
+    await page.locator("[data-mix-variant][data-index='0']").selectOption("9172");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#24365e");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /535\.000/);
+    await page.locator("[data-mix-replace='1']").click();
+    await page.locator("[data-mix-add='914']").click();
+    assert.equal(await page.locator("[data-mix-outfit-layer='bottom']").count(), 1, "the replace action can change the selected garment slot");
+    assert.equal(await page.locator("[data-mix-item-count]").textContent(), "2 món");
+    await page.evaluate(() => {
+      const source = document.querySelector("[data-mix-product][data-product-id='915']");
+      const target = document.querySelector("[data-mix-mannequin]");
+      const dataTransfer = new DataTransfer();
+      source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+      target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+      target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+      source.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer }));
+    });
+    assert.equal(await page.locator("[data-mix-outfit-layer='shoes']").count(), 1, "dragging a catalog item onto the mannequin dresses the model");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /1\.015\.000/);
+    await page.locator("[data-mix-remove='2']").click();
+    assert.equal(await page.locator("[data-mix-outfit-layer='shoes']").count(), 0, "removing a worn item removes its mannequin layer");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /565\.000/);
     await page.locator("[data-mix-save]").click();
     await page.locator("[data-mix-cart]").click();
     await page.waitForFunction(() => document.querySelectorAll("[data-mix-cart]").length === 1 && document.querySelector("[data-mix-cart]").textContent.includes("Thêm trọn bộ"));
     assert.equal(bundleRequests.length, 1);
-    assert.deepEqual(bundleRequests[0].items, [{ productId: 912, variantId: 9121, size: "M", color: "Đen", quantity: 1 }]);
+    assert.deepEqual(bundleRequests[0].items, [
+      { productId: 917, variantId: 9172, size: "L", color: "Xanh navy", quantity: 1 },
+      { productId: 914, variantId: 9141, size: "M", color: "Xanh dương", quantity: 1 }
+    ]);
     assert.equal(await page.locator("[data-mix-saved-select] option").count(), 2);
+    await page.locator("[data-mix-buy]").click();
+    const buyNowPayload = await page.evaluate(() => JSON.parse(sessionStorage.getItem("buy_now_checkout") || "null"));
+    assert.equal(buyNowPayload?.mode, "buy_now");
+    assert.deepEqual(buyNowPayload.items.map((item) => item.product_id), [917, 914]);
   } finally {
     await context.close();
   }

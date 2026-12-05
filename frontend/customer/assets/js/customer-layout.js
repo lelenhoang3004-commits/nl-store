@@ -1077,7 +1077,7 @@ function renderRoute() {
     if (route === "mix-match") {
       currentRoute = route;
       const routeGeneration = customerRouteGeneration;
-      void import("../../mix-match/mix-match.js?v=20261205-fitting-room-v2")
+      void import("../../mix-match/mix-match.js?v=20261205-fitting-room-v3")
         .then(({ renderMixMatchPage }) => {
           if (routeGeneration !== customerRouteGeneration || currentRoute !== "mix-match") return;
           return renderMixMatchPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);
@@ -4027,17 +4027,18 @@ async function renderCheckoutPage() {
     let cartVerified = false;
     let items;
     if (isBuyNow) {
-      const originalItem = buyNowCheckout.items[0] || {};
-      const productId = originalItem.product_id ?? originalItem.productId;
+      const originalItems = buyNowCheckout.items;
       items = buyNowItems.map(mapBuyNowItemForCheckout);
-      buyNowPending = {
+      buyNowPending = originalItems.map((originalItem) => ({
         ...createPendingCheckoutFromBuyNowItem(originalItem),
-        productId,
+        productId: originalItem.product_id ?? originalItem.productId,
         variantId: originalItem.variant_id ?? originalItem.variantId,
         quantity: originalItem.quantity,
-        sourceRoute: productId ? `#product-detail/${encodeURIComponent(productId)}` : "#home"
-      };
-      buyNowValidation = createValidatedBuyNowItemFromPending(buyNowPending);
+        sourceRoute: originalItems.length > 1
+          ? "#mix-match"
+          : `#product-detail/${encodeURIComponent(originalItem.product_id ?? originalItem.productId ?? "")}`
+      }));
+      buyNowValidation = Promise.all(buyNowPending.map(createValidatedBuyNowItemFromPending));
     } else {
       const cachedCart = layoutState.cart;
       const cachedSelectedItems = Array.isArray(cachedCart?.items)
@@ -4221,10 +4222,10 @@ async function renderCheckoutPage() {
       const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
       const submitButton = layoutState.main.querySelector("[data-checkout-submit]");
       setCheckoutVerificationBusy(checkoutForm, submitButton, true);
-      const applyValidatedItem = (validatedItem) => {
+      const applyValidatedItems = (validatedItems) => {
         if (!checkoutForm?.isConnected) return;
-        const oldPrice = Number(buyNowItems[0]?.unit_price ?? buyNowItems[0]?.sale_price ?? buyNowItems[0]?.price ?? 0);
-        buyNowItems = [validatedItem];
+        const oldPrice = buyNowItems.reduce((sum, item) => sum + Number(item.unit_price ?? item.sale_price ?? item.price ?? 0) * Number(item.quantity || 1), 0);
+        buyNowItems = validatedItems;
         Object.assign(checkoutSummary, getCheckoutSummary(buyNowItems.map(mapBuyNowItemForCheckout), layoutState.cartVoucher.code), {
           checkoutMode: "buy_now",
           buyNowItems,
@@ -4239,8 +4240,9 @@ async function renderCheckoutPage() {
         setCheckoutVerificationBusy(checkoutForm, submitButton, false);
         verificationStatus?.remove();
         syncCheckoutSubmitButtonState(checkoutForm, checkoutSummary);
-        if (oldPrice && oldPrice !== Number(validatedItem.unit_price || 0)) {
-          notifySuccess("Giá sản phẩm đã được cập nhật theo dữ liệu mới nhất.");
+        const verifiedPrice = validatedItems.reduce((sum, item) => sum + Number(item.unit_price || 0) * Number(item.quantity || 1), 0);
+        if (oldPrice && oldPrice !== verifiedPrice) {
+          notifySuccess("Giá bộ sản phẩm đã được cập nhật theo dữ liệu mới nhất.");
         }
       };
       const applyValidationFailure = (error) => {
@@ -4264,13 +4266,13 @@ async function renderCheckoutPage() {
               verificationStatus.hidden = true;
               verificationStatus.textContent = "";
               setCheckoutVerificationBusy(checkoutForm, submitButton, true);
-              createValidatedBuyNowItemFromPending(buyNowPending).then(applyValidatedItem).catch(applyValidationFailure);
+              Promise.all(buyNowPending.map(createValidatedBuyNowItemFromPending)).then(applyValidatedItems).catch(applyValidationFailure);
             });
           }
         }
         notifyError(message);
       };
-      buyNowValidation.then(applyValidatedItem).catch(applyValidationFailure);
+      buyNowValidation.then(applyValidatedItems).catch(applyValidationFailure);
     }
     if (!isBuyNow && cartValidation) {
       const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
@@ -7194,6 +7196,36 @@ async function continuePendingCheckoutAfterLogin() {
     return true;
   }
 
+  if (pending.action === "BUY_NOW_BUNDLE") {
+    try {
+      const selections = Array.isArray(pending.items) ? pending.items : [];
+      if (!selections.length || selections.length > 12) throw new Error("Bộ phối không còn hợp lệ. Vui lòng chọn lại sản phẩm.");
+      const items = await Promise.all(selections.map((item) => createValidatedBuyNowItemFromPending({
+        ...item,
+        productId: item.product_id ?? item.productId,
+        variantId: item.variant_id ?? item.variantId,
+        colorName: item.colorName ?? item.color,
+        sizeName: item.sizeName ?? item.size,
+        selectedImageUrl: item.selectedImageUrl ?? item.product_image_url ?? item.productImageUrl
+      })));
+      sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({
+        mode: "buy_now", items, created_at: Date.now(), checkoutIntentId: createCheckoutIntentId()
+      }));
+      clearCartCheckoutIntent();
+      clearPendingCheckout();
+      notifySuccess("Bộ phối đã sẵn sàng để thanh toán.");
+      navigateToRoute("checkout?mode=buy-now");
+      return true;
+    } catch (error) {
+      const sourceRoute = pending.sourceRoute || "#mix-match";
+      clearPendingCheckout();
+      clearBuyNowCheckout();
+      notifyError(error?.message || "Không thể xác minh bộ phối. Vui lòng chọn lại sản phẩm.");
+      navigateToRoute(String(sourceRoute).replace(/^#/, "") || "mix-match");
+      return true;
+    }
+  }
+
   if (pending.action !== "BUY_NOW") {
     clearPendingCheckout();
     return false;
@@ -7273,7 +7305,7 @@ async function createValidatedBuyNowItemFromPending(pending = {}) {
 function readBuyNowCheckout() {
   try {
     const payload = JSON.parse(sessionStorage.getItem(BUY_NOW_CHECKOUT_KEY) || "null");
-    if (payload?.mode !== "buy_now" || !Array.isArray(payload.items) || payload.items.length !== 1) return null;
+    if (payload?.mode !== "buy_now" || !Array.isArray(payload.items) || payload.items.length < 1 || payload.items.length > 12) return null;
     if (isPendingCheckoutExpired({ createdAt: payload.created_at })) {
       clearBuyNowCheckout();
       return null;

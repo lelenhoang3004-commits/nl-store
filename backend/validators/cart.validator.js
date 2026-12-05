@@ -162,23 +162,25 @@ export function validateCheckoutRequest({ body }) {
   }
 
   if (checkoutMode === "buy_now") {
-    if (!Array.isArray(body.items) || body.items.length !== 1) {
-      errors.push(createValidationError("items", "Buy now checkout requires exactly one item.", "body", "BUY_NOW_ITEMS_REQUIRED"));
+    if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 12) {
+      errors.push(createValidationError("items", "Buy now checkout requires between 1 and 12 items.", "body", "BUY_NOW_ITEMS_REQUIRED"));
     } else {
-      const item = body.items[0] || {};
-      errors.push(...validateId(item.productId ?? item.product_id, { required: true, field: "items.0.product_id", location: "body" }).errors);
-      const quantity = Number(item.quantity);
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
-        errors.push(createValidationError("items.0.quantity", "quantity must be an integer from 1 to 99.", "body", "INVALID_CART_QUANTITY"));
-      }
-      const variantId = item.variantId ?? item.variant_id;
-      if (!isEmpty(variantId)) {
-        errors.push(...validateId(variantId, { field: "items.0.variant_id", location: "body" }).errors);
-      }
-      const image = item.selectedImageUrl ?? item.selected_image_url ?? item.productImageUrl ?? item.product_image_url;
-      if (!isEmpty(image) && (typeof image !== "string" || image.length > 2048)) {
-        errors.push(createValidationError("items.0.selected_image_url", "selected_image_url is invalid.", "body", "INVALID_CART_SELECTED_IMAGE"));
-      }
+      body.items.forEach((item = {}, index) => {
+        const prefix = `items.${index}`;
+        errors.push(...validateId(item.productId ?? item.product_id, { required: true, field: `${prefix}.product_id`, location: "body" }).errors);
+        const quantity = Number(item.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+          errors.push(createValidationError(`${prefix}.quantity`, "quantity must be an integer from 1 to 99.", "body", "INVALID_CART_QUANTITY"));
+        }
+        const variantId = item.variantId ?? item.variant_id;
+        if (!isEmpty(variantId)) {
+          errors.push(...validateId(variantId, { field: `${prefix}.variant_id`, location: "body" }).errors);
+        }
+        const image = item.selectedImageUrl ?? item.selected_image_url ?? item.productImageUrl ?? item.product_image_url;
+        if (!isEmpty(image) && (typeof image !== "string" || image.length > 2048)) {
+          errors.push(createValidationError(`${prefix}.selected_image_url`, "selected_image_url is invalid.", "body", "INVALID_CART_SELECTED_IMAGE"));
+        }
+      });
     }
   }
 

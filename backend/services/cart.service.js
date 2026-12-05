@@ -768,58 +768,66 @@ export class CartService extends BaseService {
   }
 
   async buildBuyNowItems(items, connection) {
-    if (!Array.isArray(items) || items.length !== 1) {
-      throw new AppError("Buy now checkout requires exactly one item.", 422, "BUY_NOW_ITEMS_REQUIRED");
+    if (!Array.isArray(items) || items.length < 1 || items.length > 12) {
+      throw new AppError("Buy now checkout requires between 1 and 12 items.", 422, "BUY_NOW_ITEMS_REQUIRED");
     }
 
-    const rawItem = items[0] || {};
-    const payload = this.normalizeAddItemPayload(rawItem);
-    const product = await this.repository.findProductForUpdate(payload.productId, connection);
-    let variant = null;
+    const selectedItems = [];
+    const lockOrderedItems = items.map((rawItem, index) => ({ rawItem, index })).sort((left, right) => (
+      Number(left.rawItem?.productId ?? left.rawItem?.product_id ?? 0) - Number(right.rawItem?.productId ?? right.rawItem?.product_id ?? 0)
+      || Number(left.rawItem?.variantId ?? left.rawItem?.variant_id ?? 0) - Number(right.rawItem?.variantId ?? right.rawItem?.variant_id ?? 0)
+    ));
+    for (const { rawItem, index } of lockOrderedItems) {
+      const payload = this.normalizeAddItemPayload(rawItem || {});
+      const product = await this.repository.findProductForUpdate(payload.productId, connection);
+      let variant = null;
 
-    if (payload.variantId) {
-      variant = await this.getCurrentVariant(payload.variantId, connection, true);
-      if (!variant || Number(variant.productId) !== Number(product?.id)) {
-        throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
+      if (payload.variantId) {
+        variant = await this.getCurrentVariant(payload.variantId, connection, true);
+        if (!variant || Number(variant.productId) !== Number(product?.id)) {
+          throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
+        }
+        if (payload.size && payload.size !== variant.size) {
+          throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
+        }
+        if (payload.color && payload.color !== variant.color) {
+          throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
+        }
+        this.ensureVariantCanBeAdded(variant, payload.quantity);
+      } else {
+        const variantCount = product ? await this.repository.countActiveVariantsForProduct(product.id, connection) : 0;
+        if (variantCount > 0) {
+          throw new AppError("Please select size and color.", 422, "CART_VARIANT_REQUIRED");
+        }
+        this.ensureProductCanBeAdded(product, payload.quantity);
       }
-      if (payload.size && payload.size !== variant.size) {
-        throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
-      }
-      if (payload.color && payload.color !== variant.color) {
-        throw new AppError("Product variant is not available.", 409, "VARIANT_NOT_AVAILABLE");
-      }
-      this.ensureVariantCanBeAdded(variant, payload.quantity);
-    } else {
-      const variantCount = product ? await this.repository.countActiveVariantsForProduct(product.id, connection) : 0;
-      if (variantCount > 0) {
-        throw new AppError("Please select size and color.", 422, "CART_VARIANT_REQUIRED");
-      }
-      this.ensureProductCanBeAdded(product, payload.quantity);
+
+      const requestedImage = rawItem?.selectedImageUrl ?? rawItem?.selected_image_url
+        ?? rawItem?.productImageUrl ?? rawItem?.product_image_url;
+      const productImageUrl = this.resolveProductImage(product, requestedImage);
+      const unitPrice = variant
+        ? Number(variant.salePrice ?? variant.price ?? product.salePrice ?? product.price)
+        : Number(product.salePrice ?? product.price);
+
+      selectedItems[index] = {
+        id: null,
+        productId: product.id,
+        variantId: variant?.id || null,
+        size: variant?.size || null,
+        color: variant?.color || null,
+        productName: product.name,
+        productSku: variant?.sku || product.sku,
+        productImageUrl,
+        unitPrice,
+        quantity: payload.quantity,
+        totalPrice: unitPrice * payload.quantity,
+        isSelected: true,
+        _product: product,
+        _variant: variant
+      };
     }
 
-    const requestedImage = rawItem.selectedImageUrl ?? rawItem.selected_image_url
-      ?? rawItem.productImageUrl ?? rawItem.product_image_url;
-    const productImageUrl = this.resolveProductImage(product, requestedImage);
-    const unitPrice = variant
-      ? Number(variant.salePrice ?? variant.price ?? product.salePrice ?? product.price)
-      : Number(product.salePrice ?? product.price);
-
-    return [{
-      id: null,
-      productId: product.id,
-      variantId: variant?.id || null,
-      size: variant?.size || null,
-      color: variant?.color || null,
-      productName: product.name,
-      productSku: variant?.sku || product.sku,
-      productImageUrl,
-      unitPrice,
-      quantity: payload.quantity,
-      totalPrice: unitPrice * payload.quantity,
-      isSelected: true,
-      _product: product,
-      _variant: variant
-    }];
+    return selectedItems;
   }
 
   async getOwnedItem(userId, itemId) {
