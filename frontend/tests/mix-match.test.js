@@ -98,8 +98,11 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await page.goto(`${frontendServer.baseUrl}/customer/#mix-match`, { waitUntil: "domcontentloaded" });
     assert.equal(await page.locator("[data-mix-gender='male']").getAttribute("aria-pressed"), "true");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the fitting room should fit a phone viewport without horizontal page overflow");
-    const modelBounds = await page.locator("[data-mix-mannequin] svg").boundingBox();
+    const modelBounds = await page.locator("[data-mix-mannequin] svg.mix-mannequin-svg").boundingBox();
     assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
+    const mannequinSprite = await page.locator(".mix-mannequin-photo image").getAttribute("href");
+    assert.match(mannequinSprite || "", /\/assets\/images\/mix-match-models-v1\.png$/);
+    assert.equal(await page.evaluate(async (source) => (await fetch(source)).ok, mannequinSprite), true, "the realistic model sprite is served with the customer app");
     const catalogImage = page.locator(".mix-product-image img").first();
     const imageSource = await catalogImage.evaluate((image) => image.dataset.productImageSrc || image.src);
     assert.equal(imageSource, "https://nl-store.onrender.com/uploads/images/mix-match-product.png");

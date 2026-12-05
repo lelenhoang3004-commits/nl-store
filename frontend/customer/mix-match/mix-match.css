@@ -751,7 +751,7 @@
   animation: mixModelIn .28s ease-out both;
 }
 
-.mix-outfit-layer { filter: drop-shadow(0 2px 2px rgba(26,40,67,.16)); transition: opacity .16s ease, filter .16s ease; }
+.mix-outfit-layer { mix-blend-mode: multiply; filter: drop-shadow(0 2px 2px rgba(26,40,67,.16)); transition: opacity .16s ease, filter .16s ease; }
 .mix-outfit-layer path, .mix-outfit-layer rect, .mix-outfit-layer circle { vector-effect: non-scaling-stroke; }
 
 .mix-mannequin-note {

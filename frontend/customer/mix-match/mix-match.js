@@ -8,6 +8,7 @@ const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
     ? "http://localhost:5000/api/v1"
     : "https://nl-store.onrender.com/api/v1"
 );
+const MANNEQUIN_SPRITE_URL = new URL("../../assets/images/mix-match-models-v1.png", import.meta.url).href;
 const SAVE_LIMIT = 30;
 const STYLE_NAMES = {
   streetwear: "Streetwear",
@@ -569,16 +570,16 @@ function outfitLayerMarkup(item, gender) {
   const fill = outfitColor(item);
   const productId = Number(item.product.id) || 0;
   const paths = {
-    top: `<path d="M128 157 98 166 77 229l22 13 16-35-3 83c27 15 67 15 96 0l-4-83 17 35 22-13-21-63-30-9-13 18h-39z" fill="${fill}" stroke="#fff" stroke-opacity=".5" stroke-width="3"/><path d="m143 158 17 17 17-17" fill="none" stroke="#fff" stroke-opacity=".72" stroke-width="3"/><path d="M160 179v103" stroke="#fff" stroke-opacity=".24" stroke-width="2"/><path d="M107 178 93 229m120-51 14 51" stroke="#17243c" stroke-opacity=".18" stroke-width="5" stroke-linecap="round"/>`,
-    outer: `<path d="M126 158 98 167 76 230l24 14 15-37-1 84h92l-2-84 16 37 24-14-22-63-29-9-14 20h-39z" fill="${fill}" stroke="#fff" stroke-opacity=".5" stroke-width="3"/><path d="m142 157 18 23 18-23-8-13h-20z" fill="#f8fafc" fill-opacity=".83"/><path d="m155 177-20 105h25l1-101 1 101h25l-20-105-8 9z" fill="#fff" fill-opacity=".82"/><path d="m137 190-2 87m49-87 2 87" stroke="#17243c" stroke-opacity=".2" stroke-width="2"/>`,
+    top: `<path d="M128 113 98 124 77 185l22 13 16-34-3 118c27 15 67 15 96 0l-4-118 17 34 22-13-21-61-30-11-13 17h-39z" fill="${fill}" fill-opacity=".84" stroke="#fff" stroke-opacity=".38" stroke-width="3"/><path d="m143 115 17 17 17-17" fill="none" stroke="#fff" stroke-opacity=".72" stroke-width="3"/><path d="M160 135v144" stroke="#fff" stroke-opacity=".24" stroke-width="2"/><path d="M107 136 93 185m120-49 14 49" stroke="#17243c" stroke-opacity=".18" stroke-width="5" stroke-linecap="round"/>`,
+    outer: `<path d="M126 114 98 124 76 186l24 14 15-37-1 119h92l-2-119 16 37 24-14-22-62-29-10-14 18h-39z" fill="${fill}" fill-opacity=".88" stroke="#fff" stroke-opacity=".38" stroke-width="3"/><path d="m142 113 18 23 18-23-8-12h-20z" fill="#f8fafc" fill-opacity=".83"/><path d="m155 133-20 146h25l1-142 1 142h25l-20-146-8 9z" fill="#fff" fill-opacity=".82"/><path d="m137 148-2 125m49-125 2 125" stroke="#17243c" stroke-opacity=".2" stroke-width="2"/>`,
     bottom: gender === "female"
-      ? `<path d="M111 294c28 12 70 12 98 0l-8 127-9 133h-36l3-143h-8l-8 143h-36l-2-133z" fill="${fill}" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M113 310h93m-46-2-3 102" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`
-      : `<path d="M109 294c30 10 73 10 102 0l-7 126-7 134h-36l2-143h-8l-5 143h-36l-3-134z" fill="${fill}" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M111 310h98m-48-4-2 98" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`,
-    dress: `<path d="m127 157-28 10-20 62 22 14 15-35-5 61c-5 45-18 83-27 126 42 19 108 19 151 0-9-43-23-81-28-126l-4-61 16 35 22-14-21-62-29-10-12 19h-41z" fill="${fill}" stroke="#fff" stroke-opacity=".58" stroke-width="3"/><path d="M116 274h88" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`,
+      ? `<path d="M111 294c28 12 70 12 98 0l-8 127-9 133h-36l3-143h-8l-8 143h-36l-2-133z" fill="${fill}" fill-opacity=".84" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M113 310h93m-46-2-3 102" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`
+      : `<path d="M109 294c30 10 73 10 102 0l-7 126-7 134h-36l2-143h-8l-5 143h-36l-3-134z" fill="${fill}" fill-opacity=".84" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M111 310h98m-48-4-2 98" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`,
+    dress: `<path d="m127 113-28 11-20 62 22 14 15-35-5 61c-5 45-18 83-27 126 42 19 108 19 151 0-9-43-23-81-28-126l-4-61 16 35 22-14-21-62-29-11-12 19h-41z" fill="${fill}" fill-opacity=".84" stroke="#fff" stroke-opacity=".5" stroke-width="3"/><path d="M116 230h88" stroke="#fff" stroke-opacity=".33" stroke-width="3"/>`,
     shoes: `<path d="M118 552c11-5 26-4 38 1l-1 19c-14 8-33 9-48 4-6-2-6-9-2-13zM168 553c12-5 26-4 37 1l15 11c5 4 3 10-3 12-16 5-35 3-49-5z" fill="${fill}" stroke="#fff" stroke-width="3"/><path d="M112 570c15 5 29 4 42-2m15 2c14 6 31 7 48 1" stroke="#fff" stroke-opacity=".7" stroke-width="2"/>`,
     hat: `<path d="M120 72c3-31 19-48 40-48s37 17 40 48z" fill="${fill}" stroke="#fff" stroke-width="3"/><path d="M108 73c18-9 86-9 104 0-7 11-25 15-52 15s-45-4-52-15z" fill="${fill}" stroke="#fff" stroke-width="3"/><path d="M127 61h66" stroke="#fff" stroke-opacity=".58" stroke-width="3"/>`,
     glasses: `<path d="M124 87c8-5 22-5 31 0l-2 14c-7 6-23 6-29 0zM165 87c9-5 23-5 31 0l-1 14c-7 6-23 6-29 0z" fill="${fill}" fill-opacity=".48" stroke="${fill}" stroke-width="4"/><path d="M154 92h12m-31-1 13 7m32-7-13 7" stroke="${fill}" stroke-width="3"/>`,
-    necklace: `<path d="M140 163c2 25 10 39 20 43 10-4 18-18 20-43" fill="none" stroke="${fill}" stroke-width="4"/><circle cx="160" cy="207" r="7" fill="${fill}" stroke="#fff" stroke-width="2"/><circle cx="160" cy="207" r="2" fill="#fff"/>`,
+    necklace: `<path d="M140 118c2 25 10 39 20 43 10-4 18-18 20-43" fill="none" stroke="${fill}" stroke-width="4"/><circle cx="160" cy="162" r="7" fill="${fill}" stroke="#fff" stroke-width="2"/><circle cx="160" cy="162" r="2" fill="#fff"/>`,
     wrist: `<rect x="76" y="299" width="15" height="19" rx="5" fill="${fill}" stroke="#fff" stroke-width="2" transform="rotate(8 83 308)"/><circle cx="83" cy="308" r="3" fill="#fff"/>`,
     bag: `<path d="M207 194h38l7 65h-51z" fill="${fill}" stroke="#fff" stroke-width="3"/><path d="M213 197c0-28 28-28 29 0" fill="none" stroke="${fill}" stroke-width="5"/><path d="M207 208h44" stroke="#fff" stroke-opacity=".55" stroke-width="3"/>`,
     accessory: `<circle cx="183" cy="183" r="8" fill="${fill}" stroke="#fff" stroke-width="3"/><path d="m181 183 2 2 4-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`
@@ -588,42 +589,19 @@ function outfitLayerMarkup(item, gender) {
 }
 
 function mannequinMarkup(gender, items = []) {
-  const female = gender === "female";
-  const hair = female
-    ? '<path d="M112 92c0-40 19-65 48-65 34 0 52 27 49 66l-4 94c-1 20-13 30-25 28l-5-53h-47l-7 53c-14 3-25-9-25-28z" fill="url(#mixHair)"/><path d="M123 54c15-24 51-29 75-9-13-2-23-1-34 5-14 7-24 5-41 4z" fill="#243248"/>'
-    : '<path d="M114 87c0-38 18-61 47-61 30 0 49 23 47 61l-2 26h-91z" fill="url(#mixHair)"/><path d="M118 59c14-24 52-31 79-8-20-5-37 1-50 6-10 4-18 4-29 2z" fill="#243248"/>';
-  const frontHair = female
-    ? '<path d="M123 69c13-23 47-31 72-15l8 15c-16-11-27-11-39-3-14 9-25 10-41 3z" fill="#293447"/>'
-    : '<path d="M122 64c15-22 49-28 72-10l7 13c-17-8-31-7-44 0-12 6-22 6-35 2z" fill="#293447"/>';
-  const top = female
-    ? '<path d="m126 153-28 11-20 62 21 13 15-34-4 101c26 16 73 18 101 0l-5-101 16 34 21-13-21-62-28-11-14 18h-40z" fill="url(#mixTop)"/><path d="m143 155 17 20 17-20-8-12h-18z" fill="#f8fafc"/><path d="m160 177v111" stroke="#d7dfea" stroke-width="2" stroke-dasharray="3 8"/>'
-    : '<path d="m128 153-31 11-21 61 22 14 16-35-4 104c29 16 73 16 102 0l-4-104 16 35 22-14-21-61-31-11-13 21h-40z" fill="url(#mixTop)"/><path d="m143 153 17 22 17-22-8-11h-18z" fill="#f8fafc"/><path d="m160 177v121" stroke="#d7dfea" stroke-width="2" stroke-dasharray="3 8"/>';
-  const pants = female
-    ? '<path d="M111 292c26 12 72 12 98 0l-8 128-10 135h-35l4-145-8-1-9 146h-36l-1-135z" fill="url(#mixPants)"/><path d="M112 310h96" stroke="#71819b" stroke-width="3"/><path d="m160 306-2 100" stroke="#71819b" stroke-width="2"/>'
-    : '<path d="M109 294c30 10 73 10 102 0l-7 126-7 135h-36l2-145h-8l-5 145h-36l-3-135z" fill="url(#mixPants)"/><path d="M110 310h100" stroke="#71819b" stroke-width="3"/><path d="m160 305-2 101" stroke="#71819b" stroke-width="2"/>';
+  const crop = gender === "female" ? "640 0 640 1280" : "0 0 640 1280";
+  const outfitLayers = items.map((item) => outfitLayerMarkup(item, gender))
+    .sort((left, right) => left.rank - right.rank)
+    .map((layer) => layer.markup)
+    .join("");
   return `<svg viewBox="0 0 320 620" class="mix-mannequin-svg" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id="mixSkin" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3d6c2"/><stop offset="1" stop-color="#d9a98f"/></linearGradient>
-      <linearGradient id="mixTop" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${female ? "#d9c8ff" : "#b9d8f6"}"/><stop offset="1" stop-color="${female ? "#aa9be6" : "#829fce"}"/></linearGradient>
-      <linearGradient id="mixPants" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#293750"/><stop offset=".52" stop-color="#465571"/><stop offset="1" stop-color="#293750"/></linearGradient>
-      <linearGradient id="mixHair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#465060"/><stop offset="1" stop-color="#202a3b"/></linearGradient>
-      <linearGradient id="mixShoe" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dce5f2"/></linearGradient>
-    </defs>
-    <ellipse cx="160" cy="590" rx="83" ry="13" fill="#344666" opacity=".12"/>
-    ${hair}
-    <ellipse cx="160" cy="91" rx="39" ry="48" fill="url(#mixSkin)"/>
-    ${frontHair}
-    <path d="M145 96h3m24 0h3" stroke="#526070" stroke-width="3" stroke-linecap="round"/><path d="M159 99l-3 11h5m-9 10c5 4 12 4 17 0" fill="none" stroke="#bd8d79" stroke-width="2" stroke-linecap="round"/>
-    <path d="M144 132h32v29h-32z" fill="url(#mixSkin)"/>
-    <path d="M105 168c-15 19-21 47-24 75l-10 72c-2 13 5 21 15 22 8 1 13-5 15-15l15-71 22-54zM215 168c15 19 21 47 24 75l10 72c2 13-5 21-15 22-8 1-13-5-15-15l-15-71-22-54z" fill="url(#mixSkin)"/>
-    ${top}${pants}
-    <path d="M119 554c10-4 24-3 36 1l-1 19c-14 8-33 9-48 4-5-2-6-8-2-13zM168 555c11-4 26-3 37 1l15 11c5 4 3 10-3 12-16 5-35 3-49-5z" fill="url(#mixShoe)" stroke="#cbd6e5" stroke-width="2"/>
-    <path d="M132 564h16m36 0h17" stroke="#92a2ba" stroke-width="2" stroke-linecap="round"/>
-    <path d="M89 311c-5 8-7 16-4 21m150-21c5 8 7 16 4 21" fill="none" stroke="#c9947b" stroke-width="2" stroke-linecap="round" opacity=".65"/>
-    ${items.map((item) => outfitLayerMarkup(item, gender)).sort((a, b) => a.rank - b.rank).map((layer) => layer.markup).join("")}
+    <ellipse cx="160" cy="604" rx="72" ry="9" fill="#344666" opacity=".12"/>
+    <svg x="10" y="0" width="300" height="620" viewBox="${crop}" preserveAspectRatio="none" class="mix-mannequin-photo" aria-hidden="true">
+      <image href="${escapeAttr(MANNEQUIN_SPRITE_URL)}" x="0" y="0" width="1280" height="1280" preserveAspectRatio="none"/>
+    </svg>
+    <g class="mix-outfit-layers">${outfitLayers}</g>
   </svg>`;
 }
-
 async function useAiLook(state) {
   const items = state.aiResult?.items || [];
   const next = [];
