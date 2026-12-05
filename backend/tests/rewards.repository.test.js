@@ -45,6 +45,19 @@ test("Rewards member pagination clamps hostile and oversized values before SQL i
   assert.deepEqual(calls[0].params, []);
 });
 
+test("customer tier lookup reads the persisted membership row without loading the full Rewards wallet", async () => {
+  const { repository, calls } = makeRepository();
+  const connection = { execute: (...args) => repository.client.getPool().execute(...args) };
+
+  const tier = await repository.getMembershipTier(17, connection);
+
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /^INSERT IGNORE INTO loyalty_accounts/);
+  assert.match(calls[1].sql, /FROM loyalty_accounts a LEFT JOIN loyalty_tiers t/);
+  assert.deepEqual(calls[1].params, [17]);
+  assert.equal(tier.tier_code, "member");
+});
+
 test("lifetime spend uses paid completed purchases, subtracts completed refunds, and waits for COD reconciliation", async () => {
   const { repository, calls } = makeRepository();
 

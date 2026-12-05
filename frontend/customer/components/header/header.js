@@ -328,7 +328,7 @@ async function loadCustomerTier(root) {
 
   try {
     if (!cache.promise) {
-      cache.promise = customerApi("/rewards/me?page=1&limit=1", { routeScoped: false, timeout: 15000 })
+      cache.promise = customerApi("/rewards/tier", { routeScoped: false, timeout: 15000 })
         .then((response) => response?.data?.account || null);
     }
     const account = await cache.promise;

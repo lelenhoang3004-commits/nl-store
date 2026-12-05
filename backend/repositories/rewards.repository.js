@@ -49,6 +49,18 @@ export class RewardsRepository {
     return rows[0] || null;
   }
 
+  async getMembershipTier(userId, connection) {
+    const executor = this.executor(connection);
+    await this.ensureAccount(userId, connection);
+    const [rows] = await executor.execute(
+      `SELECT a.tier_code, a.lifetime_spend, t.display_name
+       FROM loyalty_accounts a LEFT JOIN loyalty_tiers t ON t.tier_code = a.tier_code
+       WHERE a.user_id = ? LIMIT 1`,
+      [userId]
+    );
+    return rows[0] || null;
+  }
+
   async calculateLifetimeSpend(userId, connection = null) {
     const [rows] = await this.executor(connection).execute(
       `SELECT COALESCE(SUM(GREATEST(0, eligible.eligible_amount - LEAST(eligible.eligible_amount, eligible.refunded_amount))), 0) AS lifetime_spend

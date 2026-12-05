@@ -17,6 +17,19 @@ export class RewardsService {
     this.notificationService = notificationService || (repository instanceof RewardsRepository ? new NotificationService() : null);
   }
 
+  async customerTier(userId) {
+    return this.transactionRunner(async (connection) => {
+      const membership = await this.repository.getMembershipTier(userId, connection);
+      return {
+        account: {
+          tier: membership?.tier_code || "member",
+          tierName: membership?.display_name || "Member",
+          lifetimeSpend: Number(membership?.lifetime_spend || 0)
+        }
+      };
+    });
+  }
+
   async customerWallet(userId, query = {}) {
     const page = positiveInt(query.page, 1, 100000, 1);
     const limit = positiveInt(query.limit, 1, MAX_LEDGER_PAGE, 15);

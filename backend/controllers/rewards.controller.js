@@ -4,6 +4,7 @@ import { asyncHandler } from "../utils/async-handler.util.js";
 
 export class RewardsController extends BaseController {
   constructor(service = new RewardsService()) { super(); this.service = service; }
+  customerTier = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerTier(req.user.id), "Rewards tier retrieved."));
   customerWallet = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerWallet(req.user.id, req.query), "Rewards wallet retrieved."));
   checkoutPreview = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.previewCheckout(req.user.id, req.query.eligibleMerchandiseAmount, req.query.requestedPoints), "Rewards checkout options retrieved."));
   saveBirthday = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.saveBirthday(req.user.id, req.body), "Rewards birthday preference saved."));

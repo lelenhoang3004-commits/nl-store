@@ -78,6 +78,15 @@ test("checkout preview returns the shipping benefit from the current member tier
   assert.equal(preview.shippingDiscountPercent, 25);
 });
 
+test("customer tier badge uses the persisted Diamond tier through its lightweight lookup", async () => {
+  const { service } = fixture();
+  service.repository.getMembershipTier = async () => ({ tier_code: "diamond", display_name: "Diamond", lifetime_spend: 10_896_000 });
+
+  const result = await service.customerTier(17);
+
+  assert.deepEqual(result, { account: { tier: "diamond", tierName: "Diamond", lifetimeSpend: 10_896_000 } });
+});
+
 test("customer wallet refreshes all four tiers from completed paid spend without awarding historical points", async () => {
   for (const [spend, expectedTier] of [[0, "member"], [1_000_000, "silver"], [5_000_000, "gold"], [10_000_000, "diamond"]]) {
     const { service, state } = fixture();
