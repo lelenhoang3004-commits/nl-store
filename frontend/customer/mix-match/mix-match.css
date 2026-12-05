@@ -752,6 +752,11 @@
 }
 
 .mix-outfit-layer { mix-blend-mode: multiply; filter: drop-shadow(0 2px 2px rgba(26,40,67,.16)); transition: opacity .16s ease, filter .16s ease; }
+.mix-slot-hat, .mix-slot-glasses, .mix-slot-wrist { mix-blend-mode: normal; }
+.mix-slot-top[data-has-product-photo="true"] > path:first-child { fill-opacity: .12; stroke-opacity: .18; }
+.mix-slot-top[data-has-product-photo="true"] > path:not(:first-child) { opacity: .28; }
+.mix-top-photo { mix-blend-mode: multiply; opacity: .96; }
+.mix-hat-photo { mix-blend-mode: normal; }
 .mix-outfit-layer path, .mix-outfit-layer rect, .mix-outfit-layer circle { vector-effect: non-scaling-stroke; }
 
 .mix-mannequin-note {

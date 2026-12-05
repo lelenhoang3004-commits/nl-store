@@ -38,10 +38,10 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   }));
   const product = {
     id: 912,
-    name: "Áo thun phối đồ",
+    name: "Áo sơ mi nữ công sở",
     sku: "MIX-912",
     brand: "N&L",
-    categoryName: "Áo",
+    categoryName: "Áo nữ",
     status: "active",
     price: 250000,
     salePrice: null,
@@ -68,7 +68,8 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
       { id: 9172, sku: "MIX-917-L", size: "L", color: "Xanh navy", colorCode: "#24365e", price: 215000, stock: 2, status: "active" }
     ]
   };
-  const products = [product, jacket, jeans, sneakers, hoodie];
+  const cap = { id: 918, name: "Mũ lưỡi trai", sku: "MIX-918", brand: "N&L", categoryName: "Phụ kiện", status: "active", price: 99000, salePrice: null, stock: 2, thumbnailUrl: "/uploads/images/mix-match-product.png", variants: [] };
+  const products = [product, jacket, jeans, sneakers, hoodie, cap];
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -121,6 +122,20 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await variantSelect.waitFor({ state: "visible" });
     await variantSelect.selectOption("9121");
     assert.match(await page.locator("[data-mix-total]").textContent(), /250\.000/);
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-garment-style"), "long-sleeve");
+    assert.equal(await page.locator(".mix-top-photo").count(), 1, "the selected product image is cropped onto the torso");
+    assert.equal(await page.locator(".mix-top-photo").getAttribute("y"), "-193.3", "the shirt crop starts below the source photo's collar");
+    await page.locator("[data-mix-add='918']").click();
+    const capBounds = await page.locator("#mix-product-photo-918 path").evaluate((path) => {
+      const { x, y, width, height } = path.getBBox();
+      return { x, y, width, height };
+    });
+    assert.ok(capBounds.y < 20 && capBounds.y + capBounds.height < 55, "a cap sits on the hairline without covering the eyes");
+    assert.equal(await page.locator(".mix-hat-photo").count(), 1, "the selected cap image is masked to its silhouette");
+    await page.locator("[data-mix-gender='female']").click();
+    assert.equal(await page.locator(".mix-hat-photo").evaluate((image) => image.parentElement.getAttribute("transform")), "translate(0 20)", "the cap aligns to the female model's hairline");
+    await page.locator("[data-mix-remove='1']").click();
+    await page.locator("[data-mix-gender='male']").click();
     assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#293447");
     await variantSelect.selectOption("9122");
     assert.match(await page.locator("[data-mix-total]").textContent(), /240\.000/);
@@ -129,6 +144,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await page.locator("[data-mix-add='917']").click();
     assert.equal(await page.locator("[data-mix-item-count]").textContent(), "2 món", "a new top replaces the top already worn");
     assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-product-id"), "917");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-garment-style"), "long-sleeve");
     await page.locator("[data-mix-variant][data-index='0']").selectOption("9172");
     assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#24365e");
     assert.match(await page.locator("[data-mix-total]").textContent(), /535\.000/);
