@@ -4,12 +4,17 @@ import { uploadService } from "../services/upload.service.js";
 
 const FITTING_MODEL_URL = new URL("../../assets/images/mix-match-models-v2.png", import.meta.url).href;
 const ZONES = Object.freeze({
-  head: { label: "Đầu / mũ", box: [28, 1, 44, 13, 60] }, neck: { label: "Cổ / dây chuyền", box: [43, 14, 14, 8, 70] },
-  top: { label: "Áo / thân trên", box: [25, 18, 50, 25, 20] }, outer: { label: "Áo khoác", box: [22, 16, 56, 29, 30] },
-  bottom: { label: "Quần / chân váy", box: [29, 40, 42, 41, 20] }, dress: { label: "Đầm / đồ liền", box: [23, 18, 54, 63, 20] },
-  "wrist-left": { label: "Cổ tay trái", box: [13, 37, 8, 9, 60] }, "wrist-right": { label: "Cổ tay phải", box: [79, 37, 8, 9, 60] },
-  shoes: { label: "Giày / bàn chân", box: [29, 83, 42, 13, 25] }, bag: { label: "Túi xách", box: [65, 27, 23, 48, 45] },
-  accessory: { label: "Phụ kiện khác", box: [39, 16, 22, 24, 50] }
+  head: { label: "Đầu / mũ", box: [37, 1, 26, 8, 60], fit: [50, 4.5, 26, 9] },
+  neck: { label: "Cổ / dây chuyền", box: [43, 14, 14, 8, 70], fit: [50, 15, 16, 8] },
+  top: { label: "Áo / thân trên", box: [25, 18, 50, 25, 20], fit: [50, 28, 48, 36] },
+  outer: { label: "Áo khoác", box: [22, 16, 56, 29, 30], fit: [50, 29, 54, 40] },
+  bottom: { label: "Quần / chân váy", box: [29, 40, 42, 41, 20], fit: [50, 62, 44, 45] },
+  dress: { label: "Đầm / đồ liền", box: [23, 18, 54, 63, 20], fit: [50, 48, 54, 64] },
+  "wrist-left": { label: "Cổ tay trái", box: [13, 37, 8, 9, 60], fit: [17, 43, 8, 10] },
+  "wrist-right": { label: "Cổ tay phải", box: [79, 37, 8, 9, 60], fit: [83, 43, 8, 10] },
+  shoes: { label: "Giày / bàn chân", box: [29, 83, 42, 13, 25], fit: [50, 92, 34, 12] },
+  bag: { label: "Túi xách", box: [65, 27, 23, 48, 45], fit: [69, 47, 22, 36] },
+  accessory: { label: "Phụ kiện khác", box: [39, 16, 22, 24, 50], fit: [50, 35, 20, 24] }
 });
 const CLIP_WIDTH = 512 * (620 / 1536);
 const CLIP_X = (320 - CLIP_WIDTH) / 2;
@@ -29,7 +34,7 @@ export function renderProductTryOnSection(product) {
         <div class="admin-tryon-upload" data-tryon-dropzone>
           <input type="file" accept="image/png,image/webp" data-tryon-file hidden>
           <span class="admin-tryon-upload-icon"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></span>
-          <div><strong data-tryon-upload-title>Chọn ảnh thử đồ đã tách nền</strong><small>PNG/WebP có alpha trong suốt · tối đa 5 MB · lưu vào kho ảnh N&amp;L hiện có</small></div>
+          <div><strong data-tryon-upload-title>Chọn ảnh thử đồ đã tách nền</strong><small>PNG/WebP nền trong suốt · tự cắt viền và căn theo vùng · tối đa 5 MB</small></div>
           <button type="button" data-tryon-choose>Chọn ảnh</button>
         </div>
         <div class="admin-tryon-size-grid">
@@ -40,7 +45,7 @@ export function renderProductTryOnSection(product) {
           <label><span>Xoay (°)</span><input type="number" min="-180" max="180" step="0.5" data-tryon-rotation></label>
           <label><span>Lớp hiển thị</span><input type="number" min="-10" max="100" step="1" data-tryon-z-index></label>
         </div>
-        <div class="admin-tryon-actions"><button type="button" class="admin-tryon-reset" data-tryon-defaults><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Căn theo vùng</button><button type="button" class="admin-tryon-delete" data-tryon-delete hidden><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Gỡ ảnh</button><button type="button" class="admin-tryon-save" data-tryon-save disabled><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Lưu ảnh thử đồ</button></div>
+        <div class="admin-tryon-actions"><button type="button" class="admin-tryon-reset" data-tryon-defaults><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Tự căn theo vùng</button><button type="button" class="admin-tryon-delete" data-tryon-delete hidden><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Gỡ ảnh</button><button type="button" class="admin-tryon-save" data-tryon-save disabled><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Lưu ảnh thử đồ</button></div>
         <p class="admin-tryon-status" data-tryon-status aria-live="polite">Chọn biến thể và ảnh PNG/WebP nền trong suốt để bắt đầu.</p>
       </div>
       <div class="admin-tryon-preview-card"><div class="admin-tryon-preview-heading"><div><strong>Xem trước trực tiếp</strong><small>Kéo ảnh trên mẫu để căn vị trí; dùng nút góc để chỉnh kích thước.</small></div><span data-tryon-preview-gender>Nam</span></div><div class="admin-tryon-canvas" data-tryon-canvas aria-label="Kéo ảnh thử đồ để căn vị trí"></div></div>
@@ -66,6 +71,7 @@ export function bindProductTryOnSection(modal, product) {
   let assetsLoadFailed = false;
   let currentRecord = null;
   let imageUrl = "";
+  let imageAspect = null;
   let interaction = null;
 
   const getVariantId = () => controls.variant.value === "base" ? null : Number(controls.variant.value) || null;
@@ -77,6 +83,27 @@ export function bindProductTryOnSection(modal, product) {
     const values = ZONES[zoneKey]?.box || ZONES.accessory.box;
     [controls.x, controls.y, controls.width, controls.height, controls.zIndex].forEach((input, index) => { input.value = values[index]; });
     controls.rotation.value = "0";
+    controls.zone.value = zoneKey;
+  }
+
+  function fitImageToZone(zoneKey = controls.zone.value, aspectRatio = imageAspect) {
+    const zone = ZONES[zoneKey] || ZONES.accessory;
+    const [centerX, centerY, maxWidth, maxHeight] = zone.fit;
+    if (!Number.isFinite(aspectRatio) || aspectRatio <= 0) return fillDefaults(zoneKey);
+    let width = maxWidth;
+    let height = width * 3.2 / (aspectRatio * 6.2);
+    if (height > maxHeight) {
+      height = maxHeight;
+      width = height * aspectRatio * 6.2 / 3.2;
+    }
+    width = Math.min(width, centerX * 2, (100 - centerX) * 2);
+    height = Math.min(height, centerY * 2, (100 - centerY) * 2);
+    controls.x.value = round(clamp(centerX - width / 2, 0, 100 - width));
+    controls.y.value = round(clamp(centerY - height / 2, 0, 100 - height));
+    controls.width.value = round(width);
+    controls.height.value = round(height);
+    controls.rotation.value = "0";
+    controls.zIndex.value = zone.box[4];
     controls.zone.value = zoneKey;
   }
 
@@ -125,12 +152,20 @@ export function bindProductTryOnSection(modal, product) {
       controls.rotation.value = config.rotation ?? 0;
       controls.zIndex.value = config.zIndex ?? ZONES[controls.zone.value].box[4];
       imageUrl = currentRecord.imageUrl || "";
+      imageAspect = Number(config.imageAspect) > 0 ? Number(config.imageAspect) : null;
+      if (imageUrl && !imageAspect) {
+        const selectedUrl = imageUrl;
+        loadImageAspect(selectedUrl).then((aspect) => {
+          if (aspect && root.isConnected && imageUrl === selectedUrl) imageAspect = aspect;
+        });
+      }
       root.querySelector("[data-tryon-upload-title]").textContent = imageUrl ? "Ảnh thử đồ đã được tải lên" : "Chọn ảnh thử đồ đã tách nền";
       deleteButton.hidden = !currentRecord.id;
       saveButton.disabled = !imageUrl;
       setStatus(imageUrl ? "Đã tìm thấy ảnh đúng biến thể. Bạn có thể kéo ảnh trên mẫu để căn lại." : "Bản ghi chưa có ảnh. Hãy tải ảnh PNG/WebP nền trong suốt.", imageUrl ? "success" : "warning");
     } else {
       imageUrl = "";
+      imageAspect = null;
       deleteButton.hidden = true;
       saveButton.disabled = true;
       root.querySelector("[data-tryon-upload-title]").textContent = "Chọn ảnh thử đồ đã tách nền";
@@ -168,16 +203,19 @@ export function bindProductTryOnSection(modal, product) {
     try {
       if (!/^(?:image\/png|image\/webp)$/i.test(file.type)) throw new Error("Chỉ nhận ảnh PNG hoặc WebP có nền trong suốt.");
       if (file.size > 5 * 1024 * 1024) throw new Error("Ảnh thử đồ không được vượt quá 5 MB.");
-      if (!(await hasTransparentPixels(file))) throw new Error("Ảnh chưa có vùng trong suốt. Hãy tải ảnh trang phục đã tách nền riêng.");
+      const prepared = await trimTransparentPadding(file);
+      if (prepared.file.size > 5 * 1024 * 1024) throw new Error("Ảnh sau khi căn viền trong suốt vượt quá 5 MB.");
       setStatus("Đang tải ảnh thử đồ lên kho ảnh N&L…");
-      const response = await uploadService.uploadProductImage(file, { showLoading: false, showErrorToast: false });
+      const response = await uploadService.uploadProductImage(prepared.file, { showLoading: false, showErrorToast: false });
       const uploaded = response.data?.url ? response.data : response.data?.files?.[0] || response.data?.images?.[0] || response.data?.image || response.data?.file || response.data?.items?.[0] || response.data?.data?.files?.[0] || response.data?.data?.image;
       if (!uploaded?.url) throw new Error("Kho ảnh không trả về đường dẫn hợp lệ.");
       imageUrl = uploaded.url;
+      imageAspect = prepared.aspectRatio;
+      fitImageToZone(controls.zone.value, imageAspect);
       root.querySelector("[data-tryon-upload-title]").textContent = file.name;
       saveButton.disabled = false;
       renderPreview();
-      setStatus("Tải ảnh xong. Kéo ảnh trên mẫu để căn vị trí, hoặc nhập tọa độ bên dưới.", "success");
+      setStatus("Ảnh đã tự căn vào đúng vùng. Bạn có thể tinh chỉnh thêm rồi lưu.", "success");
     } catch (error) { setStatus(error.message || "Không thể tải ảnh thử đồ.", "error"); notifyError(error.message || "Không thể tải ảnh thử đồ."); }
     finally { fileInput.value = ""; }
   });
@@ -187,9 +225,9 @@ export function bindProductTryOnSection(modal, product) {
   dropzone.addEventListener("drop", (event) => { const [file] = event.dataTransfer?.files || []; if (file) { const transfer = new DataTransfer(); transfer.items.add(file); fileInput.files = transfer.files; fileInput.dispatchEvent(new Event("change")); } });
   controls.variant.addEventListener("change", loadCurrentRecord);
   controls.gender.addEventListener("change", loadCurrentRecord);
-  controls.zone.addEventListener("change", () => { fillDefaults(controls.zone.value); renderPreview(); });
+  controls.zone.addEventListener("change", () => { fitImageToZone(controls.zone.value); renderPreview(); });
   Object.entries(controls).filter(([key]) => ["x", "y", "width", "height", "rotation", "zIndex"].includes(key)).forEach(([, input]) => input.addEventListener("input", renderPreview));
-  root.querySelector("[data-tryon-defaults]").addEventListener("click", () => { fillDefaults(controls.zone.value); renderPreview(); });
+  root.querySelector("[data-tryon-defaults]").addEventListener("click", () => { fitImageToZone(controls.zone.value); renderPreview(); setStatus(imageAspect ? "Đã tự căn tỷ lệ và vị trí theo mẫu người." : "Đã căn vị trí mặc định cho vùng đã chọn.", "success"); });
   canvas.addEventListener("pointerdown", (event) => {
     const handle = event.target.closest("[data-tryon-resize]");
     const moveLayer = event.target.closest("[data-tryon-move]");
@@ -212,7 +250,7 @@ export function bindProductTryOnSection(modal, product) {
     const box = getBox();
     if (Object.values(box).some((value) => !Number.isFinite(value)) || box.x < 0 || box.y < 0 || box.width <= 0 || box.height <= 0 || box.x + box.width > 100 || box.y + box.height > 100 || box.rotation < -180 || box.rotation > 180 || box.zIndex < -10 || box.zIndex > 100) return setStatus("Tọa độ hoặc lớp hiển thị chưa hợp lệ.", "error");
     const key = `tryon-p${Number(product.id)}-${variantId || "base"}-${controls.gender.value}`;
-    const payload = { contentKey: key, type: "mix_match_tryon", title: `Ảnh thử đồ · ${product.name}`, status: "published", sortOrder: 0, imageUrl, content: { productId: Number(product.id), variantId, gender: controls.gender.value, zone: controls.zone.value, ...box } };
+    const payload = { contentKey: key, type: "mix_match_tryon", title: `Ảnh thử đồ · ${product.name}`, status: "published", sortOrder: 0, imageUrl, content: { productId: Number(product.id), variantId, gender: controls.gender.value, zone: controls.zone.value, ...(imageAspect ? { imageAspect } : {}), ...box } };
     const button = saveButton;
     button.disabled = true;
     setStatus("Đang xác minh ảnh và lưu cấu hình…");
@@ -294,15 +332,55 @@ function clamp(value, min, max) { return Math.min(max, Math.max(min, value)); }
 function escape(value) { return String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#039;" })[character]); }
 function escapeAttr(value) { return escape(value); }
 
-async function hasTransparentPixels(file) {
-  if (!globalThis.createImageBitmap) throw new Error("Trình duyệt không hỗ trợ kiểm tra alpha. Hãy dùng Chrome hoặc Edge mới.");
+async function trimTransparentPadding(file) {
+  if (!globalThis.createImageBitmap) throw new Error("Trình duyệt không hỗ trợ căn ảnh tự động. Hãy dùng Chrome hoặc Edge mới.");
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 160 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext("2d", { willReadFrequently: true }); context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data; let transparent = 0;
-    for (let index = 3; index < pixels.length; index += 4) if (pixels[index] < 250) transparent++;
-    return transparent / (pixels.length / 4) >= .005;
+    if (!bitmap.width || !bitmap.height || bitmap.width > 8192 || bitmap.height > 8192) throw new Error("Kích thước ảnh thử đồ không hợp lệ.");
+    const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+    const scan = document.createElement("canvas");
+    scan.width = Math.max(1, Math.round(bitmap.width * scale));
+    scan.height = Math.max(1, Math.round(bitmap.height * scale));
+    const scanContext = scan.getContext("2d", { willReadFrequently: true });
+    scanContext.drawImage(bitmap, 0, 0, scan.width, scan.height);
+    const pixels = scanContext.getImageData(0, 0, scan.width, scan.height).data;
+    let transparent = 0, minX = scan.width, minY = scan.height, maxX = -1, maxY = -1;
+    for (let y = 0; y < scan.height; y++) {
+      for (let x = 0; x < scan.width; x++) {
+        const alpha = pixels[(y * scan.width + x) * 4 + 3];
+        if (alpha < 250) transparent++;
+        if (alpha > 16) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+      }
+    }
+    if (transparent / (scan.width * scan.height) < .005 || maxX < minX || maxY < minY) {
+      throw new Error("Ảnh chưa có vùng nền trong suốt đủ lớn. Hãy tải ảnh trang phục đã tách nền riêng.");
+    }
+    const scaleX = bitmap.width / scan.width, scaleY = bitmap.height / scan.height;
+    const sourceX = Math.max(0, Math.floor(minX * scaleX));
+    const sourceY = Math.max(0, Math.floor(minY * scaleY));
+    const sourceRight = Math.min(bitmap.width, Math.ceil((maxX + 1) * scaleX));
+    const sourceBottom = Math.min(bitmap.height, Math.ceil((maxY + 1) * scaleY));
+    const sourceWidth = sourceRight - sourceX, sourceHeight = sourceBottom - sourceY;
+    const padding = Math.max(2, Math.round(Math.min(sourceWidth, sourceHeight) * .03));
+    const trimmed = document.createElement("canvas");
+    trimmed.width = sourceWidth + padding * 2;
+    trimmed.height = sourceHeight + padding * 2;
+    const context = trimmed.getContext("2d");
+    context.clearRect(0, 0, trimmed.width, trimmed.height);
+    context.drawImage(bitmap, sourceX, sourceY, sourceWidth, sourceHeight, padding, padding, sourceWidth, sourceHeight);
+    const blob = await new Promise((resolve) => trimmed.toBlob(resolve, file.type, file.type === "image/webp" ? .98 : undefined));
+    if (!blob) throw new Error("Không thể xử lý ảnh trong suốt trên trình duyệt này.");
+    const extension = blob.type === "image/webp" ? ".webp" : ".png";
+    const name = `${file.name.replace(/\.(?:png|webp)$/i, "")}-fitting${extension}`;
+    return { file: new File([blob], name, { type: blob.type, lastModified: file.lastModified }), aspectRatio: trimmed.width / trimmed.height };
   } finally { bitmap.close?.(); }
+}
+
+function loadImageAspect(url) {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : null);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
 }

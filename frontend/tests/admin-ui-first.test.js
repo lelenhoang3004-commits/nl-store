@@ -425,6 +425,13 @@ test("product editor configures a transparent variant fitting asset with direct 
     await page.locator("[data-tryon-save]").waitFor({ state: "visible" });
     await page.waitForFunction(() => document.querySelector("[data-tryon-save]")?.disabled === false);
     assert.equal(await page.locator("[data-tryon-move] image").getAttribute("href"), "https://nl-store.onrender.com/uploads/images/fitting-shirt.png");
+    assert.equal(await page.locator("[data-tryon-x]").inputValue(), "26", "the transparent cutout is centered and automatically sized for the selected body zone");
+    assert.equal(await page.locator("[data-tryon-width]").inputValue(), "48", "the fitting asset is automatically scaled to the torso width");
+    assert.equal(await page.locator("[data-tryon-height]").inputValue(), "24.8", "the automatic fit preserves the cropped asset aspect ratio");
+    await page.locator("[data-tryon-zone]").selectOption("head");
+    assert.equal(await page.locator("[data-tryon-width]").inputValue(), "17.4", "head accessories are reduced to the mannequin head anchor");
+    assert.equal(await page.locator("[data-tryon-height]").inputValue(), "9", "head accessories stay inside the head fitting height");
+    await page.locator("[data-tryon-zone]").selectOption("top");
     await page.locator("[data-tryon-move] image").scrollIntoViewIfNeeded();
     const beforeMove = await page.locator("[data-tryon-x]").inputValue();
     const imageBox = await page.locator("[data-tryon-move] image").boundingBox();
@@ -440,7 +447,7 @@ test("product editor configures a transparent variant fitting asset with direct 
     await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Đã lưu"));
     assert.equal(savedPayload.type, "mix_match_tryon");
     assert.equal(savedPayload.status, "published");
-    assert.deepEqual(savedPayload.content, { productId: 612, variantId: 6121, gender: "male", zone: "top", x: Number(await page.locator("[data-tryon-x]").inputValue()), y: Number(await page.locator("[data-tryon-y]").inputValue()), width: Number(await page.locator("[data-tryon-width]").inputValue()), height: Number(await page.locator("[data-tryon-height]").inputValue()), rotation: 0, zIndex: 20 });
+    assert.deepEqual(savedPayload.content, { productId: 612, variantId: 6121, gender: "male", zone: "top", imageAspect: 1, x: Number(await page.locator("[data-tryon-x]").inputValue()), y: Number(await page.locator("[data-tryon-y]").inputValue()), width: Number(await page.locator("[data-tryon-width]").inputValue()), height: Number(await page.locator("[data-tryon-height]").inputValue()), rotation: 0, zIndex: 20 });
     await page.locator("[data-tryon-x]").fill("31");
     await page.locator("[data-tryon-save]").click();
     await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Đã lưu"));
