@@ -16,6 +16,7 @@ import { withTransaction } from "../utils/database.util.js";
 import { normalizeOptionalString } from "../utils/string.util.js";
 import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
+import { RewardsService } from "./rewards.service.js";
 
 const ORDER_STATUS = Object.freeze({
   PENDING: "pending",
@@ -58,7 +59,7 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null, flashSaleService = null) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null) {
     super(repository);
     this.transactionRunner = transactionRunner;
     this.idempotencyRepository = idempotencyRepository;
@@ -66,6 +67,7 @@ export class OrderService extends BaseService {
     this.inventoryRepository = inventoryRepository || (repository instanceof OrderRepository ? new InventoryRepository() : null);
     this.shippingRepository = shippingRepository || (repository instanceof OrderRepository ? new ShippingRepository() : null);
     this.flashSaleService = flashSaleService || (repository instanceof OrderRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
+    this.rewardsService = rewardsService || (repository instanceof OrderRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof OrderRepository ? auditLogRepository : null;
   }
 
@@ -194,6 +196,7 @@ export class OrderService extends BaseService {
         note: payload.note || null,
         changedBy: currentUserId
       }, connection);
+      await this.rewardsService?.syncOrderSettlement(id, connection, currentUserId);
     });
 
     return this.getOrderById(id);
@@ -217,6 +220,7 @@ export class OrderService extends BaseService {
         note: `Payment transaction ${normalizedTransaction.status}.`,
         changedBy: currentUserId
       }, connection);
+      await this.rewardsService?.syncOrderSettlement(id, connection, currentUserId);
     });
 
     return this.getOrderById(id);
@@ -331,6 +335,7 @@ export class OrderService extends BaseService {
           note: reason,
           changedBy: customerId
         }, connection);
+        await this.rewardsService?.cancelOrderRewards(order, connection, customerId);
         await this.flashSaleService.releaseOrderReservations(id, connection);
         await this.auditRepository?.recordEvent({ actorId: customerId, actorRole: "CUSTOMER", module: "order", action: "order.cancel", entityType: "order", entityId: id, entityLabel: order.orderCode || String(id), severity: "warning", summary: returnAfterPickup ? "Khách hủy đơn sau khi lấy hàng; đơn chuyển sang hoàn về kho." : "Khách đã hủy đơn; tồn kho được hoàn trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled`, returnAfterPickup } }, connection);
       });
@@ -392,6 +397,7 @@ export class OrderService extends BaseService {
         note: "Customer confirmed order received.",
         changedBy: customerId
       }, connection);
+      await this.rewardsService?.syncOrderSettlement(id, connection, customerId);
     });
 
     return this.getCustomerOrderById(id, customerId);

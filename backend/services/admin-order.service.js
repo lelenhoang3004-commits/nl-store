@@ -9,6 +9,7 @@ import { withTransaction } from "../utils/database.util.js";
 import { NotificationService } from "./notification.service.js";
 import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
+import { RewardsService } from "./rewards.service.js";
 
 const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipping", "completed", "cancelled", "refunded"];
 const ORDER_WORKFLOW = ["pending", "confirmed", "processing", "shipping", "completed"];
@@ -33,13 +34,14 @@ const ORDER_STATUS_LABELS = Object.freeze({
 });
 
 export class AdminOrderService extends BaseService {
-  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction, inventoryRepository = null, shippingRepository = null, flashSaleService = null) {
+  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction, inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null) {
     super(repository);
     this.notificationService = notificationService;
     this.withTransaction = transactionRunner;
     this.inventoryRepository = inventoryRepository || (repository instanceof AdminOrderRepository ? new InventoryRepository() : null);
     this.shippingRepository = shippingRepository || (repository instanceof AdminOrderRepository ? new ShippingRepository() : null);
     this.flashSaleService = flashSaleService || (repository instanceof AdminOrderRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
+    this.rewardsService = rewardsService || (repository instanceof AdminOrderRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof AdminOrderRepository ? auditLogRepository : null;
   }
 
@@ -114,7 +116,10 @@ export class AdminOrderService extends BaseService {
       if (["confirmed", "processing", "shipping"].includes(status)) {
         await this.autoAssignOrderToAreaShipper(order, adminUser, connection);
       }
-      if (status === "completed") await this.flashSaleService.captureOrderReservations(orderId, connection);
+      if (status === "completed") {
+        await this.flashSaleService.captureOrderReservations(orderId, connection);
+        await this.rewardsService?.syncOrderSettlement(orderId, connection, adminUser.id);
+      }
       await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "order", action: "order.status_change", entityType: "order", entityId: orderId, entityLabel: order.orderCode || order.order_code || order.code || String(orderId), summary: "Đã cập nhật trạng thái đơn hàng.", changes: { status: `${order.status} -> ${status}` } }, connection);
     });
     return this.getOrderDetail(orderId);
@@ -170,6 +175,7 @@ export class AdminOrderService extends BaseService {
         throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
       }
       await this.cancelLockedOrder(order, reason || "Order cancelled by administrator.", adminUser, connection);
+      await this.rewardsService?.syncOrderSettlement(orderId, connection, adminUser.id);
       await this.flashSaleService.releaseOrderReservations(orderId, connection);
       await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "order", action: "order.cancel", entityType: "order", entityId: orderId, entityLabel: order.orderCode || order.order_code || order.code || String(orderId), severity: "warning", summary: "Đơn hàng đã được hủy; tồn kho được xử lý trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled` } }, connection);
     });

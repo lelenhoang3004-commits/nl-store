@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RewardsService } from "../services/rewards.service.js";
+
+const policy = {
+  settings: { isEnabled: true, pointValueVnd: 100, maxRedemptionPercent: 20, pointExpiryDays: 365 },
+  tiers: [
+    { tierCode: "member", displayName: "Member", minimumSpend: 0, earnRatePercent: 1, sortOrder: 1, isActive: true },
+    { tierCode: "silver", displayName: "Silver", minimumSpend: 1_000_000, earnRatePercent: 2, sortOrder: 2, isActive: true },
+    { tierCode: "gold", displayName: "Gold", minimumSpend: 5_000_000, earnRatePercent: 3, sortOrder: 3, isActive: true },
+    { tierCode: "diamond", displayName: "Diamond", minimumSpend: 10_000_000, earnRatePercent: 5, sortOrder: 4, isActive: true }
+  ]
+};
+
+function fixture({ account = {}, order = null, pending = null, refundTotal = 0, reversed = {}, notificationService = null } = {}) {
+  const state = {
+    account: { user_id: 17, tier_code: "member", lifetime_spend: 0, available_points: 0, pending_points: 0, points_debt: 0, ...account },
+    order: order && { id: 44, customer_id: 17, status: "completed", payment_status: "paid", loyalty_points_redeemed: 0, loyalty_points_earned: 0, loyalty_eligible_amount: 0, ...order },
+    pending: pending && { id: 81, user_id: 17, points_delta: 0, eligible_spend_delta: 0, policy_snapshot: { pointExpiryDays: 365 }, ...pending },
+    ledgers: new Map(), calls: [], queries: [], refundTotal, reversed
+  };
+  const repository = {
+    getAccount: async () => ({ ...state.account }),
+    getPolicy: async () => policy,
+    expiredLots: async () => [],
+    updateAccount: async (_userId, changes) => { Object.assign(state.account, changes); state.calls.push(["updateAccount", { ...changes }]); },
+    consumeLots: async (_userId, points) => { state.calls.push(["consumeLots", points]); },
+    insertLedger: async (entry) => {
+      if (state.ledgers.has(entry.idempotencyKey)) return false;
+      state.ledgers.set(entry.idempotencyKey, entry);
+      state.calls.push(["insertLedger", entry]);
+      return true;
+    },
+    linkRedemptionToOrder: async (key, orderId) => state.calls.push(["linkRedemptionToOrder", key, orderId]),
+    findOrder: async () => state.order && { ...state.order },
+    pendingAward: async () => state.pending && state.pending.status !== "posted" ? { ...state.pending } : null,
+    postPendingAward: async (id, expiry, remaining) => {
+      state.pending.status = "posted";
+      state.pending.expiresAt = expiry;
+      state.pending.remainingPoints = remaining;
+      state.calls.push(["postPendingAward", id]);
+      return [{ affectedRows: 1 }];
+    },
+    voidPendingAward: async (id) => { state.pending.status = "void"; state.calls.push(["voidPendingAward", id]); },
+    findLedgerByKey: async (key) => state.ledgers.get(key) || null
+  };
+  const connection = {
+    execute: async (sql) => {
+      state.queries.push(sql);
+      if (sql.includes("SUM(rr.amount)")) return [[{ total: state.refundTotal }]];
+      if (sql.includes("earned_reversed")) return [[{ earned_reversed: 0, redeemed_returned: 0, spend_reversed: 0, ...state.reversed }]];
+      return [[]];
+    }
+  };
+  const service = new RewardsService(repository, (callback) => callback(connection), notificationService);
+  return { service, state, connection };
+}
+
+test("checkout preview calculates the cap, discount, and projected earn from current policy", async () => {
+  const { service } = fixture({ account: { available_points: 500 } });
+  const preview = await service.previewCheckout(17, 100_000, 50);
+  assert.equal(preview.maxRedeemablePoints, 200);
+  assert.equal(preview.appliedPoints, 50);
+  assert.equal(preview.maxDiscountVnd, 20_000);
+  assert.equal(preview.projectedEligibleAmount, 95_000);
+  assert.equal(preview.projectedEarnPoints, 9);
+});
+
+test("checkout rejects points beyond the configured per-order redemption cap", async () => {
+  const { service } = fixture({ account: { available_points: 500 } });
+  await assert.rejects(
+    service.reserveCheckout(17, { requestedPoints: 201, eligibleMerchandiseAmount: 100_000, connection: {} }),
+    (error) => error.code === "REWARDS_REDEMPTION_EXCEEDS_LIMIT"
+  );
+});
+
+test("settlement posts pending points once and advances spend tier only for completed paid orders", async () => {
+  const notifications = [];
+  const { service, state } = fixture({
+    order: { status: "completed", payment_status: "paid" },
+    pending: { points_delta: 200, eligible_spend_delta: 1_000_000 },
+    notificationService: { notifyCustomer: async (...args) => notifications.push(args) }
+  });
+  await service.syncOrderSettlement(44);
+  await service.syncOrderSettlement(44);
+  assert.equal(state.account.available_points, 200);
+  assert.equal(state.account.pending_points, 0);
+  assert.equal(state.account.lifetime_spend, 1_000_000);
+  assert.equal(state.account.tier_code, "silver");
+  assert.equal(state.calls.filter(([name]) => name === "postPendingAward").length, 1);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0][1].title, /Silver/);
+
+  const unpaid = fixture({ order: { status: "completed", payment_status: "unpaid" }, pending: { points_delta: 100, eligible_spend_delta: 10_000 } });
+  await unpaid.service.syncOrderSettlement(44);
+  assert.equal(unpaid.state.calls.some(([name]) => name === "postPendingAward"), false);
+});
+
+test("eligible spend still advances tier progress when a small order rounds earned points down to zero", async () => {
+  const { service, state } = fixture();
+  await service.recordPendingAward({ userId: 17, orderId: 44, points: 0, eligibleAmount: 750, policySnapshot: {} }, {});
+  assert.equal(state.ledgers.get("order:44:earn").pointsDelta, 0);
+  assert.equal(state.ledgers.get("order:44:earn").eligibleSpendDelta, 750);
+});
+
+test("partial refund reverses only proportional eligible spend and uses a narrowed ledger query", async () => {
+  const { service, state, connection } = fixture({
+    order: { loyalty_points_earned: 100, loyalty_points_redeemed: 20, loyalty_eligible_amount: 100_000 },
+    account: { available_points: 100, lifetime_spend: 100_000 },
+    refundTotal: 25_000
+  });
+  await service.applyCompletedRefund({ refundId: 6, orderId: 44, amount: 25_000, actorId: 2, connection });
+  assert.equal(state.account.lifetime_spend, 75_000);
+  assert.equal(state.account.available_points, 80); // 25 earned points removed, 5 redeemed points returned.
+  assert.equal(state.ledgers.get("refund:6:rewards:earned").pointsDelta, -25);
+  assert.equal(state.ledgers.get("refund:6:rewards:redeemed").pointsDelta, 5);
+  const reversalQuery = state.queries.find((sql) => sql.includes("earned_reversed"));
+  assert.match(reversalQuery, /event_type='refund_reversal' AND eligible_spend_delta < 0/);
+  await service.applyCompletedRefund({ refundId: 6, orderId: 44, amount: 25_000, actorId: 2, connection });
+  assert.equal(state.calls.filter(([name, entry]) => name === "insertLedger" && entry.idempotencyKey === "refund:6:rewards").length, 1);
+});

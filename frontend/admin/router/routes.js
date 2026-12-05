@@ -64,6 +64,7 @@ const pages = {
   users: lazyRoute(() => import("../users/users.js?v=20261204-permission-labels-vi-v1"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
+  rewards: lazyRoute(() => import("../rewards/rewards.js?v=20261205-rewards-v2"), "createRewardsPage", "initRewardsPage"),
   settings: lazyRoute(() => import("../settings/settings.js"), "createSettingsPage", "initSettingsPage")
 };
 
@@ -335,7 +336,17 @@ export const adminRoutes = [
     render: pages.vouchers.render,
     init: pages.vouchers.init
   },
-    {
+  {
+    path: "rewards",
+    title: "Thành viên & tích điểm",
+    breadcrumb: "Thành viên & tích điểm",
+    menuKey: "rewards",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.REWARDS_VIEW],
+    render: pages.rewards.render,
+    init: pages.rewards.init
+  },
+  {
     path: "newsletter",
     aliases: ["emails", "email"],
     title: "Đăng ký Email",

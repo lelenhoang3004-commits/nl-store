@@ -1,0 +1,30 @@
+<section class="rewards-admin-page" aria-labelledby="rewards-title">
+  <header class="rewards-admin-hero">
+    <div><span class="rewards-admin-eyebrow">N&amp;L CUSTOMER CLUB</span><h1 id="rewards-title">Thành viên &amp; tích điểm</h1><p>Chính sách minh bạch, điểm thưởng và đặc quyền theo từng hạng thành viên.</p></div>
+    <div class="rewards-hero-chip"><i class="fa-solid fa-sparkles"></i><span>Điểm được xác nhận khi đơn hoàn tất và thanh toán</span></div>
+  </header>
+  <div class="rewards-admin-stats" data-rewards-stats aria-live="polite"><div class="rewards-stat-skeleton"></div><div class="rewards-stat-skeleton"></div><div class="rewards-stat-skeleton"></div><div class="rewards-stat-skeleton"></div></div>
+  <section class="rewards-admin-panel">
+    <div class="rewards-panel-heading"><div><span class="rewards-admin-eyebrow">POLICY STUDIO</span><h2>Chính sách thành viên</h2><p>Thay đổi tại đây được lưu cùng nhật ký quản trị.</p></div><button class="rewards-primary" type="button" data-rewards-policy-save><i class="fa-solid fa-floppy-disk"></i> Lưu chính sách</button></div>
+    <form data-rewards-policy-form>
+      <div class="rewards-settings-grid">
+        <label><span>Giá trị 1 điểm (đ)</span><input type="number" name="pointValueVnd" min="1" max="1000000" required></label>
+        <label><span>Giới hạn dùng điểm / đơn (%)</span><input type="number" name="maxRedemptionPercent" min="1" max="100" step="0.5" required></label>
+        <label><span>Hạn điểm (ngày)</span><input type="number" name="pointExpiryDays" min="1" max="3650" required></label>
+        <label class="rewards-toggle-label"><input type="checkbox" name="isEnabled"><span><strong>Kích hoạt N&amp;L Rewards</strong><small>Tạm dừng tích và đổi điểm khi tắt</small></span></label>
+      </div>
+      <div class="rewards-tier-grid" data-rewards-tiers></div>
+    </form>
+  </section>
+  <section class="rewards-admin-panel">
+    <div class="rewards-panel-heading"><div><span class="rewards-admin-eyebrow">MEMBER PRIVILEGES</span><h2>Voucher theo hạng</h2><p>Voucher được áp dụng điều kiện hạng ngay tại checkout.</p></div></div>
+    <div class="rewards-voucher-grid" data-rewards-vouchers></div>
+  </section>
+  <section class="rewards-admin-panel">
+    <div class="rewards-panel-heading"><div><span class="rewards-admin-eyebrow">MEMBER DIRECTORY</span><h2>Tra cứu khách hàng</h2><p>Xem hạng, điểm khả dụng và lịch sử giao dịch.</p></div></div>
+    <div class="rewards-member-filters"><label class="rewards-search"><i class="fa-solid fa-magnifying-glass"></i><input type="search" placeholder="Tìm tên, email, số điện thoại hoặc ID" data-rewards-search></label><select data-rewards-tier-filter aria-label="Lọc theo hạng"><option value="all">Tất cả hạng</option><option value="member">Member</option><option value="silver">Silver</option><option value="gold">Gold</option><option value="diamond">Diamond</option></select><button type="button" class="rewards-secondary" data-rewards-filter>Lọc</button></div>
+    <div class="rewards-table-wrap"><table class="rewards-table"><thead><tr><th>Khách hàng</th><th>Hạng</th><th>Chi tiêu hợp lệ</th><th>Điểm khả dụng</th><th>Điểm chờ</th><th></th></tr></thead><tbody data-rewards-members><tr><td colspan="6" class="rewards-table-message">Đang tải thành viên…</td></tr></tbody></table></div>
+    <div class="rewards-pagination" data-rewards-pagination></div>
+  </section>
+  <div class="rewards-modal-backdrop" data-rewards-modal hidden><section class="rewards-member-modal" role="dialog" aria-modal="true" aria-labelledby="rewards-member-modal-title"><header><div><span class="rewards-admin-eyebrow">MEMBER WALLET</span><h2 id="rewards-member-modal-title">Ví điểm thành viên</h2><p data-rewards-member-summary></p></div><button type="button" class="rewards-close" data-rewards-close aria-label="Đóng">×</button></header><div class="rewards-modal-body"><div class="rewards-ledger-list" data-rewards-member-ledger></div><form class="rewards-adjust-form" data-rewards-adjust-form><h3>Điều chỉnh điểm</h3><p>Nhập số dương để cộng, số âm để trừ. Mọi điều chỉnh đều được lưu nhật ký.</p><label><span>Số điểm</span><input type="number" name="points" step="1" required placeholder="Ví dụ: 100 hoặc -50"></label><label><span>Lý do</span><textarea name="reason" rows="3" minlength="5" maxlength="500" required placeholder="Nêu lý do điều chỉnh…"></textarea></label><button class="rewards-primary" type="submit" data-rewards-adjust-submit>Cập nhật điểm</button></form></div></section></div>
+</section>

@@ -11,6 +11,7 @@ import { createPaginationMeta, parsePagination } from "../utils/query-options.ut
 import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
 import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
+import { RewardsService } from "./rewards.service.js";
 
 const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
@@ -18,7 +19,7 @@ const SHIPPER_TRANSITIONS = Object.freeze({
 });
 
 export class ShippingService {
-  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null) {
+  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null, rewardsService = null) {
     this.repository = repository;
     this.orderRepository = orderRepository;
     this.inventoryRepository = inventoryRepository;
@@ -26,6 +27,7 @@ export class ShippingService {
     this.transactionRunner = transactionRunner;
     this.uploadService = uploadService;
     this.flashSaleService = flashSaleService || (repository instanceof ShippingRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
+    this.rewardsService = rewardsService || (repository instanceof ShippingRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof ShippingRepository ? auditLogRepository : null;
   }
 
@@ -185,6 +187,7 @@ export class ShippingService {
       if (nextStatus === "delivered" && shipment.order_status !== "completed") {
         await this.repository.updateOrderStatus(shipment.order_id, "completed", "Đơn hàng được giao thành công.", shipper.id, connection);
         await this.flashSaleService.captureOrderReservations(shipment.order_id, connection);
+        await this.rewardsService?.syncOrderSettlement(shipment.order_id, connection, shipper.id);
         await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đơn hàng được xác nhận giao thành công.", changes: { status: `${shipment.order_status} -> completed` } }, connection);
         await this.notificationService.notifyCustomer(shipment.customer_id, { type: "ORDER_DELIVERED", title: "Đơn hàng đã giao thành công", message: `Đơn ${shipment.order_code} đã được giao.`, link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id, eventKey: `shipment-delivered:${shipment.id}` }, connection);
       }
@@ -210,6 +213,7 @@ export class ShippingService {
       if (Math.abs(Number(cod.expected_amount) - amount) > 0.01) throw new AppError("Số tiền thu phải khớp với tiền COD cần thu.", 409, "COD_AMOUNT_MISMATCH", { expected: Number(cod.expected_amount), received: amount });
       await this.repository.markCodCollected(cod, { amount, actorId: shipper.id, note }, connection);
       await this.repository.confirmCodPayment(shipment.order_id, shipper.id, connection);
+      await this.rewardsService?.syncOrderSettlement(shipment.order_id, connection, shipper.id);
       await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "payment", action: "payment.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Shipper xác nhận đã thu COD; trạng thái thanh toán được cập nhật.", changes: { paymentStatus: "unpaid -> paid", collectionStatus: "pending -> collected" } }, connection);
       await this.notificationService.notifyCustomer(shipment.customer_id, {
         type: "COD_COLLECTED", title: "Đã xác nhận thanh toán COD",

@@ -65,6 +65,7 @@ export const adminMenuGroups = [
     items: [
       { page: "users", icon: "fa-users", label: "Quản lý người dùng", permissions: [PERMISSIONS.USER_VIEW] },
       { page: "vouchers", icon: "fa-ticket", label: "Quản lý mã giảm giá", permissions: [PERMISSIONS.VOUCHER_VIEW] },
+      { page: "rewards", icon: "fa-award", label: "Thành viên & tích điểm", permissions: [PERMISSIONS.REWARDS_VIEW] },
       { page: "promotions", icon: "fa-fire", label: "Quản lý khuyến mãi", permissions: [PERMISSIONS.PROMOTION_VIEW] },
       { page: "cms", icon: "fa-table-columns", label: "Quản lý nội dung", permissions: [PERMISSIONS.CMS_VIEW] },
       { page: "support", icon: "fa-headset", label: "Chăm sóc khách hàng", permissions: [PERMISSIONS.SUPPORT_VIEW] },

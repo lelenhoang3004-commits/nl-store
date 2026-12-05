@@ -62,7 +62,9 @@ export const AUTH_PERMISSIONS = Object.freeze({
   NEWSLETTER_DELETE: "newsletter:delete",
   NEWSLETTER_MANAGE: "newsletter:manage",
   SETTING_MANAGE: "setting:manage",
-  AUDIT_VIEW: "audit:view"
+  AUDIT_VIEW: "audit:view",
+  REWARDS_VIEW: "rewards:view",
+  REWARDS_MANAGE: "rewards:manage"
 });
 
 export const ROLE_PERMISSIONS = Object.freeze({

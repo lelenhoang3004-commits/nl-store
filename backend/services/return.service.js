@@ -5,17 +5,19 @@ import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { UploadService } from "./upload.service.js";
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
+import { RewardsService } from "./rewards.service.js";
 
 const RETURN_WINDOW_DAYS = 7;
 const ACTIVE_REQUEST_STATUSES = new Set(["requested", "approved", "pickup_assigned", "pickup_accepted", "pickup_in_progress", "awaiting_warehouse", "inspected", "refund_prepared", "exchange_delivery_assigned", "exchange_delivery_in_progress", "exchange_delivery_failed"]);
 const ALLOWED_REASONS = new Set(["wrong_item", "damaged", "not_as_described", "size", "quality", "other"]);
 
 export class ReturnService {
-  constructor(repository = new ReturnRepository(), inventoryRepository = new InventoryRepository(), uploadService = new UploadService(), transactionRunner = (callback) => databaseClient.withTransaction(callback)) {
+  constructor(repository = new ReturnRepository(), inventoryRepository = new InventoryRepository(), uploadService = new UploadService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), rewardsService = null) {
     this.repository = repository;
     this.inventoryRepository = inventoryRepository;
     this.uploadService = uploadService;
     this.transactionRunner = transactionRunner;
+    this.rewardsService = rewardsService || (repository instanceof ReturnRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof ReturnRepository ? auditLogRepository : null;
   }
 
@@ -305,6 +307,7 @@ export class ReturnService {
         const fullyRefunded = completed + Number(refund.amount) >= paid - 0.009;
         await this.repository.updateRefundOrderPayment(request.order_id, fullyRefunded ? "refunded" : request.payment_status, actor.id, `Refund ${reference} confirmed for ${Number(refund.amount).toFixed(2)}. ${note}`.slice(0, 500), connection);
         await this.repository.updateRequestStatus(refund.request_id, request.status, "resolved", actor.id, note || `Refund confirmed with transaction ${reference}.`, connection);
+        await this.rewardsService?.applyCompletedRefund({ refundId, orderId: Number(request.order_id), amount: Number(refund.amount), actorId: actor.id, connection });
         await this.repository.recordEvent({ requestId: refund.request_id, actorId: actor.id, actorRole: "ADMIN", type: "refund_completed", from: request.status, to: "resolved", note: `Refund of ${Number(refund.amount).toFixed(2)} confirmed.`, metadata: { refundId, transactionReference: reference, proofUrl: proof.url, amount: Number(refund.amount) } }, connection);
         await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role || "ADMIN", module: "payment", action: "refund.complete", entityType: "refund", entityId: refundId, entityLabel: request.request_code || String(refund.request_id), summary: "Hoàn tiền đã được xác nhận bằng giao dịch ngoài hệ thống.", changes: { status: "prepared -> completed", orderPaymentStatus: fullyRefunded ? "refunded" : request.payment_status } }, connection);
         return { replayed: false, requestId: Number(refund.request_id), refundId };

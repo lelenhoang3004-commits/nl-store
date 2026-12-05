@@ -3,6 +3,7 @@ import { createProductGrid, initProductGrid } from "../product-grid/product-grid
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-rating-format-v1";
+import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -94,6 +95,32 @@ function renderProductCore(target, product, verified, options) {
     initProductDetailInteractions(core, product, { ...options, verified });
     initProductGrid(core);
     initProductReviews(target, product.id);
+    if (verified) {
+      const initialPrice = getInitialProductPrice(product, getSelectableVariants(Array.isArray(product.variants) ? product.variants : [])).activePrice;
+      void refreshProductRewardsEstimate(core, initialPrice, 1);
+    }
+  }
+}
+
+async function refreshProductRewardsEstimate(root, unitPrice, quantity = 1) {
+  const panel = root.querySelector("[data-product-rewards-estimate]");
+  if (!panel || !customerAuth.isAuthenticated()) {
+    if (panel) panel.hidden = true;
+    return;
+  }
+  const requestId = Number(panel.dataset.requestId || 0) + 1;
+  panel.dataset.requestId = String(requestId);
+  const eligibleAmount = Math.max(0, Math.round(Number(unitPrice || 0) * Math.max(1, Number(quantity || 1))));
+  const params = new URLSearchParams({ eligibleMerchandiseAmount: String(eligibleAmount), requestedPoints: "0" });
+  try {
+    const response = await customerApi(`/rewards/checkout-options?${params}`, { routeScoped: false });
+    if (!panel.isConnected || Number(panel.dataset.requestId) !== requestId) return;
+    const data = response?.data || {};
+    if (!data.isEnabled) { panel.hidden = true; return; }
+    panel.innerHTML = `<i class="fa-solid fa-award" aria-hidden="true"></i><span>Dự kiến tích <strong>${new Intl.NumberFormat("vi-VN").format(data.projectedEarnPoints || 0)} điểm</strong> khi đơn hoàn tất và thanh toán <small>Hạng ${escapeHtml(data.tierCode || "Member")} · Tỷ lệ ${Number(data.earnRatePercent || 0)}%</small></span>`;
+    panel.hidden = false;
+  } catch {
+    if (panel.isConnected && Number(panel.dataset.requestId) === requestId) panel.hidden = true;
   }
 }
 
@@ -159,6 +186,7 @@ function createProductDetailMarkup(product, verified = false) {
           <strong>${formatCurrency(activePrice)}</strong>
           ${comparePrice ? `<del>${formatCurrency(comparePrice)}</del>` : ""}
         </div>
+        <div class="product-detail-rewards-estimate" data-product-rewards-estimate hidden></div>
         ${verified ? "" : `<p data-product-verification role="status">Giá hiển thị đã tải trước đó; đang xác minh giá và tình trạng hàng.</p>`}
 
         <dl class="product-detail-specs">
@@ -337,6 +365,10 @@ function initProductDetailInteractions(root, product, options = {}) {
   let selectedColor = null;
   let selectedVariant = null;
   let quantity = Number(quantityInput?.value || 1);
+  const updateRewardsEstimate = () => {
+    const unitPrice = Number(selectedVariant?.salePrice ?? selectedVariant?.price ?? product.salePrice ?? product.price ?? 0);
+    void refreshProductRewardsEstimate(root, unitPrice, Math.max(1, quantity));
+  };
 
   function getCurrentMaxStock() {
     return Number(selectedVariant?.stock ?? product.stock ?? 0);
@@ -429,15 +461,16 @@ function initProductDetailInteractions(root, product, options = {}) {
     quantity = nextQty;
     clearSelectionError("quantity");
     renderQuantity();
+    updateRewardsEstimate();
   }
 
   function increaseQuantity() {
     const maxStock = getCurrentMaxStock();
     if (quantity >= maxStock) { notifyWarning(`Chỉ còn ${maxStock} sản phẩm trong kho`); return; }
-    quantity += 1; renderQuantity();
+    quantity += 1; renderQuantity(); updateRewardsEstimate();
   }
 
-  function decreaseQuantity() { if (quantity <= 1) return; quantity -= 1; renderQuantity(); }
+  function decreaseQuantity() { if (quantity <= 1) return; quantity -= 1; renderQuantity(); updateRewardsEstimate(); }
 
   function validateProductSelection() {
     if (options.verified !== true) {
@@ -518,6 +551,7 @@ function initProductDetailInteractions(root, product, options = {}) {
       updateVariantStockUi(stock);
       if (stock > 0) quantity = 1; else quantity = 0;
       syncQuantityToStock(stock);
+      updateRewardsEstimate();
     }));
   };
 
@@ -536,11 +570,13 @@ function initProductDetailInteractions(root, product, options = {}) {
       stockLabel.textContent = variantLabels.waitingLabel;
       bindSizeButtons(available);
       renderQuantity();
+      updateRewardsEstimate();
       return;
     }
 
     selectedVariant = null;
     renderQuantity();
+    updateRewardsEstimate();
   }));
 
   if (variants.length && !requiresColor) {

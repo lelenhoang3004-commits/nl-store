@@ -135,6 +135,36 @@ test("order lookups stay in the authenticated backend and never reach Gemini", a
   assert.equal(generated, 0);
 });
 
+test("personal Rewards balance questions stay in the backend and never reach Gemini", async () => {
+  let generated = 0;
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    rewardsPolicyRepository: { getPolicy: async () => { throw new Error("must not look up private points for Gemini"); } },
+    apiKey: "test-key", enabled: true, freeTierConfirmed: true, usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async () => { generated += 1; return (async function* () { yield { text: "Không gửi câu trả lời cá nhân." }; })(); })
+  });
+  const result = await service.replyToMessage({ message: "Điểm của tôi hiện có bao nhiêu?", user: { id: 17 } });
+  assert.equal(result.aiUsed, false);
+  assert.equal(generated, 0);
+});
+
+test("Gemini receives only published aggregate Rewards policy for tier-benefit questions", async () => {
+  let request;
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    rewardsPolicyRepository: { getPolicy: async () => ({
+      settings: { isEnabled: true, pointValueVnd: 100, maxRedemptionPercent: 20, pointExpiryDays: 365 },
+      tiers: [{ tierCode: "silver", displayName: "Silver", minimumSpend: 1_000_000, earnRatePercent: 2, perks: ["Voucher Silver"] }]
+    }) },
+    apiKey: "test-key", enabled: true, freeTierConfirmed: true, usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async (parameters) => { request = parameters; return (async function* () { yield { text: "Silver tích điểm 2%." }; })(); })
+  });
+  const result = await service.replyToMessage({ message: "Quyền lợi thành viên Silver và tích điểm ra sao?", user: null });
+  assert.equal(result.aiUsed, true);
+  assert.match(JSON.stringify(request.contents), /Silver: chi tiêu hợp lệ từ/);
+  assert.doesNotMatch(JSON.stringify(request.contents), /availablePoints|userId|pointsDebt/);
+});
+
 test("falls back to the verified backup model when the primary generation fails", async () => {
   const models = [];
   const service = new GeminiChatbotService({

@@ -202,7 +202,7 @@ let logoutNavigationActive = false;
 const PROFILE_BANKS = ["Vietcombank", "BIDV", "VietinBank", "Techcombank", "MB Bank", "ACB", "Sacombank", "VPBank", "TPBank", "Agribank"];
 const CREDIT_CARD_PAYMENT_MODE = Object.freeze({ DEMO: "CREDIT_CARD_DEMO", HOSTED: "CREDIT_CARD_HOSTED" });
 
-const protectedRoutes = new Set(["checkout", "orders", "profile", "cart", "wishlist", "support"]);
+const protectedRoutes = new Set(["checkout", "orders", "profile", "rewards", "cart", "wishlist", "support"]);
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
     ? "http://localhost:5000/api/v1"
@@ -1162,6 +1162,12 @@ function renderRoute() {
     if (route === 'profile') {
       currentRoute = route;
       renderProfilePage();
+      return;
+    }
+
+    if (route === 'rewards') {
+      currentRoute = route;
+      renderRewardsPage();
       return;
     }
 
@@ -2678,6 +2684,7 @@ function renderCartContents(cart) {
             </div>
             <div class="customer-cart-voucher-message ${voucherSummary.status === "success" ? "is-success" : voucherSummary.status === "error" ? "is-error" : ""}" data-cart-voucher-message>${escapeHtml(voucherSummary.message || "Nhập mã để nhận ưu đãi")}</div>
           </div>
+          <div class="customer-cart-rewards-estimate" data-cart-rewards-estimate hidden></div>
           <div class="customer-cart-summary-lines">
             <div><span>Tạm tính</span><strong>${formatCurrency(selectedSubtotal)}</strong></div>
             <div><span>Giảm giá</span><strong>${formatCurrency(discountAmount)}</strong></div>
@@ -2696,6 +2703,22 @@ function renderCartContents(cart) {
     </div>
   `);
   bindCartPageEvents();
+  void loadCartRewardsEstimate(layoutState.main, Math.max(0, selectedSubtotal - discountAmount));
+}
+
+async function loadCartRewardsEstimate(container, eligibleAmount) {
+  const panel = container.querySelector("[data-cart-rewards-estimate]");
+  if (!panel || !customerAuth.isAuthenticated()) return;
+  const params = new URLSearchParams({ eligibleMerchandiseAmount: String(Math.round(eligibleAmount)), requestedPoints: "0" });
+  try {
+    const response = await customerApi(`/rewards/checkout-options?${params}`, { routeScoped: false });
+    if (!panel.isConnected || !response?.data?.isEnabled) return;
+    const data = response.data;
+    panel.innerHTML = `<span class="customer-cart-rewards-estimate-icon"><i class="fa-solid fa-award" aria-hidden="true"></i></span><span><strong>Dự kiến nhận ${new Intl.NumberFormat("vi-VN").format(data.projectedEarnPoints || 0)} điểm</strong><small>Được ghi nhận khi đơn hoàn tất và thanh toán · Hạng ${escapeHtml(data.tierCode || "member")}</small></span>`;
+    panel.hidden = false;
+  } catch {
+    panel.hidden = true;
+  }
 }
 
 function renderCartCachePreview(items, status = "Đang đồng bộ bản xem trước với giỏ hàng hiện tại…") {
@@ -3066,8 +3089,106 @@ function getCheckoutSummary(items, voucherCode = "") {
     vatAmount,
     grandTotal,
     freeShippingRemaining,
-    voucherSummary
+    voucherSummary,
+    loyaltyPoints: 0,
+    loyaltyDiscountAmount: 0,
+    loyaltyOptions: null,
+    projectedEarnPoints: 0
   };
+}
+
+function renderCheckoutRewardsSection(summary = {}) {
+  return `<section class="customer-checkout-rewards" data-checkout-rewards hidden aria-label="Sử dụng điểm thưởng">
+    <div class="customer-checkout-rewards-heading"><span class="customer-checkout-rewards-icon"><i class="fa-solid fa-award" aria-hidden="true"></i></span><div><strong>Dùng điểm N&amp;L Rewards</strong><small data-checkout-rewards-balance>Điểm khả dụng</small></div></div>
+    <label><span>Điểm muốn dùng</span><input type="number" min="0" step="1" value="${Math.max(0, Number(summary.loyaltyPoints || 0))}" data-checkout-rewards-points inputmode="numeric"><small data-checkout-rewards-limit></small></label>
+    <div class="customer-checkout-rewards-result"><span>Ưu đãi từ điểm</span><strong data-checkout-rewards-discount>${formatCurrency(0)}</strong></div>
+    <p data-checkout-rewards-estimate>Điểm dự kiến được cộng sau khi đơn hoàn tất và thanh toán.</p>
+    <p class="customer-checkout-rewards-error" data-checkout-rewards-error hidden></p>
+  </section>`;
+}
+
+function renderCheckoutRewardsTotals(container, summary) {
+  const options = summary.loyaltyOptions || {};
+  const requested = Math.max(0, Number(summary.loyaltyPoints || 0));
+  const pointValue = Math.max(1, Number(options.pointValueVnd || 100));
+  const discount = Math.min(requested * pointValue, Math.max(0, Number(summary.selectedSubtotal || 0) - Number(summary.discountAmount || 0)));
+  summary.loyaltyDiscountAmount = discount;
+  const totals = calculateCheckoutTotals(summary.selectedSubtotal || 0, Number(summary.discountAmount || 0) + discount);
+  Object.assign(summary, totals);
+  updateTextContent(container.querySelector("[data-checkout-discount]"), formatCurrency(Number(summary.discountAmount || 0) + discount));
+  updateTextContent(container.querySelector("[data-checkout-rewards-discount]"), formatCurrency(discount));
+  updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(summary.shippingFee));
+  updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(summary.vatAmount)}`);
+  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(summary.grandTotal));
+  const rewardsRow = container.querySelector("[data-checkout-rewards-discount-row]");
+  if (rewardsRow) rewardsRow.hidden = !(Number(summary.loyaltyDiscountAmount || 0) > 0);
+  const hint = container.querySelector("[data-checkout-free-shipping]");
+  if (hint) {
+    hint.hidden = !(summary.freeShippingRemaining > 0);
+    updateTextContent(hint.querySelector("span"), summary.freeShippingRemaining > 0 ? `Mua thêm ${formatCurrency(summary.freeShippingRemaining)} để được miễn phí vận chuyển` : "");
+  }
+  const panel = container.querySelector("[data-checkout-rewards]");
+  if (panel) {
+    const input = panel.querySelector("[data-checkout-rewards-points]");
+    if (input) input.max = String(Math.max(0, Number(options.maxRedeemablePoints || 0)));
+    updateTextContent(panel.querySelector("[data-checkout-rewards-limit]"), options.maxRedeemablePoints
+      ? `Tối đa ${new Intl.NumberFormat("vi-VN").format(options.maxRedeemablePoints)} điểm cho đơn này · 1 điểm = ${formatCurrency(pointValue)}`
+      : `1 điểm = ${formatCurrency(pointValue)} · Điểm chỉ được xác nhận sau khi đơn hoàn tất và thanh toán`);
+    updateTextContent(panel.querySelector("[data-checkout-rewards-balance]"), `${new Intl.NumberFormat("vi-VN").format(options.availablePoints || 0)} điểm khả dụng`);
+    updateTextContent(panel.querySelector("[data-checkout-rewards-estimate]"), `Dự kiến nhận ${new Intl.NumberFormat("vi-VN").format(summary.projectedEarnPoints || 0)} điểm sau khi đơn hoàn tất và thanh toán.`);
+  }
+}
+
+function setCheckoutRewardsPoints(container, summary, value) {
+  const options = summary.loyaltyOptions || {};
+  const raw = String(value ?? "").trim();
+  const input = container.querySelector("[data-checkout-rewards-points]");
+  const error = container.querySelector("[data-checkout-rewards-error]");
+  if (!raw) { summary.loyaltyPoints = 0; }
+  else if (!/^\d+$/.test(raw)) {
+    if (error) { error.hidden = false; error.textContent = "Nhập số điểm nguyên, không âm."; }
+    return;
+  } else {
+    const requested = Number(raw);
+    const maxPoints = Math.max(0, Number(options.maxRedeemablePoints || 0));
+    summary.loyaltyPoints = Math.min(requested, maxPoints);
+    if (requested > maxPoints && error) { error.hidden = false; error.textContent = `Đơn này dùng tối đa ${new Intl.NumberFormat("vi-VN").format(maxPoints)} điểm.`; }
+    else if (error) error.hidden = true;
+    if (input && requested !== summary.loyaltyPoints) input.value = String(summary.loyaltyPoints);
+  }
+  const base = Math.max(0, Number(summary.selectedSubtotal || 0) - Number(summary.discountAmount || 0));
+  const discountCap = Math.floor(base * Number(options.maxRedemptionPercent || 0) / 100);
+  const maxPoints = Math.min(Number(options.availablePoints || 0), Math.floor(discountCap / Math.max(1, Number(options.pointValueVnd || 100))));
+  summary.loyaltyPoints = Math.min(Number(summary.loyaltyPoints || 0), maxPoints);
+  const eligible = Math.max(0, base - summary.loyaltyPoints * Number(options.pointValueVnd || 100));
+  summary.projectedEarnPoints = options.isEnabled
+    ? Math.floor(eligible * Number(options.earnRatePercent || 0) / 100 / Math.max(1, Number(options.pointValueVnd || 100)))
+    : 0;
+  renderCheckoutRewardsTotals(container, summary);
+}
+
+async function refreshCheckoutRewardsOptions(container, summary) {
+  const panel = container.querySelector("[data-checkout-rewards]");
+  if (!panel || !customerAuth.isAuthenticated()) return;
+  const base = Math.max(0, Number(summary.selectedSubtotal || 0) - Number(summary.discountAmount || 0));
+  const params = new URLSearchParams({ eligibleMerchandiseAmount: String(Math.round(base)), requestedPoints: String(Math.max(0, Number(summary.loyaltyPoints || 0))) });
+  try {
+    const response = await customerApi(`/rewards/checkout-options?${params}`, { routeScoped: false });
+    if (!panel.isConnected) return;
+    summary.loyaltyOptions = response?.data || {};
+    summary.loyaltyPoints = Math.min(Number(summary.loyaltyPoints || 0), Number(summary.loyaltyOptions.maxRedeemablePoints || 0));
+    summary.projectedEarnPoints = Number(summary.loyaltyOptions.projectedEarnPoints || 0);
+    panel.hidden = !summary.loyaltyOptions.isEnabled;
+    const input = panel.querySelector("[data-checkout-rewards-points]");
+    if (input) input.value = String(summary.loyaltyPoints);
+    renderCheckoutRewardsTotals(container, summary);
+    if (input && input.dataset.rewardsBound !== "true") {
+      input.dataset.rewardsBound = "true";
+      input.addEventListener("input", () => setCheckoutRewardsPoints(container, summary, input.value));
+    }
+  } catch {
+    panel.hidden = true;
+  }
 }
 
 function getPaymentGuideOrderId(paymentGuide = {}, payment = {}) {
@@ -3921,6 +4042,7 @@ function refreshCheckoutVoucherSummary(container, checkoutSummary) {
   updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(checkoutSummary.vatAmount)}`);
   updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(checkoutSummary.shippingFee));
   updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(checkoutSummary.grandTotal));
+  renderCheckoutRewardsTotals(container, checkoutSummary);
 
   const hintNode = container.querySelector("[data-checkout-free-shipping]");
   if (hintNode) {
@@ -3929,6 +4051,7 @@ function refreshCheckoutVoucherSummary(container, checkoutSummary) {
   }
 
   bindCheckoutVoucherEvents(container, checkoutSummary);
+  void refreshCheckoutRewardsOptions(container, checkoutSummary);
 }
 
 function updateTextContent(node, value) {
@@ -4198,9 +4321,11 @@ async function renderCheckoutPage() {
               `).join("")}
             </div>
             ${renderCheckoutVoucherSection(checkoutSummary)}
+            ${renderCheckoutRewardsSection(checkoutSummary)}
             <div class="customer-checkout-summary-lines">
               <div><span>Tạm tính</span><strong data-checkout-subtotal>${formatCurrency(checkoutSummary.selectedSubtotal)}</strong></div>
               <div><span>Giảm giá</span><strong data-checkout-discount>${formatCurrency(checkoutSummary.discountAmount)}</strong></div>
+              <div data-checkout-rewards-discount-row hidden><span>Giảm bằng điểm</span><strong data-checkout-rewards-discount>${formatCurrency(0)}</strong></div>
               <div><span>Thu&#7871; VAT (10%)</span><strong data-checkout-vat>&#272;&#227; g&#7891;m ${formatCurrency(checkoutSummary.vatAmount)}</strong></div>
               <div><span>Phí vận chuyển</span><strong data-checkout-shipping>${formatShippingFee(checkoutSummary.shippingFee)}</strong></div>
               <div class="customer-checkout-free-shipping-hint" data-checkout-free-shipping ${checkoutSummary.freeShippingRemaining > 0 ? "" : "hidden"}><span>${checkoutSummary.freeShippingRemaining > 0 ? `Mua thêm ${formatCurrency(checkoutSummary.freeShippingRemaining)} để được miễn phí vận chuyển` : ""}</span></div>
@@ -4217,6 +4342,7 @@ async function renderCheckoutPage() {
     `);
 
     initCheckoutForm(layoutState.main, checkoutSummary, { savedAddressesPromise, checkoutProfilePromise });
+    void refreshCheckoutRewardsOptions(layoutState.main, checkoutSummary);
     if (isBuyNow && buyNowValidation) {
       const checkoutForm = layoutState.main.querySelector("[data-checkout-form]");
       const verificationStatus = layoutState.main.querySelector("[data-buy-now-verification]");
@@ -4224,12 +4350,14 @@ async function renderCheckoutPage() {
       setCheckoutVerificationBusy(checkoutForm, submitButton, true);
       const applyValidatedItems = (validatedItems) => {
         if (!checkoutForm?.isConnected) return;
+        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0) };
         const oldPrice = buyNowItems.reduce((sum, item) => sum + Number(item.unit_price ?? item.sale_price ?? item.price ?? 0) * Number(item.quantity || 1), 0);
         buyNowItems = validatedItems;
         Object.assign(checkoutSummary, getCheckoutSummary(buyNowItems.map(mapBuyNowItemForCheckout), layoutState.cartVoucher.code), {
           checkoutMode: "buy_now",
           buyNowItems,
-          buyNowVerified: true
+          buyNowVerified: true,
+          ...retainedLoyalty
         });
         sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({
           ...buyNowCheckout,
@@ -4303,9 +4431,11 @@ async function renderCheckoutPage() {
           return;
         }
 
+        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0) };
         Object.assign(checkoutSummary, getCheckoutSummary(verifiedItems, layoutState.cartVoucher.code), {
           checkoutMode: "cart",
-          cartVerified: true
+          cartVerified: true,
+          ...retainedLoyalty
         });
         updateBuyNowCheckoutSummary(checkoutForm.closest(".customer-checkout-shell") || layoutState.main, checkoutSummary);
         setCheckoutVerificationBusy(checkoutForm, submitButton, false);
@@ -4357,6 +4487,9 @@ async function renderCheckoutPage() {
 }
 
 function updateBuyNowCheckoutSummary(container, summary) {
+  const retainedLoyaltyPoints = Number(summary.loyaltyPoints || 0);
+  const retainedLoyaltyOptions = summary.loyaltyOptions || null;
+  const retainedProjectedPoints = Number(summary.projectedEarnPoints || 0);
   const itemList = container.querySelector(".customer-checkout-items");
   if (itemList) {
     itemList.innerHTML = summary.items.map((item) => `
@@ -4392,7 +4525,12 @@ function updateBuyNowCheckoutSummary(container, summary) {
       ? `Mua thêm ${formatCurrency(summary.freeShippingRemaining)} để được miễn phí vận chuyển`
       : "");
   }
+  summary.loyaltyPoints = retainedLoyaltyPoints;
+  summary.loyaltyOptions = retainedLoyaltyOptions;
+  summary.projectedEarnPoints = retainedProjectedPoints;
+  renderCheckoutRewardsTotals(container, summary);
   bindCheckoutVoucherEvents(container, summary);
+  void refreshCheckoutRewardsOptions(container, summary);
 }
 
 function renderCheckoutPaymentDetails(summary) {
@@ -5009,6 +5147,7 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
         },
         paymentMethod,
         voucherCode: checkoutSummary.voucherSummary?.status === "success" ? checkoutSummary.voucherSummary.code : null,
+        loyaltyPoints: Math.max(0, Number(checkoutSummary.loyaltyPoints || 0)),
         note
       }, idempotencyKey);
     } catch (error) {
@@ -5919,6 +6058,66 @@ async function handleCustomerOrderCancelConfirm(event) {
     notifyError(error?.message || "Không thể hủy đơn hàng. Vui lòng thử lại.");
   }
 }
+let customerRewardsLedger = { page: 1, items: [], hasMore: false };
+
+async function renderRewardsPage(options = {}) {
+  if (!customerAuth.isAuthenticated()) {
+    layoutState.main.innerHTML = renderPageShell("N&L Rewards", `<div class="customer-cart-empty-state"><div class="customer-cart-empty-icon"><i class="fa-solid fa-award" aria-hidden="true"></i></div><h2>Đăng nhập để xem N&amp;L Rewards</h2><p>Đăng nhập để theo dõi hạng thành viên, điểm thưởng và voucher của bạn.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
+    return;
+  }
+
+  const routeGeneration = customerRouteGeneration;
+  const append = Boolean(options.append);
+  if (!append) {
+    customerRewardsLedger = { page: 1, items: [], hasMore: false };
+    layoutState.main.innerHTML = renderPageShell("N&L Rewards", '<div class="customer-rewards-loading"><span></span><span></span><span></span></div>');
+  }
+  try {
+    const nextPage = append ? customerRewardsLedger.page + 1 : 1;
+    const response = await customerApi(`/rewards/me?page=${nextPage}&limit=12`, { routeScoped: false });
+    if (routeGeneration !== customerRouteGeneration || !layoutState.main.isConnected) return;
+    const data = response?.data || {};
+    const account = data.account || {};
+    const policy = data.policy || { tiers: [], settings: { pointValueVnd: 100 } };
+    const ledgerPage = data.ledger || {};
+    customerRewardsLedger = {
+      page: nextPage,
+      items: append ? [...customerRewardsLedger.items, ...(ledgerPage.items || [])] : (ledgerPage.items || []),
+      hasMore: nextPage < Number(ledgerPage.pagination?.pages || 1)
+    };
+    const tier = (policy.tiers || []).find((item) => item.tierCode === account.tier) || {};
+    const tierTone = escapeHtml(account.tier || "member");
+    layoutState.main.innerHTML = renderPageShell("N&L Rewards", `
+      <div class="customer-rewards-page">
+        <header class="customer-rewards-hero">
+          <div><span class="customer-rewards-eyebrow"><i class="fa-solid fa-sparkles"></i> N&amp;L CUSTOMER CLUB</span><h1>Đặc quyền dành riêng cho bạn</h1><p>Mỗi đơn hàng hoàn tất đều đưa bạn đến gần hơn với những quyền lợi mới.</p><button class="customer-rewards-back" type="button" data-rewards-profile><i class="fa-solid fa-arrow-left"></i> Tài khoản của tôi</button></div>
+          <div class="customer-rewards-card is-${tierTone}"><div class="customer-rewards-card-top"><span class="customer-rewards-logo">N&amp;L</span><span class="customer-rewards-card-chip"><i class="fa-solid fa-wifi"></i></span></div><div class="customer-rewards-card-label">MEMBER SINCE N&amp;L STORE</div><div class="customer-rewards-card-tier"><i class="fa-solid ${customerRewardsTierIcon(account.tier)}"></i><strong>${escapeHtml(account.tierName || "Member")}</strong><span>MEMBER</span></div><div class="customer-rewards-card-bottom"><span>${escapeHtml(customerAuth.getUser()?.fullName || customerAuth.getUser()?.full_name || customerAuth.getUser()?.name || "Thành viên N&L")}</span><span>${formatCurrency(account.lifetimeSpend || 0)} đã chi tiêu</span></div></div>
+        </header>
+        <section class="customer-rewards-wallet-grid" aria-label="Ví điểm thưởng">
+          <article class="customer-rewards-wallet-card is-primary"><span class="customer-rewards-wallet-icon"><i class="fa-solid fa-coins"></i></span><small>Điểm khả dụng</small><strong>${customerRewardsNumber(account.availablePoints)}</strong><span>1 điểm = ${formatCurrency(policy.settings?.pointValueVnd || 100)}</span></article>
+          <article class="customer-rewards-wallet-card"><span class="customer-rewards-wallet-icon is-violet"><i class="fa-regular fa-hourglass-half"></i></span><small>Điểm chờ xác nhận</small><strong>${customerRewardsNumber(account.pendingPoints)}</strong><span>Cộng khi đơn đã hoàn tất và thanh toán</span></article>
+          <article class="customer-rewards-wallet-card"><span class="customer-rewards-wallet-icon is-amber"><i class="fa-regular fa-clock"></i></span><small>Sắp hết hạn trong 30 ngày</small><strong>${customerRewardsNumber(account.pointsExpiringSoon)}</strong><span>${account.nextExpiryAt ? `Lượt gần nhất hết hạn ${formatDate(account.nextExpiryAt)}` : "Chưa có điểm sắp hết hạn"}</span></article>
+        </section>
+        <section class="customer-rewards-progress-card"><div class="customer-rewards-progress-copy"><span class="customer-rewards-eyebrow">HẠNG THÀNH VIÊN</span><h2>${account.nextTier ? `Còn ${formatCurrency(account.nextTier.remainingSpend)} để lên ${escapeHtml(account.nextTier.name)}` : "Bạn đang ở hạng thành viên cao nhất"}</h2><p>Tổng chi tiêu hợp lệ: <strong>${formatCurrency(account.lifetimeSpend || 0)}</strong></p></div><div class="customer-rewards-progress"><div class="customer-rewards-progress-label"><span>${escapeHtml(account.tierName || "Member")}</span><span>${account.nextTier ? escapeHtml(account.nextTier.name) : "Diamond"}</span></div><div class="customer-rewards-progress-track"><span style="width:${Math.max(0, Math.min(100, Number(account.progressPercent || 0)))}%"></span></div><small>${account.nextTier ? `${Number(account.progressPercent || 0)}% đến hạng tiếp theo` : "Đã mở khóa toàn bộ hạng"}</small></div></section>
+        <section class="customer-rewards-section"><div class="customer-rewards-section-heading"><div><span class="customer-rewards-eyebrow">EXCLUSIVE PERKS</span><h2>Voucher &amp; đặc quyền của bạn</h2><p>Voucher theo hạng được kiểm tra lại khi áp dụng tại checkout.</p></div></div><div class="customer-rewards-voucher-grid">${(data.vouchers || []).length ? data.vouchers.map((voucher) => `<article class="customer-rewards-voucher"><span class="customer-rewards-voucher-icon"><i class="fa-solid fa-ticket"></i></span><div><small>${escapeHtml(account.tierName || "Member")}</small><h3>${escapeHtml(voucher.name)}</h3><p>${escapeHtml(voucher.description || `Ưu đãi ${voucher.discountValue}${voucher.discountType === "percentage" ? "%" : "đ"}`)}</p>${voucher.expiresAt ? `<small>Hạn dùng ${formatDate(voucher.expiresAt)}</small>` : ""}</div><button type="button" data-rewards-copy="${escapeHtml(voucher.code)}" aria-label="Sao chép mã ${escapeHtml(voucher.code)}">${escapeHtml(voucher.code)} <i class="fa-regular fa-copy"></i></button></article>`).join("") : '<div class="customer-rewards-empty"><i class="fa-solid fa-ticket"></i><strong>Chưa có voucher riêng</strong><span>Đặc quyền theo hạng sẽ xuất hiện tại đây khi cửa hàng mở chương trình.</span></div>'}</div></section>
+        <section class="customer-rewards-section"><div class="customer-rewards-section-heading"><div><span class="customer-rewards-eyebrow">YOUR POINT JOURNEY</span><h2>Lịch sử điểm thưởng</h2><p>Mọi thay đổi số dư đều có trạng thái và thời gian ghi nhận.</p></div></div><div class="customer-rewards-ledger">${customerRewardsLedger.items.length ? customerRewardsLedger.items.map((entry) => `<article class="customer-rewards-ledger-row"><span class="customer-rewards-ledger-icon is-${entry.pointsDelta > 0 ? "positive" : entry.pointsDelta < 0 ? "negative" : "neutral"}"><i class="fa-solid ${entry.pointsDelta > 0 ? "fa-arrow-down" : entry.pointsDelta < 0 ? "fa-arrow-up" : "fa-rotate"}"></i></span><div><strong>${escapeHtml(customerRewardsEventLabel(entry.eventType))}</strong><small>${escapeHtml(entry.reason || "Giao dịch điểm")} · ${formatDate(entry.createdAt)}</small>${entry.status === "pending" ? '<span class="customer-rewards-pending-tag">Chờ xác nhận</span>' : ""}</div><b class="${entry.pointsDelta > 0 ? "is-positive" : entry.pointsDelta < 0 ? "is-negative" : ""}">${entry.pointsDelta > 0 ? "+" : ""}${customerRewardsNumber(entry.pointsDelta)} điểm</b></article>`).join("") : '<div class="customer-rewards-empty"><i class="fa-solid fa-seedling"></i><strong>Hành trình tích điểm bắt đầu từ đây</strong><span>Điểm sẽ được ghi nhận sau khi đơn hàng hoàn tất và thanh toán.</span></div>'}</div>${customerRewardsLedger.hasMore ? '<button type="button" class="customer-rewards-load-more" data-rewards-more>Tải thêm lịch sử</button>' : ""}</section>
+        <section class="customer-rewards-section customer-rewards-tier-section"><div class="customer-rewards-section-heading"><div><span class="customer-rewards-eyebrow">MEMBERSHIP LEVELS</span><h2>Khám phá các hạng thành viên</h2><p>Tỷ lệ tích được áp dụng theo hạng tại thời điểm tạo đơn.</p></div></div><div class="customer-rewards-tier-grid">${(policy.tiers || []).map((item) => `<article class="customer-rewards-tier-card is-${escapeHtml(item.tierCode)} ${item.tierCode === account.tier ? "is-current" : ""}"><span class="customer-rewards-tier-icon"><i class="fa-solid ${customerRewardsTierIcon(item.tierCode)}"></i></span><small>HẠNG ${escapeHtml(item.displayName).toUpperCase()}</small><h3>${formatCurrency(item.minimumSpend)} chi tiêu</h3><strong>Tích ${Number(item.earnRatePercent)}%</strong><ul>${(item.perks || []).map((perk) => `<li>${escapeHtml(perk)}</li>`).join("")}</ul>${item.tierCode === account.tier ? '<span class="customer-rewards-current">Hạng hiện tại</span>' : ""}</article>`).join("")}</div></section>
+      </div>
+    `);
+    layoutState.main.querySelector("[data-rewards-profile]")?.addEventListener("click", () => navigateToRoute("profile"));
+    layoutState.main.querySelectorAll("[data-rewards-copy]").forEach((button) => button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(button.dataset.rewardsCopy || ""); notifySuccess("Đã sao chép mã voucher."); } catch { notifyWarning(`Mã voucher: ${button.dataset.rewardsCopy || ""}`); } }));
+    layoutState.main.querySelector("[data-rewards-more]")?.addEventListener("click", () => void renderRewardsPage({ append: true }));
+  } catch (error) {
+    if (routeGeneration !== customerRouteGeneration) return;
+    layoutState.main.innerHTML = renderPageShell("N&L Rewards", `<div class="customer-rewards-error"><i class="fa-solid fa-circle-exclamation"></i><h2>Chưa tải được ví điểm</h2><p>${escapeHtml(error.message || "Vui lòng thử lại sau.")}</p><button class="customer-button" type="button" data-rewards-retry>Thử lại</button></div>`);
+    layoutState.main.querySelector("[data-rewards-retry]")?.addEventListener("click", () => void renderRewardsPage());
+  }
+}
+
+function customerRewardsTierIcon(tier) { return ({ member: "fa-user", silver: "fa-medal", gold: "fa-crown", diamond: "fa-gem" })[tier] || "fa-star"; }
+function customerRewardsNumber(value) { return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Number(value || 0)); }
+function customerRewardsEventLabel(type) { return ({ earn: "Điểm tích lũy", pending_earn: "Điểm chờ xác nhận", redeem: "Đổi điểm tại thanh toán", cancellation_refund: "Hoàn điểm", refund_reversal: "Điều chỉnh theo hoàn tiền", admin_adjustment: "Điều chỉnh từ cửa hàng", expiry: "Điểm hết hạn" })[type] || "Giao dịch điểm"; }
+
 async function renderProfilePage() {
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Hồ sơ", `<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để quản lý hồ sơ của bạn.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
@@ -5997,6 +6196,7 @@ function createProfilePageHtml(user = {}, social = {}, paymentState = {}, addres
           <span>${escapeHtml(addressText)}</span>
         </div>
         <div class="customer-profile-actions">
+          <button class="customer-button" type="button" data-profile-rewards><i class="fa-solid fa-award" aria-hidden="true"></i> N&amp;L Rewards</button>
           <button class="customer-button" type="button" data-profile-edit><i class="fa-solid fa-pen" aria-hidden="true"></i> Chỉnh sửa thông tin</button>
           <button class="customer-button secondary" type="button" data-profile-password><i class="fa-solid fa-key" aria-hidden="true"></i> ${hasPassword ? "Đổi mật khẩu" : "Thiết lập mật khẩu"}</button>
           <button class="customer-button secondary" type="button" data-profile-orders><i class="fa-solid fa-box" aria-hidden="true"></i> Xem đơn hàng</button>
@@ -6173,6 +6373,7 @@ function setChangedField(payload, field, nextValue, currentValue) {
 }
 
 function bindProfilePage(user = {}, addressState = {}) {
+  layoutState.main.querySelector("[data-profile-rewards]")?.addEventListener("click", () => navigateToRoute("rewards"));
   layoutState.main.querySelector("[data-profile-orders]")?.addEventListener("click", () => navigateToRoute("orders"));
   layoutState.main.querySelectorAll("[data-profile-retry]").forEach((button) => button.addEventListener("click", renderProfilePage));
   layoutState.main.querySelector("[data-profile-edit]")?.addEventListener("click", async () => openProfileEditModal(await fetchFreshProfile(user)));
@@ -7424,7 +7625,7 @@ function getRouteParam(hash = '') {
 }
 
 function isAppRoute(route) {
-  return ['home','login','register','phone-login','forgot-password','auth-callback','profile','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
+  return ['home','login','register','phone-login','forgot-password','auth-callback','profile','rewards','orders','checkout','cart','wishlist','products','product-detail'].includes(route)
     || route === 'flash-sales'
     || route === 'mix-match'
     || POLICY_ROUTES.has(route)

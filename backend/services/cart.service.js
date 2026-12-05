@@ -19,9 +19,10 @@ import { logger } from "../utils/logger.util.js";
 import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { FlashSaleService } from "./flash-sale.service.js";
 import { auditLogRepository } from "../repositories/audit-log.repository.js";
+import { RewardsService } from "./rewards.service.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null, rewardsService = null) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
@@ -32,6 +33,7 @@ export class CartService extends BaseService {
     this.addressService = addressService;
     this.inventoryRepository = inventoryRepository;
     this.flashSaleService = flashSaleService || (repository instanceof CartRepository ? new FlashSaleService() : { applyPrices: async () => [], attachReservations: async () => {} });
+    this.rewardsService = rewardsService || (repository instanceof CartRepository ? new RewardsService() : null);
   }
 
   async getCart(userId) {
@@ -367,8 +369,13 @@ export class CartService extends BaseService {
       const voucherResult = normalizedPayload.voucherCode
         ? await this.voucherService.validateVoucher({ code: normalizedPayload.voucherCode, orderTotal: subtotal }, { connection, forUpdate: true })
         : null;
+      if (voucherResult?.voucher?.id) await this.rewardsService?.assertTierVoucherAllowed(userId, voucherResult.voucher.id, connection);
       const discountTotal = voucherResult ? Number(voucherResult.discountAmount || 0) : 0;
-      const totals = calculateCheckoutTotals({ subtotal, discountTotal });
+      const loyalty = this.rewardsService
+        ? await this.rewardsService.reserveCheckout(userId, { requestedPoints: normalizedPayload.loyaltyPoints, eligibleMerchandiseAmount: Math.max(0, subtotal - discountTotal), connection })
+        : { requestedPoints: 0, discountAmount: 0, eligibleAmount: Math.max(0, subtotal - discountTotal), earnedPoints: 0, policySnapshot: null };
+      const orderDiscountTotal = discountTotal + Number(loyalty.discountAmount || 0);
+      const totals = calculateCheckoutTotals({ subtotal, discountTotal: orderDiscountTotal });
       const shippingFee = totals.shippingFee;
       const taxTotal = totals.taxTotal;
       const grandTotal = totals.grandTotal;
@@ -391,13 +398,20 @@ export class CartService extends BaseService {
         paymentStatus: isPaid ? "paid" : "unpaid",
         paymentMethod,
         subtotal,
-        discountTotal,
+        discountTotal: orderDiscountTotal,
         shippingFee,
         taxTotal,
         grandTotal,
         paidAmount: isPaid ? grandTotal : 0,
+        loyaltyPointsRedeemed: loyalty.requestedPoints,
+        loyaltyPointsEarned: loyalty.earnedPoints,
+        loyaltyDiscountAmount: loyalty.discountAmount,
+        loyaltyEligibleAmount: loyalty.eligibleAmount,
+        loyaltyPolicySnapshot: loyalty.policySnapshot,
         note: normalizedPayload.note
       }, connection);
+
+      await this.rewardsService?.attachRedemptionToOrder(loyalty.redemptionLedgerKey, createdOrderId, connection);
 
       await this.repository.createOrderDetails(createdOrderId, selectedItems.map((item) => ({
         productId: item.productId,
@@ -413,6 +427,7 @@ export class CartService extends BaseService {
       })), connection);
 
       await this.flashSaleService.attachReservations(createdOrderId, flashSaleReservations, connection);
+      await this.rewardsService?.recordPendingAward({ userId, orderId: createdOrderId, points: loyalty.earnedPoints, eligibleAmount: loyalty.eligibleAmount, policySnapshot: loyalty.policySnapshot }, connection);
 
       await this.repository.addOrderHistory(createdOrderId, {
         status: "pending",
@@ -445,7 +460,10 @@ export class CartService extends BaseService {
         metadata: {
           source: isBuyNow ? "customer_buy_now_checkout" : "customer_cart_checkout",
           voucherCode: voucherResult?.code || normalizedPayload.voucherCode,
-          discountAmount: discountTotal,
+          discountAmount: orderDiscountTotal,
+          voucherDiscountAmount: discountTotal,
+          loyaltyPointsRedeemed: loyalty.requestedPoints,
+          loyaltyDiscountAmount: loyalty.discountAmount,
           ...(checkoutAttemptId ? { checkoutAttemptId, checkoutAttemptHash: requestHash } : {}),
           paymentGuide: sanitizePaymentGuideForMetadata(paymentGuide)
         }
@@ -555,11 +573,15 @@ export class CartService extends BaseService {
         paymentStatus: isPaid ? "paid" : "unpaid",
         paymentMethod,
         subtotal,
-        discountTotal,
+        discountTotal: orderDiscountTotal,
         shippingFee,
         taxTotal,
         grandTotal,
         paidAmount: isPaid ? grandTotal : 0,
+        loyaltyPointsRedeemed: loyalty.requestedPoints,
+        loyaltyPointsEarned: loyalty.earnedPoints,
+        loyaltyDiscountAmount: loyalty.discountAmount,
+        loyaltyEligibleAmount: loyalty.eligibleAmount,
         note: normalizedPayload.note
       }).toJSON();
       if (createdPaymentGuide) {
@@ -762,6 +784,7 @@ export class CartService extends BaseService {
       paymentProvider: normalizePaymentMethodCode(payload.paymentProvider || paymentMethod),
       paymentMethodId: payload.paymentMethodId || null,
       paymentStatus: payload.paymentStatus === "paid" ? "paid" : "unpaid",
+      loyaltyPoints: normalizeLoyaltyPoints(payload.loyaltyPoints),
       voucherCode: normalizeOptionalString(payload.voucherCode),
       note: normalizeOptionalString(payload.note)
     };
@@ -1009,6 +1032,15 @@ async function recordMixMatchCartEvent(sourceLook, productIds, connection) {
     // Analytics must not fail a valid cart update.
   }
 }
+function normalizeLoyaltyPoints(value) {
+  if (value === undefined || value === null || value === "") return 0;
+  const points = Number(value);
+  if (!Number.isSafeInteger(points) || points < 0 || points > 1000000000) {
+    throw new AppError("Số điểm sử dụng phải là số nguyên không âm.", 422, "REWARDS_POINTS_INVALID");
+  }
+  return points;
+}
+
 function normalizeRequiredString(value, message, code) {
   const normalizedValue = String(value || "").trim();
 

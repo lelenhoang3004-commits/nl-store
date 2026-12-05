@@ -430,8 +430,8 @@ export class CartRepository extends BaseRepository {
   async createOrder(payload, connection) {
     const [result] = await connection.execute(
       `INSERT INTO orders
-        (order_code, customer_id, customer_name, customer_email, customer_phone, shipping_address, status, payment_status, payment_method, subtotal, discount_total, shipping_fee, tax_total, grand_total, paid_amount, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (order_code, customer_id, customer_name, customer_email, customer_phone, shipping_address, status, payment_status, payment_method, subtotal, discount_total, shipping_fee, tax_total, grand_total, paid_amount, loyalty_points_redeemed, loyalty_points_earned, loyalty_discount_amount, loyalty_eligible_amount, loyalty_policy_snapshot, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         payload.orderCode,
         payload.customerId,
@@ -448,6 +448,11 @@ export class CartRepository extends BaseRepository {
         payload.taxTotal,
         payload.grandTotal,
         payload.paidAmount,
+        payload.loyaltyPointsRedeemed || 0,
+        payload.loyaltyPointsEarned || 0,
+        payload.loyaltyDiscountAmount || 0,
+        payload.loyaltyEligibleAmount || 0,
+        payload.loyaltyPolicySnapshot ? JSON.stringify(payload.loyaltyPolicySnapshot) : null,
         payload.note
       ]
     );

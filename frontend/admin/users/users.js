@@ -59,7 +59,9 @@ const PERMISSIONS = [
   "newsletter:delete",
   "newsletter:manage",
   "setting:manage",
-  "audit:view"
+  "audit:view",
+  "rewards:view",
+  "rewards:manage"
 ];
 const PERMISSION_LABELS = Object.freeze({
   "dashboard:view": "Xem bảng điều khiển",
@@ -113,7 +115,9 @@ const PERMISSION_LABELS = Object.freeze({
   "newsletter:delete": "Xóa đăng ký nhận tin",
   "newsletter:manage": "Quản lý đăng ký nhận tin",
   "setting:manage": "Quản lý cài đặt hệ thống",
-  "audit:view": "Xem nhật ký hoạt động"
+  "audit:view": "Xem nhật ký hoạt động",
+  "rewards:view": "Xem thành viên và tích điểm",
+  "rewards:manage": "Quản lý chính sách và điểm thưởng"
 });
 
 let state = { users: [], pagination: null, query: { ...DEFAULT_QUERY }, busy: false, error: null };

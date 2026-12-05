@@ -11,6 +11,7 @@ import { createPaginationMeta, parseQueryOptions } from "../utils/query-options.
 import { withTransaction } from "../utils/database.util.js";
 import { NotificationService } from "./notification.service.js";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
+import { RewardsService } from "./rewards.service.js";
 
 const PAYMENT_METHOD_TYPE = Object.freeze({
   COD: "cod",
@@ -57,9 +58,10 @@ const TRANSACTION_QUERY_OPTIONS = Object.freeze({
 });
 
 export class PaymentService extends BaseService {
-  constructor(repository = new PaymentRepository(), notificationService = new NotificationService()) {
+  constructor(repository = new PaymentRepository(), notificationService = new NotificationService(), rewardsService = null) {
     super(repository);
     this.notificationService = notificationService;
+    this.rewardsService = rewardsService || (repository instanceof PaymentRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof PaymentRepository ? auditLogRepository : null;
   }
 
@@ -294,6 +296,7 @@ export class PaymentService extends BaseService {
         changedBy
       }, connection);
       await this.syncOrderPaymentStatus(transaction, normalizedStatus, connection, order);
+      await this.rewardsService?.syncOrderSettlement(transaction.orderId, connection, changedBy);
       await this.repository.createOrderHistory({
         orderId: transaction.orderId,
         status: order.status || "pending",
