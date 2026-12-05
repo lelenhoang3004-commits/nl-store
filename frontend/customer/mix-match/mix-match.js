@@ -596,7 +596,12 @@ function findTryOnAsset(state, item) {
 }
 
 function mannequinMarkup(gender, items = [], state = null) {
-  const cropX = gender === "female" ? 512 : 0;
+  // The sprite is a two-person sheet. Clip one 512px half in the root SVG
+  // coordinate system; nested SVG viewports can leak pixels in WebKit/Chromium.
+  const modelWidth = 512 * (620 / 1536);
+  const modelX = (320 - modelWidth) / 2;
+  const spriteX = gender === "female" ? modelX - modelWidth : modelX;
+  const clipId = `mix-mannequin-photo-clip-${gender}`;
   const layers = items.map((item, index) => ({ item, index, asset: state ? findTryOnAsset(state, item) : null }))
     .filter((layer) => layer.asset)
     .sort((a, b) => a.asset.zIndex - b.asset.zIndex || a.index - b.index)
@@ -607,10 +612,9 @@ function mannequinMarkup(gender, items = [], state = null) {
       return `<g class="mix-outfit-layer" data-mix-outfit-layer="${escapeAttr(asset.zone)}" data-product-id="${Number(item.product.id)}" data-tryon-ready="true" aria-label="${escapeAttr(item.product.name)}" transform="rotate(${asset.rotation} ${centerX} ${centerY})"><image class="mix-tryon-layer" href="${escapeAttr(imageUrl)}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"><title>${escapeHtml(item.product.name)} · ${escapeHtml(asset.title)}</title></image></g>`;
     }).join("");
   return `<svg viewBox="0 0 320 620" class="mix-mannequin-svg" aria-hidden="true" focusable="false">
+    <defs><clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect x="${modelX}" y="0" width="${modelWidth}" height="620"/></clipPath></defs>
     <ellipse cx="160" cy="604" rx="72" ry="9" fill="#344666" opacity=".12"/>
-    <svg x="10" y="0" width="300" height="620" viewBox="${cropX} 0 512 1536" preserveAspectRatio="xMidYMid meet" class="mix-mannequin-photo" aria-hidden="true">
-      <image href="${escapeAttr(MANNEQUIN_SPRITE_URL)}" x="0" y="0" width="1024" height="1536" preserveAspectRatio="none"/>
-    </svg>
+    <g clip-path="url(#${clipId})"><image class="mix-mannequin-photo" href="${escapeAttr(MANNEQUIN_SPRITE_URL)}" x="${spriteX}" y="0" width="${modelWidth * 2}" height="620" preserveAspectRatio="none"/></g>
     <g class="mix-outfit-layers">${layers}</g>
   </svg>`;
 }

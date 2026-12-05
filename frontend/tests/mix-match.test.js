@@ -114,8 +114,14 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the fitting room should fit a phone viewport without horizontal page overflow");
     const modelBounds = await page.locator("[data-mix-mannequin] svg.mix-mannequin-svg").boundingBox();
     assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
-    const mannequinSprite = await page.locator(".mix-mannequin-photo image").getAttribute("href");
+    const mannequinImage = page.locator("image.mix-mannequin-photo");
+    const mannequinSprite = await mannequinImage.getAttribute("href");
     assert.match(mannequinSprite || "", /\/assets\/images\/mix-match-models-v2\.png$/);
+    const maleClip = page.locator("#mix-mannequin-photo-clip-male rect");
+    const maleClipX = await maleClip.getAttribute("x");
+    assert.ok(Math.abs(Number(maleClipX) - 56.6666666667) < 0.001, "male model is centered inside an explicit half-sprite clip");
+    assert.ok(Math.abs(Number(await maleClip.getAttribute("width")) - 206.6666666667) < 0.001);
+    assert.ok(Number(await mannequinImage.getAttribute("width")) > 400, "the source remains full-resolution while the clip isolates the selected model");
     assert.equal(await page.evaluate(async (source) => (await fetch(source)).ok, mannequinSprite), true, "the realistic model sprite is served with the customer app");
     const catalogImage = page.locator(".mix-product-image img").first();
     const imageSource = await catalogImage.evaluate((image) => image.dataset.productImageSrc || image.src);
@@ -128,6 +134,8 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await page.locator("[data-mix-gender='female']").click();
     assert.equal(await page.locator("[data-mix-gender='female']").getAttribute("aria-pressed"), "true");
     assert.equal(await page.locator("[data-mix-mannequin]").getAttribute("data-mix-mannequin"), "female");
+    assert.ok(Number(await mannequinImage.getAttribute("x")) < 0, "female half is shifted under the same strict clip window");
+    assert.equal(await page.locator("#mix-mannequin-photo-clip-female rect").getAttribute("x"), maleClipX);
     await page.locator("[data-mix-gender='male']").click();
     await page.getByRole("heading", { name: "Phòng phối đồ" }).waitFor({ state: "visible" });
     await page.locator("[data-mix-add='912']").click();
