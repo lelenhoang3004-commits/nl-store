@@ -5690,7 +5690,6 @@ async function renderOrderDetailPage(orderId, options = {}) {
             <section class="customer-order-panel customer-shipment-panel">
               <div class="customer-shipment-heading">
                 <div><span class="customer-shipment-icon"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i></span><div><p>VẬN CHUYỂN</p><h3>Tiến trình giao hàng</h3></div></div>
-                ${order.shipment ? createStatusBadge(shipmentStatusLabel(order.shipment.status), shipmentStatusVariant(order.shipment.status)) : ""}
               </div>
               ${renderCustomerShipment(order.shipment)}
             </section>
