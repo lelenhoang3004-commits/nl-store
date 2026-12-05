@@ -48,7 +48,7 @@ const pages = {
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
   brands: lazyRoute(() => import("../brands/brands.js?v=20261206-brand-management-v1"), "createBrandsPage", "initBrandsPage"),
-  cms: lazyRoute(() => import("../cms/cms.js?v=20261206-cms-v1"), "createCmsPage", "initCmsPage"),
+  cms: lazyRoute(() => import("../cms/cms.js?v=20261206-tryon-v1"), "createCmsPage", "initCmsPage"),
   support: lazyRoute(() => import("../support/support.js?v=20261206-support-v1"), "createSupportPage", "initSupportPage"),
   promotions: lazyRoute(() => import("../promotions/promotions.js?v=20261204-promotions-v2"), "createPromotionsPage", "initPromotionsPage"),
   reports: lazyRoute(() => import("../reports/reports.js?v=20261204-business-analytics-v1"), "createReportsPage", "initReportsPage"),

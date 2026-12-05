@@ -1,8 +1,10 @@
 import { databaseClient } from "../utils/database.util.js";
 import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { AppError } from "../utils/app-error.util.js";
+import { appConfig } from "../config/app.config.js";
+import sharp from "sharp";
 
-const TYPES = new Set(["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer", "mix_match_collection"]);
+const TYPES = new Set(["hero", "ad", "category_banner", "notice", "product_section", "about", "policy_delivery", "policy_return", "policy_privacy", "contact", "footer", "mix_match_collection", "mix_match_tryon"]);
 const STATUSES = new Set(["draft", "published", "archived"]);
 const pool = () => databaseClient.getPool();
 
@@ -122,7 +124,9 @@ export class CmsService {
 
   async save(payload, actor, id = null) {
     const data = normalizePayload(payload);
+    if (data.tryOnConfig) await validateTransparentTryOnImage(data.imageUrl);
     return databaseClient.withTransaction(async (connection) => {
+      if (data.tryOnConfig) await validateTryOnReferences(connection, data.tryOnConfig);
       if (id) {
         const [currentRows] = await connection.execute("SELECT id, content_key AS contentKey, title FROM cms_contents WHERE id = ? FOR UPDATE", [id]);
         if (!currentRows[0]) throw new AppError("Không tìm thấy nội dung.", 404, "CMS_CONTENT_NOT_FOUND");
@@ -161,7 +165,68 @@ function normalizePayload(raw = {}) {
   if (content != null && (!content || typeof content !== "object" || JSON.stringify(content).length > 12000 || containsUnsafeKey(content))) throw invalid("Dữ liệu cấu hình vượt giới hạn hoặc chứa trường không an toàn.");
   const startsAt = date(raw.startsAt), endsAt = date(raw.endsAt);
   if (startsAt && endsAt && new Date(startsAt) >= new Date(endsAt)) throw invalid("Thời gian kết thúc phải sau thời gian bắt đầu.");
-  return { contentKey, type, status, title: text(raw.title, 220, true), subtitle: text(raw.subtitle, 500), body: text(raw.body, 8000), imageUrl: safeUrl(raw.imageUrl, true), linkUrl: safeUrl(raw.linkUrl, false), content: content == null ? null : JSON.stringify(content), startsAt, endsAt, sortOrder };
+  const imageUrl = safeUrl(raw.imageUrl, true);
+  const tryOnConfig = type === "mix_match_tryon" ? normalizeTryOnConfig(content, imageUrl) : null;
+  return { contentKey, type, status, title: text(raw.title, 220, true), subtitle: text(raw.subtitle, 500), body: text(raw.body, 8000), imageUrl, linkUrl: safeUrl(raw.linkUrl, false), content: content == null ? null : JSON.stringify(content), tryOnConfig, startsAt, endsAt, sortOrder };
+}
+function normalizeTryOnConfig(content, imageUrl) {
+  const zones = new Set(["head", "neck", "top", "outer", "bottom", "dress", "wrist-left", "wrist-right", "shoes", "bag", "accessory"]);
+  const productId = Number(content?.productId);
+  const variantId = content?.variantId == null || content.variantId === "" ? null : Number(content.variantId);
+  if (!content || !Number.isSafeInteger(productId) || productId < 1 || (variantId !== null && (!Number.isSafeInteger(variantId) || variantId < 1))) throw invalid("Ảnh thử đồ cần gắn với sản phẩm và biến thể hợp lệ.");
+  if (!["male", "female", "both"].includes(content.gender) || !zones.has(content.zone)) throw invalid("Mẫu người hoặc vùng cơ thể của ảnh thử đồ không hợp lệ.");
+  const values = Object.fromEntries(["x", "y", "width", "height", "rotation", "zIndex"].map((key) => [key, Number(content[key])]));
+  if (Object.values(values).some((value) => !Number.isFinite(value)) || values.x < 0 || values.y < 0 || values.width <= 0 || values.height <= 0 || values.x + values.width > 100 || values.y + values.height > 100 || values.rotation < -180 || values.rotation > 180 || values.zIndex < -10 || values.zIndex > 100) throw invalid("Tọa độ, kích thước, góc xoay hoặc thứ tự lớp ảnh thử đồ không hợp lệ.");
+  let parsed;
+  try { parsed = new URL(imageUrl); } catch { throw invalid("Ảnh thử đồ phải được tải lên Cloudflare R2."); }
+  if (parsed.protocol !== "https:" || !/\.(?:png|webp)$/i.test(parsed.pathname)) throw invalid("Ảnh thử đồ chỉ nhận PNG/WebP được lưu an toàn trên HTTPS.");
+  return { productId, variantId };
+}
+async function validateTryOnReferences(connection, config) {
+  const [products] = await connection.execute("SELECT id FROM products WHERE id=? LIMIT 1", [config.productId]);
+  if (!products[0]) throw invalid("Không tìm thấy sản phẩm đã chọn.");
+  if (config.variantId !== null) {
+    const [variants] = await connection.execute("SELECT id FROM product_variants WHERE id=? AND product_id=? AND deleted_at IS NULL LIMIT 1", [config.variantId, config.productId]);
+    if (!variants[0]) throw invalid("Biến thể không thuộc sản phẩm đã chọn hoặc không còn tồn tại.");
+  }
+}
+async function validateTransparentTryOnImage(imageUrl) {
+  const publicRoot = String(appConfig.r2PublicUrl || "").replace(/\/+$/, "");
+  const folder = String(appConfig.r2Folder || "products").replace(/^\/+|\/+$/g, "") || "products";
+  let url;
+  try { url = new URL(imageUrl); } catch { throw invalid("Ảnh thử đồ phải nằm trong kho ảnh N&L."); }
+  if (!publicRoot) throw invalid("Kho ảnh N&L chưa được cấu hình để xác thực ảnh thử đồ.");
+  let root;
+  try { root = new URL(publicRoot); } catch { throw invalid("Địa chỉ kho ảnh N&L không hợp lệ."); }
+  const expectedPath = `${root.pathname.replace(/\/+$/, "")}/${folder}/`;
+  if (!publicRoot || url.origin !== root.origin || !url.pathname.startsWith(expectedPath) || url.search || url.hash) throw invalid("Ảnh thử đồ phải được tải lên kho ảnh N&L.");
+  let response;
+  try { response = await fetch(url, { signal: AbortSignal.timeout(8_000), redirect: "error" }); }
+  catch { throw invalid("Không thể kiểm tra ảnh thử đồ trong Cloudflare R2. Hãy tải ảnh lên lại."); }
+  if (!response.ok) throw invalid("Ảnh thử đồ không thể được đọc từ Cloudflare R2.");
+  const declaredSize = Number(response.headers.get("content-length") || 0);
+  if (declaredSize > 5 * 1024 * 1024) throw invalid("Ảnh thử đồ không được vượt quá 5 MB.");
+  const reader = response.body?.getReader();
+  if (!reader) throw invalid("Không thể đọc nội dung ảnh thử đồ.");
+  const chunks = []; let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      total += value.byteLength;
+      if (total > 5 * 1024 * 1024) { await reader.cancel(); throw invalid("Ảnh thử đồ không được vượt quá 5 MB."); }
+      chunks.push(Buffer.from(value));
+    }
+  } finally { reader.releaseLock?.(); }
+  try {
+    const { data, info } = await sharp(Buffer.concat(chunks), { failOn: "error", limitInputPixels: 40_000_000 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    if (!info.width || !info.height || info.width > 8192 || info.height > 8192) throw invalid("Kích thước ảnh thử đồ không hợp lệ.");
+    let transparent = 0;
+    for (let i = 3; i < data.length; i += info.channels) if (data[i] < 250) transparent++;
+    if (transparent / (info.width * info.height) < 0.005) throw invalid("Ảnh thử đồ cần có nền trong suốt. Ảnh quảng cáo không được chấp nhận.");
+  } catch (error) {
+    if (error?.code === "CMS_INVALID_CONTENT") throw error;
+    throw invalid("Ảnh thử đồ không phải PNG/WebP hợp lệ hoặc chưa tách nền.");
+  }
 }
 function sqlValues(d) { return [d.contentKey, d.type, d.title, d.subtitle, d.body, d.imageUrl, d.linkUrl, d.content, d.status, d.startsAt, d.endsAt, d.sortOrder]; }
 function normalizeRow(row) { if (!row) return null; let content = row.content_json ?? row.content ?? null; if (typeof content === "string") { try { content = JSON.parse(content); } catch { content = null; } } return { id: Number(row.id), contentKey: row.contentKey || row.content_key, type: row.type || row.content_type, title: row.title || "", subtitle: row.subtitle || null, body: row.body || null, imageUrl: row.imageUrl || row.image_url || null, linkUrl: row.linkUrl || row.link_url || null, content, status: row.status, startsAt: row.startsAt || row.starts_at || null, endsAt: row.endsAt || row.ends_at || null, sortOrder: Number(row.sortOrder ?? row.sort_order ?? 0), updatedAt: row.updated_at || row.updatedAt || null }; }

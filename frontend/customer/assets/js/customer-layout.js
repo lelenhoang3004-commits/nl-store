@@ -1077,7 +1077,7 @@ function renderRoute() {
     if (route === "mix-match") {
       currentRoute = route;
       const routeGeneration = customerRouteGeneration;
-      void import("../../mix-match/mix-match.js?v=20261205-fitting-room-v6")
+      void import("../../mix-match/mix-match.js?v=20261205-fitting-room-v7")
         .then(({ renderMixMatchPage }) => {
           if (routeGeneration !== customerRouteGeneration || currentRoute !== "mix-match") return;
           return renderMixMatchPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);

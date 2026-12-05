@@ -44,7 +44,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     categoryName: "Áo nữ",
     status: "active",
     price: 250000,
-    salePrice: null,
+    salePrice: 199000,
     stock: 3,
     thumbnailUrl: "/uploads/images/mix-match-product.png",
     variants: [
@@ -62,7 +62,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   };
   const sneakers = { id: 915, name: "Giày sneaker", sku: "MIX-915", brand: "N&L", categoryName: "Giày dép", status: "active", price: 450000, salePrice: null, stock: 5, thumbnailUrl: "/uploads/images/mix-match-product.png", variants: [] };
   const hoodie = {
-    id: 917, name: "Áo hoodie", sku: "MIX-917", brand: "N&L", categoryName: "Áo nam", status: "active", price: 210000, salePrice: null, stock: 0, thumbnailUrl: "/uploads/images/mix-match-product.png",
+    id: 917, name: "Áo hoodie", sku: "MIX-917", brand: "N&L", categoryName: "Áo nam", status: "active", price: 210000, salePrice: 100000, stock: 0, thumbnailUrl: "/uploads/images/mix-match-product.png",
     variants: [
       { id: 9171, sku: "MIX-917-M", size: "M", color: "Be", colorCode: "#c9b58e", price: 210000, stock: 3, status: "active" },
       { id: 9172, sku: "MIX-917-L", size: "L", color: "Xanh navy", colorCode: "#24365e", price: 215000, stock: 2, status: "active" }
@@ -70,6 +70,18 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   };
   const cap = { id: 918, name: "Mũ lưỡi trai", sku: "MIX-918", brand: "N&L", categoryName: "Phụ kiện", status: "active", price: 99000, salePrice: null, stock: 2, thumbnailUrl: "/uploads/images/mix-match-product.png", variants: [] };
   const products = [product, jacket, jeans, sneakers, hoodie, cap];
+  const tryOnAssets = [
+    [912, 9121, "male", "top", 24, 19, 52, 26, 20], [912, 9121, "female", "top", 24, 19, 52, 26, 20],
+    [912, 9122, "male", "top", 24, 19, 52, 26, 20],
+    [913, null, "both", "outer", 22, 17, 56, 29, 30], [914, 9141, "male", "bottom", 29, 41, 42, 40, 20], [914, 9141, "female", "bottom", 29, 41, 42, 40, 20],
+    [915, null, "both", "shoes", 30, 83, 40, 13, 25], [917, 9171, "male", "top", 24, 19, 52, 26, 20], [917, 9172, "male", "top", 24, 19, 52, 26, 20],
+    [918, null, "both", "head", 28, 2, 44, 13, 60]
+  ].map(([productId, variantId, gender, zone, x, y, width, height, zIndex]) => ({
+    type: "mix_match_tryon", title: `Try-on ${productId}`, imageUrl: `https://nl-store.onrender.com/uploads/images/tryon-${productId}-${variantId || "base"}.png`,
+    content: { productId, variantId, gender, zone, x, y, width, height, rotation: 0, zIndex }
+  }));
+  const transparentPixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n2cAAAAASUVORK5CYII=", "base64");
+  await page.route("https://nl-store.onrender.com/uploads/images/tryon-*.png", async (route) => route.fulfill({ status: 200, contentType: "image/png", body: transparentPixel }));
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -82,7 +94,8 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products, pagination: { page: 1, totalPages: 1, totalItems: products.length } } }) });
     }
     if (url.pathname.endsWith("/cms") && request.method() === "GET") {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items: [] } }) });
+      const items = url.searchParams.get("type") === "mix_match_tryon" ? tryOnAssets : [];
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items } }) });
     }
     if (url.pathname.endsWith("/cart/items/bundle") && request.method() === "POST") {
       bundleRequests.push(JSON.parse(request.postData() || "{}"));
@@ -102,7 +115,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     const modelBounds = await page.locator("[data-mix-mannequin] svg.mix-mannequin-svg").boundingBox();
     assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
     const mannequinSprite = await page.locator(".mix-mannequin-photo image").getAttribute("href");
-    assert.match(mannequinSprite || "", /\/assets\/images\/mix-match-models-v1\.png$/);
+    assert.match(mannequinSprite || "", /\/assets\/images\/mix-match-models-v2\.png$/);
     assert.equal(await page.evaluate(async (source) => (await fetch(source)).ok, mannequinSprite), true, "the realistic model sprite is served with the customer app");
     const catalogImage = page.locator(".mix-product-image img").first();
     const imageSource = await catalogImage.evaluate((image) => image.dataset.productImageSrc || image.src);
@@ -122,31 +135,32 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     await variantSelect.waitFor({ state: "visible" });
     await variantSelect.selectOption("9121");
     assert.match(await page.locator("[data-mix-total]").textContent(), /250\.000/);
-    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-garment-style"), "long-sleeve");
-    assert.equal(await page.locator(".mix-top-photo").count(), 1, "the selected product image is cropped onto the torso");
-    assert.equal(await page.locator(".mix-top-photo").getAttribute("y"), "-193.3", "the shirt crop starts below the source photo's collar");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-tryon-ready"), "true");
+    assert.equal(await page.locator(".mix-tryon-layer").count(), 1, "a product is shown only from its configured transparent fitting asset");
+    assert.equal(await page.locator(".mix-tryon-layer").getAttribute("x"), "76.80000000000001");
+    assert.equal(await page.locator(".mix-tryon-layer").getAttribute("y"), "117.8");
     await page.locator("[data-mix-add='918']").click();
-    const capBounds = await page.locator("#mix-product-photo-918 path").evaluate((path) => {
-      const { x, y, width, height } = path.getBBox();
-      return { x, y, width, height };
-    });
-    assert.ok(capBounds.y < 20 && capBounds.y + capBounds.height < 55, "a cap sits on the hairline without covering the eyes");
-    assert.equal(await page.locator(".mix-hat-photo").count(), 1, "the selected cap image is masked to its silhouette");
+    assert.equal(await page.locator("[data-mix-outfit-layer='head']").count(), 1, "the cap uses an explicitly mapped head asset");
     await page.locator("[data-mix-gender='female']").click();
-    assert.equal(await page.locator(".mix-hat-photo").evaluate((image) => image.parentElement.getAttribute("transform")), "translate(0 20)", "the cap aligns to the female model's hairline");
+    assert.equal(await page.locator("[data-mix-outfit-layer='head']").count(), 1, "the configured both-gender asset stays aligned after switching models");
     await page.locator("[data-mix-remove='1']").click();
     await page.locator("[data-mix-gender='male']").click();
-    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#293447");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-product-id"), "912");
     await variantSelect.selectOption("9122");
     assert.match(await page.locator("[data-mix-total]").textContent(), /240\.000/);
+    await page.locator("[data-mix-gender='female']").click();
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").count(), 0, "a variant without a matching female fitting asset is not displayed with a wrong color or fit");
+    assert.match(await page.locator(".mix-tryon-notice").textContent(), /chưa có ảnh thử đồ chuẩn/i);
+    await page.locator("[data-mix-gender='male']").click();
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-product-id"), "912");
     await page.locator("[data-mix-add='913']").click();
     assert.deepEqual(await page.locator("[data-mix-outfit-layer]").evaluateAll((layers) => layers.map((layer) => layer.dataset.mixOutfitLayer)), ["top", "outer"]);
     await page.locator("[data-mix-add='917']").click();
     assert.equal(await page.locator("[data-mix-item-count]").textContent(), "2 món", "a new top replaces the top already worn");
     assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-product-id"), "917");
-    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-garment-style"), "long-sleeve");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-tryon-ready"), "true");
     await page.locator("[data-mix-variant][data-index='0']").selectOption("9172");
-    assert.equal(await page.locator("[data-mix-outfit-layer='top']").getAttribute("data-color"), "#24365e");
+    assert.equal(await page.locator("[data-mix-outfit-layer='top'] image").getAttribute("href"), "https://nl-store.onrender.com/uploads/images/tryon-917-9172.png");
     assert.match(await page.locator("[data-mix-total]").textContent(), /535\.000/);
     await page.locator("[data-mix-replace='1']").click();
     await page.locator("[data-mix-add='914']").click();
@@ -182,4 +196,54 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   } finally {
     await context.close();
   }
+});
+
+test("Admin CMS configures a product variant fitting asset and rejects opaque image uploads", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  let imageUploadRequests = 0;
+  const product = { id: 912, name: "Áo sơ mi mẫu", sku: "TRYON-912", categoryName: "Áo nữ", variants: [{ id: 9121, sku: "TRYON-912-S-BLACK", size: "S", color: "Đen", price: 250000, stock: 4, status: "active" }] };
+  await page.route(`${apiBase}/**`, async (route) => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname.endsWith("/admin/cms/mix-match/stats")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { collections: [] } }) });
+    if (url.pathname.endsWith("/admin/cms") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [], pagination: { totalItems: 0 } } }) });
+    if (url.pathname.endsWith("/products/912")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { product } }) });
+    if (url.pathname.endsWith("/products")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { products: [product] } }) });
+    if (url.pathname.endsWith("/uploads/images")) { imageUploadRequests++; return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { image: { url: "https://nl-store.onrender.com/uploads/images/fitting.png" } } }) }); }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: {} }) });
+  });
+  try {
+    await page.goto(`${frontendServer.baseUrl}/admin/`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(async () => {
+      window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+      localStorage.setItem("fashion_admin_access_token", "cms-tryon-test-token");
+      localStorage.setItem("fashion_admin_user", JSON.stringify({ id: 1, name: "CMS Test", role: "ADMIN" }));
+      const cms = await import("/admin/cms/cms.js");
+      const root = document.createElement("main"); root.innerHTML = await cms.createCmsPage(); document.body.append(root); cms.initCmsPage(root);
+    });
+    await page.locator("[data-cms-new]").click();
+    await page.locator('[name="type"]').selectOption("mix_match_tryon");
+    assert.equal(await page.locator("[data-cms-tryon-fields]").isVisible(), true);
+    assert.equal(await page.locator("[data-cms-content-field]").isVisible(), false, "try-on placement is configured with fields instead of raw JSON");
+    assert.equal(await page.locator("[data-cms-image-file]").getAttribute("accept"), "image/png,image/webp");
+    await page.locator("[data-tryon-product-search]").fill("áo sơ mi");
+    await page.locator("[data-tryon-product-option='912']").waitFor({ state: "visible" });
+    await page.locator("[data-tryon-product-option='912']").click();
+    await page.locator("[data-tryon-variant]").selectOption("9121");
+    assert.equal(await page.locator('[name="contentKey"]').inputValue(), "tryon-p912-9121-male");
+    await page.locator('[name="imageUrl"]').fill("https://cdn.example.invalid/tryon.png");
+    await page.locator('[name="tryOnX"]').fill("22");
+    await page.locator("[data-cms-preview='desktop']").click();
+    assert.equal(await page.locator("[data-cms-preview-content] .cms-tryon-model").count(), 1);
+    assert.equal(await page.locator("[data-cms-preview-content] .cms-tryon-model image").count(), 2, "preview includes the neutral model and exact transparent layer");
+    const opaquePng = await page.evaluate(async () => {
+      const canvas = document.createElement("canvas"); canvas.width = 4; canvas.height = 4;
+      const context = canvas.getContext("2d"); context.fillStyle = "#fff"; context.fillRect(0, 0, 4, 4);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png")); return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    await page.locator("[data-cms-preview-close]").click();
+    await page.locator("[data-cms-image-file]").setInputFiles({ name: "opaque.png", mimeType: "image/png", buffer: Buffer.from(opaquePng) });
+    await page.waitForFunction(() => document.querySelector("[data-cms-error]")?.textContent.includes("nền trong suốt"));
+    assert.equal(imageUploadRequests, 0, "opaque ad imagery is blocked before it reaches R2");
+  } finally { await context.close(); }
 });
