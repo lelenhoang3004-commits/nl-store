@@ -1,6 +1,6 @@
 import { createCustomerFooter } from "../../components/footer/footer.js?v=20261203-customer-support-v1";
 import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-customer-support-v1";
-import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261206-customer-tier-badge-v2";
+import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261206-customer-tier-badge-v3";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-cms-flash-sales-v1";

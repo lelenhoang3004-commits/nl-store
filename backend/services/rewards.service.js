@@ -20,11 +20,32 @@ export class RewardsService {
   async customerTier(userId) {
     return this.transactionRunner(async (connection) => {
       const membership = await this.repository.getMembershipTier(userId, connection);
+      const policy = await this.repository.getPolicy(connection);
+      const lifetimeSpend = Math.max(0, Math.floor(Number(await this.repository.calculateLifetimeSpend(userId, connection) ?? membership?.lifetime_spend ?? 0)));
+      const currentTier = resolveTier(policy.tiers || [], lifetimeSpend);
+      const tierCode = currentTier?.tierCode || "member";
+      if (membership && (Number(membership.lifetime_spend || 0) !== lifetimeSpend || membership.tier_code !== tierCode)) {
+        await this.repository.updateAccount(userId, { lifetime_spend: lifetimeSpend, tier_code: tierCode }, connection);
+      }
+      const nextTier = [...(policy.tiers || [])]
+        .filter((tier) => tier.isActive && tier.minimumSpend > lifetimeSpend)
+        .sort((left, right) => left.minimumSpend - right.minimumSpend)[0] || null;
+      const currentMinimumSpend = Number(currentTier?.minimumSpend || 0);
+      const progressPercent = nextTier
+        ? Math.max(0, Math.min(100, Math.round((lifetimeSpend - currentMinimumSpend) / (nextTier.minimumSpend - currentMinimumSpend) * 100)))
+        : 100;
       return {
         account: {
-          tier: membership?.tier_code || "member",
-          tierName: membership?.display_name || "Member",
-          lifetimeSpend: Number(membership?.lifetime_spend || 0)
+          tier: tierCode,
+          tierName: currentTier?.displayName || membership?.display_name || "Member",
+          lifetimeSpend,
+          nextTier: nextTier ? {
+            tier: nextTier.tierCode,
+            tierName: nextTier.displayName,
+            minimumSpend: nextTier.minimumSpend,
+            remainingSpend: Math.max(0, nextTier.minimumSpend - lifetimeSpend)
+          } : null,
+          progressPercent
         }
       };
     });

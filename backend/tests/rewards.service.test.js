@@ -78,13 +78,33 @@ test("checkout preview returns the shipping benefit from the current member tier
   assert.equal(preview.shippingDiscountPercent, 25);
 });
 
-test("customer tier badge uses the persisted Diamond tier through its lightweight lookup", async () => {
+test("customer tier summary derives the Diamond badge from eligible paid spend", async () => {
   const { service } = fixture();
   service.repository.getMembershipTier = async () => ({ tier_code: "diamond", display_name: "Diamond", lifetime_spend: 10_896_000 });
+  service.repository.calculateLifetimeSpend = async () => 10_896_000;
 
   const result = await service.customerTier(17);
 
-  assert.deepEqual(result, { account: { tier: "diamond", tierName: "Diamond", lifetimeSpend: 10_896_000 } });
+  assert.deepEqual(result, { account: {
+    tier: "diamond", tierName: "Diamond", lifetimeSpend: 10_896_000,
+    nextTier: null, progressPercent: 100
+  } });
+});
+
+test("customer tier summary shows the next tier, remaining spend, and progress within the current tier", async () => {
+  const { service, state } = fixture({ account: { tier_code: "silver", lifetime_spend: 1_400_000 } });
+  service.repository.getMembershipTier = async () => ({ tier_code: "member", display_name: "Member", lifetime_spend: 0 });
+  service.repository.calculateLifetimeSpend = async () => 1_400_000;
+
+  const result = await service.customerTier(17);
+
+  assert.deepEqual(result.account, {
+    tier: "silver", tierName: "Silver", lifetimeSpend: 1_400_000,
+    nextTier: { tier: "gold", tierName: "Gold", minimumSpend: 5_000_000, remainingSpend: 3_600_000 },
+    progressPercent: 10
+  });
+  assert.equal(state.account.tier_code, "silver");
+  assert.equal(state.account.lifetime_spend, 1_400_000);
 });
 
 test("customer wallet refreshes all four tiers from completed paid spend without awarding historical points", async () => {

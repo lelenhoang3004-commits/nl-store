@@ -24,7 +24,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
     ? `
       <div class="user-popover-heading">
         <span class="user-popover-avatar" aria-hidden="true">${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : escapeHtml(initials)}</span>
-        <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong><span class="user-popover-tier is-loading" data-customer-tier-badge role="status"><i class="fa-solid fa-award" aria-hidden="true"></i><span>Đang cập nhật hạng</span></span></span>
+        <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong><span class="user-popover-tier is-loading" data-customer-tier-badge role="status"><i class="fa-solid fa-award" aria-hidden="true"></i><span>Đang cập nhật hạng</span></span><span class="user-popover-tier-progress" data-customer-tier-progress hidden></span></span>
       </div>
       <span class="user-popover-section-label">TÀI KHOẢN CỦA BẠN</span>
       <div class="user-popover-links">
@@ -322,7 +322,7 @@ async function loadCustomerTier(root) {
   }
   const cache = customerTierCache;
   if (cache.account && Date.now() - cache.fetchedAt < 2 * 60 * 1000) {
-    renderCustomerTier(root, cache.account.tier);
+    renderCustomerTier(root, cache.account);
     return;
   }
 
@@ -336,7 +336,7 @@ async function loadCustomerTier(root) {
     if (!account) throw new Error("Rewards wallet did not include a member tier.");
     cache.account = account;
     cache.fetchedAt = Date.now();
-    renderCustomerTier(activeHeaderRoot || root, account.tier);
+    renderCustomerTier(activeHeaderRoot || root, account);
   } catch (error) {
     if (customerTierCache === cache && getCustomerUserKey() === userKey) {
       renderCustomerTier(activeHeaderRoot || root, null, true);
@@ -352,19 +352,34 @@ function getCustomerUserKey() {
   return String(user?.id ?? user?.userId ?? user?.email ?? "");
 }
 
-function renderCustomerTier(root, tierCode, unavailable = false) {
+function renderCustomerTier(root, account, unavailable = false) {
   const badge = root?.querySelector?.("[data-customer-tier-badge]");
+  const progress = root?.querySelector?.("[data-customer-tier-progress]");
   if (!badge) return;
   if (unavailable) {
     badge.className = "user-popover-tier is-unavailable";
     badge.setAttribute("aria-label", "Chưa thể tải hạng thành viên");
     badge.innerHTML = '<i class="fa-solid fa-award" aria-hidden="true"></i><span>Hạng thành viên</span>';
+    if (progress) progress.hidden = true;
     return;
   }
-  const tier = CUSTOMER_TIER_BADGES[String(tierCode || "member").toLowerCase()] || CUSTOMER_TIER_BADGES.member;
+  const tier = CUSTOMER_TIER_BADGES[String(account?.tier || "member").toLowerCase()] || CUSTOMER_TIER_BADGES.member;
   badge.className = `user-popover-tier is-${tier.tone}`;
   badge.setAttribute("aria-label", `Hạng ${tier.label}`);
   badge.innerHTML = `<i class="fa-solid ${tier.icon}" aria-hidden="true"></i><span>Hạng ${tier.label}</span>`;
+  if (progress) {
+    const nextTier = account?.nextTier;
+    const nextLabel = CUSTOMER_TIER_BADGES[String(nextTier?.tier || "").toLowerCase()]?.label || nextTier?.tierName || "Hạng kế tiếp";
+    const percent = Math.max(0, Math.min(100, Number(account?.progressPercent || 0)));
+    progress.hidden = false;
+    progress.innerHTML = nextTier
+      ? `<span class="user-popover-tier-progress-copy"><span>Tiếp theo · ${escapeHtml(nextLabel)}</span><strong>Còn ${formatTierCurrency(nextTier.remainingSpend)}</strong></span><span class="user-popover-tier-progress-track" role="progressbar" aria-label="Tiến độ lên hạng ${escapeHtml(nextLabel)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></span>`
+      : '<span class="user-popover-tier-progress-top">Bạn đang ở hạng cao nhất</span>';
+  }
+}
+
+function formatTierCurrency(value) {
+  return `${new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(Math.max(0, Number(value) || 0))} ₫`;
 }
 
 function closeHeaderOverlays(root) {
