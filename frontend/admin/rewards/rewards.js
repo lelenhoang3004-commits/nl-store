@@ -2,16 +2,26 @@ import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 
-const state = { root: null, dashboard: null, members: [], page: 1, limit: 12, total: 0, search: "", tier: "all", selectedMember: null, timer: null, requestId: 0 };
+const state = { root: null, dashboard: null, members: [], page: 1, limit: 12, total: 0, search: "", tier: "all", selectedMember: null, issueMember: null, issueSearchResults: [], issueSearchId: 0, issueRequestKey: "", issueRequestFingerprint: "", timer: null, requestId: 0 };
 const tierLabels = { member: "Member", silver: "Silver", gold: "Gold", diamond: "Diamond" };
-export async function createRewardsPage() { return loadTemplate(new URL("./index.html?v=20261205-rewards-v2", import.meta.url)); }
-export function initRewardsPage(root = document) { state.root = root; bind(root); void loadDashboard(root); void loadMembers(root); return () => { clearTimeout(state.timer); state.requestId++; state.root = null; }; }
+export async function createRewardsPage() { return loadTemplate(new URL("./index.html?v=20261205-rewards-v3", import.meta.url)); }
+export function initRewardsPage(root = document) { state.root = root; bind(root); void loadDashboard(root); void loadMembers(root); return () => { clearTimeout(state.timer); state.requestId++; state.issueSearchId++; state.root = null; }; }
 function bind(root) {
   root.querySelector("[data-rewards-policy-save]")?.addEventListener("click", () => void savePolicy(root));
   root.querySelector("[data-rewards-filter]")?.addEventListener("click", () => { state.page = 1; state.tier = root.querySelector("[data-rewards-tier-filter]")?.value || "all"; state.search = root.querySelector("[data-rewards-search]")?.value.trim() || ""; void loadMembers(root); });
   root.querySelector("[data-rewards-search]")?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); root.querySelector("[data-rewards-filter]")?.click(); } });
   root.querySelector("[data-rewards-pagination]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-page]"); if (!button || button.disabled) return; state.page = Number(button.dataset.rewardsPage); void loadMembers(root); });
   root.querySelector("[data-rewards-members]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-member]"); if (button) void openMember(root, Number(button.dataset.rewardsMember)); });
+  root.querySelector("[data-rewards-members]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-issue-member]"); if (button) openIssueModal(root, state.members.find((member) => Number(member.userId) === Number(button.dataset.rewardsIssueMember))); });
+  root.querySelector("[data-rewards-issue-open]")?.addEventListener("click", () => openIssueModal(root));
+  root.querySelectorAll("[data-rewards-issue-close]").forEach((button) => button.addEventListener("click", () => closeIssueModal(root)));
+  root.querySelector("[data-rewards-issue-modal]")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeIssueModal(root); });
+  root.querySelector("[data-rewards-issue-modal]")?.addEventListener("keydown", (event) => { if (event.key === "Escape") closeIssueModal(root); });
+  root.querySelector("[data-rewards-issue-search-button]")?.addEventListener("click", () => void searchIssueMembers(root));
+  root.querySelector("[data-rewards-issue-search]")?.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); void searchIssueMembers(root); } });
+  root.querySelector("[data-rewards-issue-results]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-rewards-issue-result]"); if (button) selectIssueMember(root, state.issueSearchResults?.find((member) => Number(member.userId) === Number(button.dataset.rewardsIssueResult))); });
+  root.querySelector("[data-rewards-issue-selected]")?.addEventListener("click", (event) => { if (event.target.closest("[data-rewards-issue-clear]")) selectIssueMember(root, null); });
+  root.querySelector("[data-rewards-issue-form]")?.addEventListener("submit", (event) => { event.preventDefault(); void issueMemberPoints(root); });
   root.querySelectorAll("[data-rewards-close]").forEach((button) => button.addEventListener("click", () => closeMember(root)));
   root.querySelector("[data-rewards-modal]")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeMember(root); });
   root.querySelector("[data-rewards-adjust-form]")?.addEventListener("submit", (event) => { event.preventDefault(); void adjustMemberPoints(root); });
@@ -62,7 +72,7 @@ function renderVouchers(root) {
 }
 function renderMembers(root) {
   const body = root.querySelector("[data-rewards-members]");
-  body.innerHTML = state.members.length ? state.members.map((member) => `<tr><td><div class="rewards-member-name"><span>${esc(initials(member.name || member.email))}</span><div><b>${esc(member.name || "Khách hàng")}</b><small>${esc(member.email || "")} · #${member.userId}</small></div></div></td><td><span class="rewards-tier-pill is-${esc(member.tierCode)}">${esc(tierLabels[member.tierCode] || member.tierCode)}</span></td><td>${currency(member.lifetimeSpend)}</td><td><b class="rewards-points">${fmt(member.availablePoints)}</b></td><td>${fmt(member.pendingPoints)}</td><td><button type="button" class="rewards-secondary rewards-view-button" data-rewards-member="${member.userId}"><i class="fa-regular fa-folder-open"></i> Ví &amp; lịch sử</button></td></tr>`).join("") : '<tr><td colspan="6" class="rewards-table-message">Không tìm thấy khách hàng phù hợp.</td></tr>';
+  body.innerHTML = state.members.length ? state.members.map((member) => `<tr><td><div class="rewards-member-name"><span>${esc(initials(member.name || member.email))}</span><div><b>${esc(member.name || "Khách hàng")}</b><small>${esc(member.email || "")} · #${member.userId}</small></div></div></td><td><span class="rewards-tier-pill is-${esc(member.tierCode)}">${esc(tierLabels[member.tierCode] || member.tierCode)}</span></td><td>${currency(member.lifetimeSpend)}</td><td><b class="rewards-points">${fmt(member.availablePoints)}</b></td><td>${fmt(member.pendingPoints)}</td><td><div class="rewards-row-actions"><button type="button" class="rewards-secondary rewards-view-button" data-rewards-member="${member.userId}"><i class="fa-regular fa-folder-open"></i> Ví &amp; lịch sử</button><button type="button" class="rewards-issue-row-button" data-rewards-issue-member="${member.userId}"><i class="fa-solid fa-circle-plus"></i> Phát điểm</button></div></td></tr>`).join("") : '<tr><td colspan="6" class="rewards-table-message">Không tìm thấy khách hàng phù hợp.</td></tr>';
 }
 function renderPagination(root) { const pages = Math.ceil(state.total / state.limit); root.querySelector("[data-rewards-pagination]").innerHTML = pages > 1 ? `<button type="button" data-rewards-page="${state.page - 1}" ${state.page <= 1 ? "disabled" : ""}>Trước</button><span>Trang ${state.page} / ${pages} · ${fmt(state.total)} khách hàng</span><button type="button" data-rewards-page="${state.page + 1}" ${state.page >= pages ? "disabled" : ""}>Tiếp</button>` : `<span>${fmt(state.total)} khách hàng</span>`; }
 async function savePolicy(root) {
@@ -73,6 +83,79 @@ async function savePolicy(root) {
 }
 async function saveTierVouchers(root, select) { const tierCode = select.dataset.tierVoucher; const voucherIds = [...select.selectedOptions].map((option) => Number(option.value)); select.disabled = true; try { const response = await apiClient.put(`/admin/rewards/tiers/${tierCode}/vouchers`, { voucherIds }, { showLoading: false }); state.dashboard.tierVouchers = response.data?.vouchers || []; renderVouchers(root); notifySuccess(`Đã cập nhật voucher hạng ${tierLabels[tierCode]}.`); } catch (error) { notifyError(error.message || "Không thể lưu voucher theo hạng."); } finally { select.disabled = false; } }
 async function openMember(root, userId) { state.selectedMember = userId; const modal = root.querySelector("[data-rewards-modal]"); modal.hidden = false; root.querySelector("[data-rewards-member-ledger]").innerHTML = '<div class="rewards-modal-loading">Đang tải ví…</div>'; try { const response = await apiClient.get(`/admin/rewards/members/${userId}`, { showLoading: false }); const data = response.data || {}; const member = data.member || {}; const wallet = data.wallet || {}; root.querySelector("[data-rewards-member-summary]").textContent = `${member.name || member.email} · ${tierLabels[member.tierCode] || member.tierCode} · ${fmt(member.availablePoints)} điểm khả dụng · ${currency(member.lifetimeSpend)} chi tiêu`; root.querySelector("[data-rewards-member-ledger]").innerHTML = (wallet.ledger?.items || []).map((row) => `<article><span class="rewards-ledger-icon is-${row.pointsDelta > 0 ? "positive" : row.pointsDelta < 0 ? "negative" : "neutral"}"><i class="fa-solid ${row.pointsDelta > 0 ? "fa-arrow-down" : row.pointsDelta < 0 ? "fa-arrow-up" : "fa-rotate"}"></i></span><div><b>${eventLabel(row.eventType)}</b><small>${esc(row.reason || "Giao dịch điểm")} · ${date(row.createdAt)}</small></div><strong class="${row.pointsDelta > 0 ? "is-positive" : row.pointsDelta < 0 ? "is-negative" : ""}">${row.pointsDelta > 0 ? "+" : ""}${fmt(row.pointsDelta)}</strong></article>`).join("") || '<div class="rewards-empty">Chưa có giao dịch điểm.</div>'; } catch (error) { root.querySelector("[data-rewards-member-ledger]").innerHTML = `<div class="rewards-empty is-error">${esc(error.message || "Không thể tải ví.")}</div>`; } }
+function openIssueModal(root, member = null) {
+  const modal = root.querySelector("[data-rewards-issue-modal]");
+  const form = root.querySelector("[data-rewards-issue-form]");
+  form.reset(); state.issueRequestKey = ""; state.issueRequestFingerprint = ""; state.issueSearchResults = []; state.issueSearchId++;
+  root.querySelector("[data-rewards-issue-results]").hidden = true;
+  root.querySelector("[data-rewards-issue-submit]").disabled = true;
+  modal.hidden = false;
+  selectIssueMember(root, member);
+  if (!member) root.querySelector("[data-rewards-issue-search]")?.focus();
+}
+function closeIssueModal(root) {
+  root.querySelector("[data-rewards-issue-modal]").hidden = true;
+  root.querySelector("[data-rewards-issue-form]")?.reset();
+  root.querySelector("[data-rewards-issue-results]").hidden = true;
+  root.querySelector("[data-rewards-issue-selected]").hidden = true;
+  root.querySelector("[data-rewards-issue-submit]").disabled = true;
+  state.issueMember = null; state.issueRequestKey = ""; state.issueRequestFingerprint = ""; state.issueSearchResults = []; state.issueSearchId++;
+}
+function selectIssueMember(root, member) {
+  state.issueMember = member || null;
+  const selected = root.querySelector("[data-rewards-issue-selected]");
+  const results = root.querySelector("[data-rewards-issue-results]");
+  const submit = root.querySelector("[data-rewards-issue-submit]");
+  if (!member) {
+    selected.hidden = true; selected.innerHTML = ""; submit.disabled = true;
+    root.querySelector("[data-rewards-issue-search]")?.focus();
+    return;
+  }
+  selected.hidden = false;
+  selected.innerHTML = `<span class="rewards-issue-avatar">${esc(initials(member.name || member.email))}</span><span><b>${esc(member.name || "Khách hàng")}</b><small>${esc(member.email || "")} · ${fmt(member.availablePoints)} điểm hiện có</small></span><button type="button" data-rewards-issue-clear>Đổi khách</button>`;
+  results.hidden = true; submit.disabled = false;
+}
+async function searchIssueMembers(root) {
+  const term = root.querySelector("[data-rewards-issue-search]")?.value.trim() || "";
+  const results = root.querySelector("[data-rewards-issue-results]");
+  if (term.length < 2) { results.hidden = false; results.innerHTML = '<p class="rewards-issue-message">Nhập ít nhất 2 ký tự để tìm khách hàng.</p>'; return; }
+  const requestId = ++state.issueSearchId;
+  results.hidden = false; results.innerHTML = '<p class="rewards-issue-message">Đang tìm khách hàng…</p>';
+  try {
+    const response = await apiClient.get("/admin/rewards/members", { params: { page: 1, limit: 8, search: term, tier: "all" }, showLoading: false });
+    if (!root.isConnected || requestId !== state.issueSearchId) return;
+    state.issueSearchResults = response.data?.items || [];
+    results.innerHTML = state.issueSearchResults.length ? state.issueSearchResults.map((member) => `<button type="button" class="rewards-issue-result" data-rewards-issue-result="${Number(member.userId)}"><span><b>${esc(member.name || "Khách hàng")}</b><small>${esc(member.email || "")} · #${Number(member.userId)}</small></span><span><b>${fmt(member.availablePoints)}</b><small>điểm khả dụng</small></span></button>`).join("") : '<p class="rewards-issue-message">Không tìm thấy khách hàng phù hợp.</p>';
+  } catch (error) {
+    if (requestId !== state.issueSearchId) return;
+    results.innerHTML = `<p class="rewards-issue-message is-error">${esc(error.message || "Không thể tìm khách hàng.")}</p>`;
+  }
+}
+async function issueMemberPoints(root) {
+  if (!state.issueMember) return;
+  const form = root.querySelector("[data-rewards-issue-form]");
+  const button = root.querySelector("[data-rewards-issue-submit]");
+  const points = Number(form.elements.points.value);
+  const reason = form.elements.reason.value.trim();
+  if (!Number.isSafeInteger(points) || points < 1 || points > 10000000 || reason.length < 5) { form.reportValidity(); return; }
+  const fingerprint = JSON.stringify({ userId: state.issueMember.userId, points, reason });
+  if (!state.issueRequestKey || state.issueRequestFingerprint !== fingerprint) {
+    state.issueRequestKey = globalThis.crypto?.randomUUID?.() || makeRequestUuid();
+    state.issueRequestFingerprint = fingerprint;
+  }
+  button.disabled = true;
+  try {
+    await apiClient.post(`/admin/rewards/members/${state.issueMember.userId}/issuances`, { points, reason: `Phát hành điểm: ${reason}`.slice(0, 500), idempotencyKey: state.issueRequestKey }, { showLoading: false });
+    notifySuccess(`Đã phát hành ${fmt(points)} điểm cho ${state.issueMember.name || "khách hàng"}.`);
+    closeIssueModal(root);
+    await Promise.all([loadMembers(root), loadDashboard(root)]);
+  } catch (error) {
+    notifyError(error.message || "Không thể phát hành điểm.");
+  } finally {
+    if (root.isConnected && !root.querySelector("[data-rewards-issue-modal]").hidden) button.disabled = !state.issueMember;
+  }
+}
+function makeRequestUuid() { return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => { const random = Math.random() * 16 | 0; return (char === "x" ? random : (random & 3 | 8)).toString(16); }); }
 function closeMember(root) { root.querySelector("[data-rewards-modal]").hidden = true; state.selectedMember = null; root.querySelector("[data-rewards-adjust-form]")?.reset(); }
 async function adjustMemberPoints(root) { if (!state.selectedMember) return; const form = root.querySelector("[data-rewards-adjust-form]"); const button = form.querySelector("[data-rewards-adjust-submit]"); const points = Number(form.elements.points.value); button.disabled = true; try { await apiClient.post(`/admin/rewards/members/${state.selectedMember}/adjustments`, { points, reason: form.elements.reason.value.trim() }, { showLoading: false }); notifySuccess("Đã ghi nhận điều chỉnh điểm và nhật ký."); form.reset(); await openMember(root, state.selectedMember); await loadMembers(root); await loadDashboard(root); } catch (error) { notifyError(error.message || "Không thể điều chỉnh điểm."); } finally { button.disabled = false; } }
 function stat(icon, title, value, note, color, isMoney = false) { return `<article><span class="rewards-stat-icon is-${color}"><i class="fa-solid ${icon}"></i></span><div><small>${title}</small><strong>${isMoney ? currency(value) : fmt(value)}</strong><em>${note}</em></div></article>`; }

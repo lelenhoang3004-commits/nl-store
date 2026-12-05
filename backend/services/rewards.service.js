@@ -314,12 +314,21 @@ export class RewardsService {
     const points = Number(payload.points);
     const reason = String(payload.reason || "").trim().slice(0, 500);
     if (!userId || !Number.isSafeInteger(points) || points === 0 || Math.abs(points) > 10000000 || reason.length < 5) throw new AppError("Nhập số điểm điều chỉnh hợp lệ và lý do tối thiểu 5 ký tự.", 422, "REWARDS_ADJUSTMENT_INVALID");
+    const requestKey = String(payload.idempotencyKey || "").trim();
+    if (requestKey && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey)) throw new AppError("Mã yêu cầu phát hành điểm không hợp lệ.", 422, "REWARDS_ISSUANCE_KEY_INVALID");
     await this.transactionRunner(async (connection) => {
       const member = await this.repository.getMember(userId, connection);
       if (!member) throw new AppError("Không tìm thấy khách hàng.", 404, "REWARDS_MEMBER_NOT_FOUND");
       const account = await this.repository.getAccount(userId, connection, true);
       await this.expirePoints(account, connection);
-      const key = `admin-adjust:${actor.id}:${randomUUID()}`;
+      const key = requestKey ? `admin-adjust:${actor.id}:${requestKey}` : `admin-adjust:${actor.id}:${randomUUID()}`;
+      const existing = requestKey ? await this.repository.findLedgerByKey(key, connection) : null;
+      if (existing) {
+        if (Number(existing.user_id) !== userId || Number(existing.points_delta) !== points || existing.event_type !== "admin_adjustment") {
+          throw new AppError("Mã yêu cầu đã được dùng cho một giao dịch khác.", 409, "REWARDS_ISSUANCE_KEY_CONFLICT");
+        }
+        return;
+      }
       if (points > 0) await this.creditPoints({ userId, points, eventType: "admin_adjustment", reason, key, actorId: actor.id, account, connection, neverExpires: true });
       else {
         if (-points > Number(account.available_points || 0)) throw new AppError("Không thể trừ quá số điểm khả dụng.", 409, "REWARDS_ADJUSTMENT_EXCEEDS_BALANCE", { availablePoints: Number(account.available_points || 0) });
@@ -328,6 +337,15 @@ export class RewardsService {
       await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "rewards", action: "rewards.points_adjust", entityType: "user", entityId: userId, entityLabel: member.email, summary: "Admin đã điều chỉnh điểm N&L Rewards.", changes: { points, reason } }, connection);
     });
     return this.adminMemberDetail(userId);
+  }
+
+  async adminIssuePoints(userIdValue, payload = {}, actor) {
+    const points = Number(payload.points);
+    const idempotencyKey = String(payload.idempotencyKey || "").trim();
+    if (!Number.isSafeInteger(points) || points < 1 || points > 10000000 || !idempotencyKey) {
+      throw new AppError("Nhập số điểm phát hành từ 1 đến 10.000.000 và mã yêu cầu hợp lệ.", 422, "REWARDS_ISSUANCE_INVALID");
+    }
+    return this.adminAdjustPoints(userIdValue, { ...payload, points, idempotencyKey }, actor);
   }
 
   async adminUpdatePolicy(payload = {}, actor) {
