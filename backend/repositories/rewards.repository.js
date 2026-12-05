@@ -168,12 +168,17 @@ export class RewardsRepository {
 
   async listMembers({ page = 1, limit = 20, search = "", tier = "all" } = {}, connection = null) {
     const executor = this.executor(connection);
+    // TiDB Serverless rejects bound parameters in LIMIT/OFFSET prepared statements.
+    // Clamp both values to integers before embedding them in SQL.
+    const safePage = clampInteger(page, 1, 100000, 1);
+    const safeLimit = clampInteger(limit, 1, 100, 20);
+    const offset = (safePage - 1) * safeLimit;
     const clauses = ["UPPER(u.role) = 'CUSTOMER'", "u.deleted_at IS NULL"];
     const params = [];
     if (search) { clauses.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ? OR CAST(u.id AS CHAR) LIKE ?)"); const like = `%${search}%`; params.push(like, like, like, like); }
     if (tier !== "all") { clauses.push("COALESCE(a.tier_code, 'member') = ?"); params.push(tier); }
     const where = clauses.join(" AND ");
-    const [rows] = await executor.execute(`SELECT u.id, u.full_name, u.email, u.phone, COALESCE(a.tier_code,'member') AS tier_code, COALESCE(a.lifetime_spend,0) AS lifetime_spend, COALESCE(a.available_points,0) AS available_points, COALESCE(a.pending_points,0) AS pending_points FROM users u LEFT JOIN loyalty_accounts a ON a.user_id = u.id WHERE ${where} ORDER BY COALESCE(a.lifetime_spend,0) DESC, u.id DESC LIMIT ? OFFSET ?`, [...params, limit, (page - 1) * limit]);
+    const [rows] = await executor.execute(`SELECT u.id, u.full_name, u.email, u.phone, COALESCE(a.tier_code,'member') AS tier_code, COALESCE(a.lifetime_spend,0) AS lifetime_spend, COALESCE(a.available_points,0) AS available_points, COALESCE(a.pending_points,0) AS pending_points FROM users u LEFT JOIN loyalty_accounts a ON a.user_id = u.id WHERE ${where} ORDER BY COALESCE(a.lifetime_spend,0) DESC, u.id DESC LIMIT ${safeLimit} OFFSET ${offset}`, params);
     const [[count]] = await executor.execute(`SELECT COUNT(*) AS total FROM users u LEFT JOIN loyalty_accounts a ON a.user_id = u.id WHERE ${where}`, params);
     return { items: rows.map((row) => ({ userId: Number(row.id), name: row.full_name, email: row.email, phone: row.phone, tierCode: row.tier_code, lifetimeSpend: Number(row.lifetime_spend), availablePoints: Number(row.available_points), pendingPoints: Number(row.pending_points) })), total: Number(count.total || 0) };
   }
@@ -230,3 +235,9 @@ function mapSettings(row = {}) { return { isEnabled: Boolean(row.is_enabled), po
 function mapTier(row = {}) { let perks = row.perks_json; try { if (typeof perks === "string") perks = JSON.parse(perks); } catch { perks = []; } return { tierCode: row.tier_code, displayName: row.display_name, minimumSpend: Number(row.minimum_spend || 0), earnRatePercent: Number(row.earn_rate_percent || 0), shippingDiscountPercent: Number(row.shipping_discount_percent || 0), perks: Array.isArray(perks) ? perks : [], sortOrder: Number(row.sort_order || 0), isActive: Boolean(row.is_active) }; }
 function mapVoucher(row = {}) { return { id: Number(row.id), code: row.code, name: row.name, description: row.description, discountType: row.discount_type, discountValue: Number(row.discount_value || 0), maxDiscountAmount: row.max_discount_amount == null ? null : Number(row.max_discount_amount), minOrderAmount: Number(row.min_order_amount || 0), expiresAt: row.expires_at || null }; }
 function mapLedger(row = {}) { return { id: Number(row.id), orderId: row.order_id == null ? null : Number(row.order_id), eventType: row.event_type, status: row.status, pointsDelta: Number(row.points_delta || 0), eligibleSpendDelta: Number(row.eligible_spend_delta || 0), reason: row.reason, expiresAt: row.expires_at, createdAt: row.created_at }; }
+
+function clampInteger(value, minimum, maximum, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(maximum, Math.max(minimum, Math.trunc(number)));
+}
