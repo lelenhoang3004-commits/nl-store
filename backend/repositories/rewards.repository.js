@@ -51,7 +51,25 @@ export class RewardsRepository {
 
   async calculateLifetimeSpend(userId, connection = null) {
     const [rows] = await this.executor(connection).execute(
-      `SELECT COALESCE(lifetime_spend, 0) AS lifetime_spend FROM (${CUSTOMER_ELIGIBLE_SPEND_SQL}) spend WHERE customer_id = ?`,
+      `SELECT COALESCE(SUM(GREATEST(0, eligible.eligible_amount - LEAST(eligible.eligible_amount, eligible.refunded_amount))), 0) AS lifetime_spend
+       FROM (
+         SELECT o.id AS order_id,
+           CASE
+             WHEN o.loyalty_policy_snapshot IS NOT NULL OR COALESCE(o.loyalty_eligible_amount, 0) > 0
+               THEN GREATEST(0, COALESCE(o.loyalty_eligible_amount, 0))
+             ELSE GREATEST(0, COALESCE(o.subtotal, 0) - COALESCE(o.discount_total, 0))
+           END AS eligible_amount,
+           COALESCE((
+             SELECT SUM(rr.amount)
+             FROM return_requests r JOIN return_refunds rr ON rr.request_id = r.id AND rr.status = 'completed'
+             WHERE r.order_id = o.id
+           ), 0) AS refunded_amount
+         FROM orders o
+         WHERE o.customer_id = ? AND o.deleted_at IS NULL AND o.status = 'completed' AND o.payment_status = 'paid'
+           AND (LOWER(COALESCE(o.payment_method, '')) <> 'cod'
+             OR EXISTS (SELECT 1 FROM shipment_cod_collections cod WHERE cod.order_id = o.id AND cod.status = 'reconciled')
+             OR NOT EXISTS (SELECT 1 FROM shipment_cod_collections cod WHERE cod.order_id = o.id AND cod.status = 'collected'))
+       ) eligible`,
       [userId]
     );
     return Number(rows[0]?.lifetime_spend || 0);

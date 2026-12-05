@@ -51,13 +51,15 @@ test("lifetime spend uses paid completed purchases, subtracts completed refunds,
   await repository.calculateLifetimeSpend(17);
 
   assert.deepEqual(calls[0].params, [17]);
+  assert.match(calls[0].sql, /o\.customer_id = \?/);
   assert.match(calls[0].sql, /o\.status = 'completed' AND o\.payment_status = 'paid'/);
-  assert.match(calls[0].sql, /cod\.reconciled/);
-  assert.match(calls[0].sql, /shipment_cod_collections/);
+  assert.match(calls[0].sql, /cod\.status = 'reconciled'/);
+  assert.match(calls[0].sql, /cod\.status = 'collected'/);
   assert.match(calls[0].sql, /return_refunds rr.*rr\.status = 'completed'/s);
   assert.match(calls[0].sql, /loyalty_eligible_amount/);
   assert.match(calls[0].sql, /COALESCE\(o\.subtotal, 0\) - COALESCE\(o\.discount_total, 0\)/);
   assert.doesNotMatch(calls[0].sql, /paid_amount/);
+  assert.match(calls[0].sql, /COALESCE\(SUM\(GREATEST\(0,[\s\S]*eligible\.refunded_amount\)\)\), 0\) AS lifetime_spend/);
 });
 
 test("membership refresh re-derives stored lifetime spend and tier without touching reward ledger", async () => {
