@@ -416,6 +416,8 @@ test("product editor configures a transparent variant fitting asset with direct 
     await page.locator("[data-product-edit='612']").waitFor({ state: "visible" });
     await page.locator("[data-product-edit='612']").click();
     await page.locator("[data-product-tryon]").waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-tryon-save-note]").count(), 1);
+    assert.equal((await page.locator("[data-product-submit]").textContent()).trim(), "Lưu thông tin sản phẩm", "the product save action is clearly distinct from the try-on asset save action");
     await page.locator("[data-tryon-variant] option[value='6121']").waitFor({ state: "attached" });
     await page.locator("[data-tryon-variant]").selectOption("6121");
     assert.equal(await page.locator("[data-tryon-zone]").inputValue(), "top", "the editor suggests the body region from the product category");

@@ -56,6 +56,9 @@
 .admin-product-tryon .admin-product-form-section-title { display:flex; align-items:center; gap:12px; margin:0 0 16px; }
 .admin-product-tryon .admin-product-form-section-title > i { display:grid; flex:0 0 40px; width:40px; height:40px; place-items:center; border-radius:13px; color:#255ce9; background:#eaf0ff; }
 .admin-product-tryon .admin-product-form-section-title > div { min-width:0; flex:1; }
+.admin-tryon-save-note { display:flex; align-items:flex-start; gap:9px; margin:0 0 14px; padding:11px 13px; border:1px solid #f1d58d; border-radius:12px; color:#76530a; background:linear-gradient(110deg,#fff9e8,#fffdf7); font-size:.72rem; line-height:1.55; }
+.admin-tryon-save-note > i { flex:0 0 auto; margin-top:2px; color:#d69516; }
+.admin-tryon-save-note strong { color:#5d4208; }
 .admin-tryon-count { padding:7px 10px; border:1px solid #dce7ff; border-radius:999px; color:#375a9e; background:#fff; font-size:.68rem; font-weight:800; white-space:nowrap; }
 .admin-tryon-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,.72fr); gap:16px; align-items:start; }
 .admin-tryon-controls { display:grid; gap:13px; min-width:0; }

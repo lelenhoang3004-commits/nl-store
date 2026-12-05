@@ -11,7 +11,7 @@ import { uploadService } from "../services/upload.service.js";
 import { syncProductVariantState } from "./variant-state.js";
 import { createProductPaginationModel } from "./pagination.js";
 import { formatProductStatus } from "../utils/payment-formatters.js";
-import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261205-auto-fit-v1";
+import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261205-save-guidance-v1";
 
 const OLD_UPLOAD_LOST_MESSAGE = "Ảnh cũ đã mất, vui lòng tải lại ảnh.";
 const PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='12'%3EKhong co anh%3C/text%3E%3C/svg%3E";
@@ -239,7 +239,7 @@ function openProductForm(root, product = null) {
         <section class="admin-product-form-section"><div class="admin-product-form-section-title"><i class="fa-solid fa-align-left"></i><div><h3>Mô tả</h3><p>Nội dung khách hàng nhìn thấy trên trang sản phẩm</p></div></div><div class="admin-product-description-grid"><label><span>Mô tả ngắn</span><textarea name="short_description" maxlength="500" rows="4" placeholder="Mô tả ngắn gọn về sản phẩm">${escapeHtml(product?.shortDescription || "")}</textarea></label><label><span>Mô tả chi tiết</span><textarea name="description" rows="7" placeholder="Chất liệu, kiểu dáng, hướng dẫn bảo quản...">${escapeHtml(product?.description || "")}</textarea></label></div></section>
         <section class="admin-product-form-section"><div class="admin-product-form-section-title"><i class="fa-solid fa-hashtag"></i><div><h3>Tags</h3><p>Hỗ trợ tìm kiếm và phân loại sản phẩm</p></div></div>${field("Tags", "tags", (product?.tags || []).join(", "), "text", false, 'placeholder="áo nam, basic, cotton"')}<small class="admin-product-field-hint">Nhập nhiều tags, phân cách bằng dấu phẩy.</small></section>
       </div>
-      <footer class="admin-product-form-footer"><button type="button" class="is-secondary" data-modal-close>Hủy</button><button type="submit" data-product-submit data-idle-label="${editing ? "Lưu thay đổi" : "Tạo sản phẩm"}">${editing ? "Lưu thay đổi" : "Tạo sản phẩm"}</button></footer>
+      <footer class="admin-product-form-footer"><button type="button" class="is-secondary" data-modal-close>Hủy</button><button type="submit" data-product-submit data-idle-label="${editing ? "Lưu thông tin sản phẩm" : "Tạo sản phẩm"}">${editing ? "Lưu thông tin sản phẩm" : "Tạo sản phẩm"}</button></footer>
     </form>`, "[name='name']");
   bindProductImageUpload(modal);
   bindProductAttributeSection(modal, product);

@@ -24,6 +24,7 @@ export function renderProductTryOnSection(product) {
   const zones = Object.entries(ZONES).map(([key, value]) => `<option value="${key}">${value.label}</option>`).join("");
   return `<section class="admin-product-form-section admin-product-tryon" data-product-tryon data-product-id="${Number(product.id)}">
     <div class="admin-product-form-section-title"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><div><h3>Ảnh thử đồ</h3><p>Ảnh PNG/WebP trong suốt, liên kết chính xác với biến thể và mẫu người.</p></div><span class="admin-tryon-count" data-tryon-count>Đang tải ảnh đã cài…</span></div>
+    <p class="admin-tryon-save-note" data-tryon-save-note role="note"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span><strong>Ảnh thử đồ có nút lưu riêng.</strong> Chọn đúng biến thể, tải ảnh lên rồi nhấn <strong>Lưu ảnh thử đồ</strong>. Nút ở cuối form chỉ lưu thông tin sản phẩm.</span></p>
     <div class="admin-tryon-layout">
       <div class="admin-tryon-controls">
         <div class="admin-tryon-select-grid">
@@ -215,7 +216,7 @@ export function bindProductTryOnSection(modal, product) {
       root.querySelector("[data-tryon-upload-title]").textContent = file.name;
       saveButton.disabled = false;
       renderPreview();
-      setStatus("Ảnh đã tự căn vào đúng vùng. Bạn có thể tinh chỉnh thêm rồi lưu.", "success");
+      setStatus("Ảnh đã tải lên tạm thời, chưa hiển thị cho khách. Hãy nhấn Lưu ảnh thử đồ để lưu cấu hình.", "warning");
     } catch (error) { setStatus(error.message || "Không thể tải ảnh thử đồ.", "error"); notifyError(error.message || "Không thể tải ảnh thử đồ."); }
     finally { fileInput.value = ""; }
   });
