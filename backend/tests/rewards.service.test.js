@@ -22,6 +22,9 @@ function fixture({ account = {}, order = null, pending = null, refundTotal = 0, 
   const repository = {
     getAccount: async () => ({ ...state.account }),
     getPolicy: async () => policy,
+    calculateLifetimeSpend: async () => Number(state.account.lifetime_spend || 0),
+    getLedger: async () => ({ items: [], total: 0 }),
+    listTierVouchers: async () => [],
     expiredLots: async () => [],
     updateAccount: async (_userId, changes) => { Object.assign(state.account, changes); state.calls.push(["updateAccount", { ...changes }]); },
     consumeLots: async (_userId, points) => { state.calls.push(["consumeLots", points]); },
@@ -70,8 +73,36 @@ test("checkout preview returns the shipping benefit from the current member tier
   const silverPolicy = { ...policy, tiers: policy.tiers.map((tier) => ({ ...tier, shippingDiscountPercent: tier.tierCode === "silver" ? 25 : 0 })) };
   const { service } = fixture({ account: { tier_code: "silver", available_points: 0 } });
   service.repository.getPolicy = async () => silverPolicy;
+  service.repository.calculateLifetimeSpend = async () => 1_000_000;
   const preview = await service.previewCheckout(17, 100_000, 0);
   assert.equal(preview.shippingDiscountPercent, 25);
+});
+
+test("customer wallet refreshes all four tiers from completed paid spend without awarding historical points", async () => {
+  for (const [spend, expectedTier] of [[0, "member"], [1_000_000, "silver"], [5_000_000, "gold"], [10_000_000, "diamond"]]) {
+    const { service, state } = fixture();
+    service.repository.calculateLifetimeSpend = async () => spend;
+
+    const wallet = await service.customerWallet(17, { limit: 1 });
+
+    assert.equal(wallet.account.tier, expectedTier);
+    assert.equal(wallet.account.lifetimeSpend, spend);
+    assert.equal(state.account.tier_code, expectedTier);
+    assert.equal(state.account.lifetime_spend, spend);
+    assert.equal(state.calls.some(([name]) => name === "insertLedger"), false);
+  }
+});
+
+test("admin member detail returns the refreshed tier instead of a stale stored Member value", async () => {
+  const { service, state } = fixture();
+  service.repository.calculateLifetimeSpend = async () => 5_000_000;
+  service.repository.getMember = async () => ({ id: 17, full_name: "Test Customer", email: "customer@example.test", tier_code: "member", lifetime_spend: 0 });
+
+  const detail = await service.adminMemberDetail(17);
+
+  assert.equal(detail.member.tierCode, "gold");
+  assert.equal(detail.member.lifetimeSpend, 5_000_000);
+  assert.equal(state.account.tier_code, "gold");
 });
 
 test("birthday preference stores only a valid month and day and can be removed", async () => {

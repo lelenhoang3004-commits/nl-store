@@ -44,3 +44,33 @@ test("Rewards member pagination clamps hostile and oversized values before SQL i
   assert.equal(calls[0].sql.includes("DROP TABLE"), false);
   assert.deepEqual(calls[0].params, []);
 });
+
+test("lifetime spend uses paid completed purchases, subtracts completed refunds, and waits for COD reconciliation", async () => {
+  const { repository, calls } = makeRepository();
+
+  await repository.calculateLifetimeSpend(17);
+
+  assert.deepEqual(calls[0].params, [17]);
+  assert.match(calls[0].sql, /o\.status = 'completed' AND o\.payment_status = 'paid'/);
+  assert.match(calls[0].sql, /cod\.reconciled/);
+  assert.match(calls[0].sql, /shipment_cod_collections/);
+  assert.match(calls[0].sql, /return_refunds rr.*rr\.status = 'completed'/s);
+  assert.match(calls[0].sql, /loyalty_eligible_amount/);
+  assert.match(calls[0].sql, /COALESCE\(o\.subtotal, 0\) - COALESCE\(o\.discount_total, 0\)/);
+  assert.doesNotMatch(calls[0].sql, /paid_amount/);
+});
+
+test("membership refresh re-derives stored lifetime spend and tier without touching reward ledger", async () => {
+  const { repository, calls } = makeRepository();
+
+  await repository.refreshAllAccountMemberships({ execute: (...args) => repository.client.getPool().execute(...args) });
+
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /^INSERT IGNORE INTO loyalty_accounts/);
+  assert.match(calls[0].sql, /UPPER\(role\) = 'CUSTOMER'/);
+  assert.match(calls[1].sql, /^UPDATE loyalty_accounts a/);
+  assert.match(calls[1].sql, /UPDATE loyalty_accounts a[\s\S]*LEFT JOIN/);
+  assert.match(calls[1].sql, /loyalty_tiers/);
+  assert.match(calls[1].sql, /shipment_cod_collections/);
+  assert.match(calls[1].sql, /return_refunds/);
+});

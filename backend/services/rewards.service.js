@@ -21,10 +21,11 @@ export class RewardsService {
     const page = positiveInt(query.page, 1, 100000, 1);
     const limit = positiveInt(query.limit, 1, MAX_LEDGER_PAGE, 15);
     return this.transactionRunner(async (connection) => {
-      const account = await this.repository.getAccount(userId, connection, true);
+      let account = await this.repository.getAccount(userId, connection, true);
       const policy = await this.repository.getPolicy(connection);
       await this.expirePoints(account, connection);
-      const refreshed = await this.repository.getAccount(userId, connection);
+      account = await this.repository.getAccount(userId, connection, true);
+      const refreshed = await this.refreshMembership(account, policy, connection);
       const tier = policy.tiers.find((item) => item.tierCode === refreshed.tier_code) || policy.tiers[0];
       const nextTier = policy.tiers.find((item) => item.isActive && item.minimumSpend > Number(refreshed.lifetime_spend)) || null;
       const [expiringRows] = await connection.execute(`SELECT COALESCE(SUM(remaining_points),0) AS points, MIN(expires_at) AS next_expiry
@@ -54,8 +55,8 @@ export class RewardsService {
     return this.transactionRunner(async (connection) => {
       const account = await this.repository.getAccount(userId, connection, true);
       await this.expirePoints(account, connection);
-      const current = await this.repository.getAccount(userId, connection);
       const policy = await this.repository.getPolicy(connection);
+      const current = await this.refreshMembership(await this.repository.getAccount(userId, connection, true), policy, connection);
       const settings = policy.settings;
       const maxDiscount = settings.isEnabled ? Math.floor(amount * settings.maxRedemptionPercent / 100) : 0;
       const maxPoints = Math.min(Number(current.available_points || 0), Math.floor(maxDiscount / settings.pointValueVnd));
@@ -92,8 +93,8 @@ export class RewardsService {
     const merchandise = safeMoney(eligibleMerchandiseAmount);
     const account = await this.repository.getAccount(userId, connection, true);
     await this.expirePoints(account, connection);
-    const current = await this.repository.getAccount(userId, connection);
     const policy = await this.repository.getPolicy(connection);
+    const current = await this.refreshMembership(await this.repository.getAccount(userId, connection, true), policy, connection);
     const settings = policy.settings;
     if (!settings.isEnabled && requested > 0) throw new AppError("Chương trình N&L Rewards hiện đang tạm dừng.", 409, "REWARDS_DISABLED");
     const tier = policy.tiers.find((item) => item.tierCode === current.tier_code) || policy.tiers[0];
@@ -236,6 +237,7 @@ export class RewardsService {
   }
 
   async adminDashboard() {
+    await this.transactionRunner((connection) => this.repository.refreshAllAccountMemberships(connection));
     const [policy, stats, tierVouchers, vouchers] = await Promise.all([this.repository.getPolicy(), this.repository.dashboard(), this.repository.getTierVouchers(), this.repository.listActiveVouchers()]);
     return { ...stats, policy, tierVouchers, vouchers };
   }
@@ -299,6 +301,7 @@ export class RewardsService {
     const page = positiveInt(query.page, 1, 100000, 1);
     const limit = positiveInt(query.limit, 1, 100, 20);
     const tier = query.tier && query.tier !== "all" ? normalizeTier(query.tier) : "all";
+    await this.transactionRunner((connection) => this.repository.refreshAllAccountMemberships(connection));
     const result = await this.repository.listMembers({ page, limit, tier, search: String(query.search || "").trim().slice(0, 120) });
     return { ...result, pagination: { page, limit, total: result.total, pages: Math.ceil(result.total / limit) } };
   }
@@ -307,7 +310,7 @@ export class RewardsService {
     const member = await this.repository.getMember(positiveInt(userId, 1, Number.MAX_SAFE_INTEGER, 0));
     if (!member) throw new AppError("Không tìm thấy khách hàng.", 404, "REWARDS_MEMBER_NOT_FOUND");
     const wallet = await this.customerWallet(Number(userId), { limit: 25 });
-    return { member: mapMember(member), wallet };
+    return { member: { ...mapMember(member), tierCode: wallet.account.tier, lifetimeSpend: wallet.account.lifetimeSpend }, wallet };
   }
 
   async adminAdjustPoints(userIdValue, payload = {}, actor) {
@@ -405,16 +408,22 @@ export class RewardsService {
       validateTierThresholds(tiers);
       await this.repository.updateSettings(settings, actor.id, connection);
       for (const tier of tiers) await this.repository.updateTier(tier.tierCode, tier, connection);
-      const activePolicy = await this.repository.getPolicy(connection);
-      const accounts = await this.repository.listAccountsForTierRefresh(connection);
-      for (const account of accounts) {
-        const tier = resolveTier(activePolicy.tiers, Number(account.lifetime_spend || 0));
-        await this.repository.updateAccount(Number(account.user_id), { tier_code: tier?.tierCode || "member" }, connection);
-      }
+      await this.repository.refreshAllAccountMemberships(connection);
       await this.auditRepository?.recordEvent({ actorId: actor.id, actorRole: actor.role, module: "rewards", action: "rewards.policy_update", entityType: "policy", entityId: "nl-rewards", summary: "Admin đã cập nhật chính sách thành viên và tích điểm.", changes: { settings, tiers: tiers.map(({ tierCode, minimumSpend, earnRatePercent, shippingDiscountPercent, isActive }) => ({ tierCode, minimumSpend, earnRatePercent, shippingDiscountPercent, isActive })) } }, connection);
       return this.repository.getPolicy(connection);
     });
     return policy;
+  }
+
+  async refreshMembership(account, policy, connection) {
+    if (!account?.user_id || !this.repository.calculateLifetimeSpend) return account;
+    const lifetimeSpend = Math.max(0, Math.floor(Number(await this.repository.calculateLifetimeSpend(account.user_id, connection) || 0)));
+    const tier = resolveTier(policy.tiers, lifetimeSpend);
+    const tierCode = tier?.tierCode || "member";
+    if (Number(account.lifetime_spend || 0) !== lifetimeSpend || account.tier_code !== tierCode) {
+      await this.repository.updateAccount(Number(account.user_id), { lifetime_spend: lifetimeSpend, tier_code: tierCode }, connection);
+    }
+    return { ...account, lifetime_spend: lifetimeSpend, tier_code: tierCode };
   }
 
   async adminSetTierVouchers(tierValue, payload = {}, actor) {

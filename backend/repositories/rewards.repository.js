@@ -1,6 +1,32 @@
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
 
+const CUSTOMER_ELIGIBLE_SPEND_SQL = `SELECT purchases.customer_id,
+    COALESCE(SUM(GREATEST(0, purchases.eligible_amount - LEAST(purchases.eligible_amount, COALESCE(refunds.total_refunded, 0)))), 0) AS lifetime_spend
+  FROM (
+    SELECT o.id AS order_id, o.customer_id,
+      CASE
+        WHEN o.loyalty_policy_snapshot IS NOT NULL OR COALESCE(o.loyalty_eligible_amount, 0) > 0
+          THEN GREATEST(0, COALESCE(o.loyalty_eligible_amount, 0))
+        ELSE GREATEST(0, COALESCE(o.subtotal, 0) - COALESCE(o.discount_total, 0))
+      END AS eligible_amount
+    FROM orders o
+    LEFT JOIN (
+      SELECT order_id, MAX(status = 'reconciled') AS reconciled, MAX(status = 'collected') AS collected
+      FROM shipment_cod_collections GROUP BY order_id
+    ) cod ON cod.order_id = o.id
+    WHERE o.deleted_at IS NULL AND o.status = 'completed' AND o.payment_status = 'paid'
+      AND (LOWER(COALESCE(o.payment_method, '')) <> 'cod'
+        OR COALESCE(cod.reconciled, 0) = 1
+        OR (COALESCE(cod.reconciled, 0) = 0 AND COALESCE(cod.collected, 0) = 0))
+  ) purchases
+  LEFT JOIN (
+    SELECT r.order_id, SUM(rr.amount) AS total_refunded
+    FROM return_requests r JOIN return_refunds rr ON rr.request_id = r.id AND rr.status = 'completed'
+    GROUP BY r.order_id
+  ) refunds ON refunds.order_id = purchases.order_id
+  GROUP BY purchases.customer_id`;
+
 export class RewardsRepository {
   constructor(client = databaseClient) { this.client = client; }
   executor(connection) { return connection || this.client.getPool(); }
@@ -21,6 +47,33 @@ export class RewardsRepository {
     if (connection) await this.ensureAccount(userId, connection);
     const [rows] = await executor.execute(`SELECT user_id, tier_code, lifetime_spend, available_points, pending_points, points_debt, birthday_month, birthday_day FROM loyalty_accounts WHERE user_id = ? ${forUpdate ? "FOR UPDATE" : ""}`, [userId]);
     return rows[0] || null;
+  }
+
+  async calculateLifetimeSpend(userId, connection = null) {
+    const [rows] = await this.executor(connection).execute(
+      `SELECT COALESCE(lifetime_spend, 0) AS lifetime_spend FROM (${CUSTOMER_ELIGIBLE_SPEND_SQL}) spend WHERE customer_id = ?`,
+      [userId]
+    );
+    return Number(rows[0]?.lifetime_spend || 0);
+  }
+
+  async refreshAllAccountMemberships(connection) {
+    const executor = this.executor(connection);
+    await executor.execute(
+      `INSERT IGNORE INTO loyalty_accounts (user_id, tier_code)
+       SELECT id, 'member' FROM users WHERE UPPER(role) = 'CUSTOMER' AND deleted_at IS NULL`
+    );
+    await executor.execute(
+      `UPDATE loyalty_accounts a
+       LEFT JOIN (${CUSTOMER_ELIGIBLE_SPEND_SQL}) spend ON spend.customer_id = a.user_id
+       SET a.lifetime_spend = COALESCE(spend.lifetime_spend, 0),
+           a.tier_code = COALESCE((
+             SELECT t.tier_code FROM loyalty_tiers t
+             WHERE t.is_active = 1 AND t.minimum_spend <= COALESCE(spend.lifetime_spend, 0)
+             ORDER BY t.minimum_spend DESC, t.sort_order DESC LIMIT 1
+           ), 'member'),
+           a.updated_at = CURRENT_TIMESTAMP`
+    );
   }
 
   async findOrder(orderId, connection, forUpdate = false) {
