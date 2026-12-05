@@ -3,8 +3,15 @@ import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20
 
 let activeHeaderRoot = null;
 let globalHeaderListenersBound = false;
+let customerTierCache = { userKey: "", account: null, fetchedAt: 0, promise: null };
 const SEARCH_SUGGESTIONS = ["Áo khoác", "Áo len", "Chân váy", "Túi xách", "Đồng hồ", "Kính mắt"];
 const SEARCH_DEBOUNCE_MS = 300;
+const CUSTOMER_TIER_BADGES = {
+  member: { label: "Thành viên", icon: "fa-user", tone: "member" },
+  silver: { label: "Bạc", icon: "fa-medal", tone: "silver" },
+  gold: { label: "Vàng", icon: "fa-crown", tone: "gold" },
+  diamond: { label: "Kim cương", icon: "fa-gem", tone: "diamond" }
+};
 
 export function createCustomerHeader(user = null, cart = null, wishlistCount = 0) {
   const initials = createInitials(user?.name || user?.fullName || user?.email || "AN");
@@ -17,7 +24,7 @@ export function createCustomerHeader(user = null, cart = null, wishlistCount = 0
     ? `
       <div class="user-popover-heading">
         <span class="user-popover-avatar" aria-hidden="true">${avatarUrl ? `<img src="${escapeHtml(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : escapeHtml(initials)}</span>
-        <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong></span>
+        <span class="user-popover-identity"><small>Chào mừng trở lại</small><strong>${escapeHtml(displayName)}</strong><span class="user-popover-tier is-loading" data-customer-tier-badge role="status"><i class="fa-solid fa-award" aria-hidden="true"></i><span>Đang cập nhật hạng</span></span></span>
       </div>
       <span class="user-popover-section-label">TÀI KHOẢN CỦA BẠN</span>
       <div class="user-popover-links">
@@ -139,6 +146,9 @@ export function initCustomerHeader(root = document, options = {}) {
   root.querySelectorAll("[data-popover-toggle]").forEach((button) => {
     button.addEventListener("click", () => {
       togglePopover(root, button.dataset.popoverToggle);
+      if (button.dataset.popoverToggle === "user" && root.querySelector('[data-popover="user"]')?.classList.contains("is-open")) {
+        void loadCustomerTier(root);
+      }
     });
   });
 
@@ -299,6 +309,62 @@ function togglePopover(root, name) {
   root.querySelectorAll("[data-popover-toggle]").forEach((button) => {
     button.setAttribute("aria-expanded", String(button.dataset.popoverToggle === name && !isOpen));
   });
+}
+
+async function loadCustomerTier(root) {
+  const user = getCurrentCustomerUser();
+  if (!user || !customerAuth.isAuthenticated?.()) return;
+  const userKey = String(user.id ?? user.userId ?? user.email ?? "");
+  if (!userKey) return;
+
+  if (customerTierCache.userKey !== userKey) {
+    customerTierCache = { userKey, account: null, fetchedAt: 0, promise: null };
+  }
+  const cache = customerTierCache;
+  if (cache.account && Date.now() - cache.fetchedAt < 2 * 60 * 1000) {
+    renderCustomerTier(root, cache.account.tier);
+    return;
+  }
+
+  try {
+    if (!cache.promise) {
+      cache.promise = customerApi("/rewards/me?page=1&limit=1", { routeScoped: false, timeout: 15000 })
+        .then((response) => response?.data?.account || null);
+    }
+    const account = await cache.promise;
+    if (customerTierCache !== cache || getCustomerUserKey() !== userKey) return;
+    if (!account) throw new Error("Rewards wallet did not include a member tier.");
+    cache.account = account;
+    cache.fetchedAt = Date.now();
+    renderCustomerTier(activeHeaderRoot || root, account.tier);
+  } catch (error) {
+    if (customerTierCache === cache && getCustomerUserKey() === userKey) {
+      renderCustomerTier(activeHeaderRoot || root, null, true);
+    }
+    console.debug("[header] Unable to load customer membership tier", error?.message || error);
+  } finally {
+    if (customerTierCache === cache) cache.promise = null;
+  }
+}
+
+function getCustomerUserKey() {
+  const user = getCurrentCustomerUser();
+  return String(user?.id ?? user?.userId ?? user?.email ?? "");
+}
+
+function renderCustomerTier(root, tierCode, unavailable = false) {
+  const badge = root?.querySelector?.("[data-customer-tier-badge]");
+  if (!badge) return;
+  if (unavailable) {
+    badge.className = "user-popover-tier is-unavailable";
+    badge.setAttribute("aria-label", "Chưa thể tải hạng thành viên");
+    badge.innerHTML = '<i class="fa-solid fa-award" aria-hidden="true"></i><span>Hạng thành viên</span>';
+    return;
+  }
+  const tier = CUSTOMER_TIER_BADGES[String(tierCode || "member").toLowerCase()] || CUSTOMER_TIER_BADGES.member;
+  badge.className = `user-popover-tier is-${tier.tone}`;
+  badge.setAttribute("aria-label", `Hạng ${tier.label}`);
+  badge.innerHTML = `<i class="fa-solid ${tier.icon}" aria-hidden="true"></i><span>Hạng ${tier.label}</span>`;
 }
 
 function closeHeaderOverlays(root) {

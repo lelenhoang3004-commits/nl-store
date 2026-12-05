@@ -441,6 +441,54 @@
   white-space: nowrap;
 }
 
+.user-popover-tier {
+  display: inline-flex;
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  margin-top: 1px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: #2858bc;
+  background: #edf3ff;
+  font-size: 0.66rem;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.user-popover-tier i {
+  font-size: 0.65rem;
+}
+
+.user-popover-tier.is-member,
+.user-popover-tier.is-loading,
+.user-popover-tier.is-unavailable {
+  border-color: #dce7fa;
+  color: #49658f;
+  background: #f2f6fc;
+}
+
+.user-popover-tier.is-silver {
+  border-color: #e1e5ec;
+  color: #59677c;
+  background: #f0f2f6;
+}
+
+.user-popover-tier.is-gold {
+  border-color: #f4dfb2;
+  color: #996a13;
+  background: #fff6df;
+}
+
+.user-popover-tier.is-diamond {
+  border-color: #e4d8ff;
+  color: #7452be;
+  background: #f4efff;
+}
+
 .user-popover-section-label {
   padding: 3px 9px 0;
   color: #8a96a9;
