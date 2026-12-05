@@ -250,6 +250,10 @@ export class PaymentService extends BaseService {
       const isConfirmPaid = normalizedStatus === PAYMENT_TRANSACTION_STATUS.PAID;
       const confirmedSource = String(options.confirmedSource || "").trim().toLowerCase();
 
+      if (isConfirmPaid && isCodPaymentTransaction(transaction)) {
+        throw new AppError("Thanh toán COD chỉ được cập nhật sau khi cửa hàng đối soát khoản shipper đã thu.", 409, "COD_REQUIRES_SHIPMENT_RECONCILIATION");
+      }
+
       if (isConfirmPaid && String(order.status || "").toLowerCase() === "cancelled") {
         throw new AppError("Không thể xác nhận thanh toán cho đơn hàng đã hủy.", 409, "ORDER_CANCELLED_PAYMENT_CONFIRM_NOT_ALLOWED");
       }

@@ -60,17 +60,19 @@ export class AdminOrderService extends BaseService {
   async getOrderDetail(orderId) {
     const order = await this.repository.findById(orderId);
     if (!order) throw new AppError("Order was not found.", 404, "ADMIN_ORDER_NOT_FOUND");
-    const [items, payments, histories] = await Promise.all([
+    const [items, payments, histories, codCollection] = await Promise.all([
       this.repository.findItemsByOrderId(orderId),
       this.repository.findPaymentByOrderId(orderId),
-      this.repository.findHistoriesByOrderId(orderId)
+      this.repository.findHistoriesByOrderId(orderId),
+      this.shippingRepository?.getCodCollectionByOrder?.(orderId) || null
     ]);
     return {
       order: order.toJSON(),
       items: items.map((item) => item.toJSON()),
       payment: payments[0]?.toJSON() || null,
       payments: payments.map((payment) => payment.toJSON()),
-      histories: histories.map((history) => history.toJSON())
+      histories: histories.map((history) => history.toJSON()),
+      codCollection
     };
   }
 

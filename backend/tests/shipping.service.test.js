@@ -145,7 +145,6 @@ test("COD is separate from delivery and is recorded only after the exact amount 
     async findShipmentForUpdate() { return shipment; },
     async findCodForUpdate() { return cod; },
     async markCodCollected(_cod, payload) { cod.status = "collected"; cod.collected_amount = payload.amount; calls.push("collected"); },
-    async confirmCodPayment() { calls.push("paid"); },
     async recordEvent(event) { calls.push(event.type); }
   };
   const notifications = { async notifyCustomer(_id, message) { calls.push(message.type); } };
@@ -155,8 +154,34 @@ test("COD is separate from delivery and is recorded only after the exact amount 
   shipment.status = "delivered";
   const result = await service.confirmCodCollection(61, { amount: 125000 }, { id: 8 });
   assert.deepEqual(result, { status: "collected", amount: 125000, replayed: false });
-  assert.deepEqual(calls, ["collected", "paid", "COD_COLLECTED", "cod_collected"]);
+  assert.deepEqual(calls, ["collected", "COD_COLLECTED", "cod_collected"]);
   assert.equal(cod.status, "collected");
+});
+
+test("store reconciliation settles COD payment and rewards in the same transaction", async () => {
+  const shipment = { id: 61, order_id: 31, status: "delivered", customer_id: 17, order_code: "NL-31" };
+  const cod = { id: 9, status: "collected", expected_amount: 125000, collected_amount: 125000 };
+  const calls = [];
+  const repository = {
+    async findShipmentOrderId(id) { assert.equal(id, 61); return 31; },
+    async findOrderForUpdate(id) { assert.equal(id, 31); return { id, status: "completed" }; },
+    async findShipmentForUpdate(id) { assert.equal(id, 61); return shipment; },
+    async findCodForUpdate(id) { assert.equal(id, 61); return cod; },
+    async markCodReconciled(id, actorId) { calls.push(["reconciled", id, actorId]); cod.status = "reconciled"; },
+    async confirmReconciledCodPayment(orderId, actorId) { calls.push(["paid", orderId, actorId]); return true; },
+    async recordEvent(event) { calls.push(["event", event.type]); }
+  };
+  const notifications = { async notifyCustomer(_id, notification) { calls.push(["notification", notification.type]); } };
+  const rewards = { async syncOrderSettlement(orderId, _connection, actorId) { calls.push(["rewards", orderId, actorId]); } };
+  const service = new ShippingService(repository, {}, {}, notifications, transactionRunner, {}, {}, rewards);
+
+  const result = await service.reconcileCod(61, { id: 2, role: "ADMIN" });
+
+  assert.deepEqual(result, { status: "reconciled", replayed: false, amount: 125000 });
+  assert.deepEqual(calls, [
+    ["reconciled", 9, 2], ["paid", 31, 2], ["rewards", 31, 2],
+    ["event", "cod_reconciled"], ["notification", "PAYMENT_CONFIRMED"]
+  ]);
 });
 
 test("returned goods are added to stock once, only after an admin confirms receipt", async () => {

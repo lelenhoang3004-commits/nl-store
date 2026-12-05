@@ -44,7 +44,7 @@ const auth = {
 
 const pages = {
   activityTimeline: lazyRoute(() => import("../activity-timeline/activity-timeline.js"), "createActivityTimelinePage", "initActivityTimelinePage"),
-  auditLog: lazyRoute(() => import("../audit-log/audit-log.js"), "createAuditLogPage", "initAuditLogPage"),
+  auditLog: lazyRoute(() => import("../audit-log/audit-log.js?v=20261206-cod-reconciliation-v1"), "createAuditLogPage", "initAuditLogPage"),
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
   brands: lazyRoute(() => import("../brands/brands.js?v=20261206-brand-management-v1"), "createBrandsPage", "initBrandsPage"),
@@ -55,7 +55,7 @@ const pages = {
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
   suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
   shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-delivery-attempt-label-v1"), "createShippingPage", "initShippingPage"),
-  orders: lazyRoute(() => import("../orders/orders.js"), "createOrdersPage", "initOrdersPage"),
+  orders: lazyRoute(() => import("../orders/orders.js?v=20261206-cod-reconciliation-v1"), "createOrdersPage", "initOrdersPage"),
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
   products: lazyRoute(() => import("../products/products.js?v=20261205-product-tryon-v5"), "createProductsPage", "initProductsPage"),

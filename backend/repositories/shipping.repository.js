@@ -224,6 +224,21 @@ export class ShippingRepository extends BaseRepository {
     return rows[0] ? Number(rows[0].order_id) : null;
   }
 
+  async getCodCollectionByOrder(orderId) {
+    const [rows] = await this.client.getPool().execute(
+      `SELECT expected_amount, collected_amount, status, collected_at, reconciled_at
+       FROM shipment_cod_collections WHERE order_id = ? ORDER BY id DESC LIMIT 1`, [orderId]
+    );
+    const row = rows[0];
+    return row ? {
+      expectedAmount: Number(row.expected_amount || 0),
+      collectedAmount: Number(row.collected_amount || 0),
+      status: row.status,
+      collectedAt: row.collected_at,
+      reconciledAt: row.reconciled_at
+    } : null;
+  }
+
   async createShipment(orderId, shipperId, estimate, connection) {
     const [result] = await connection.execute(
       `INSERT INTO shipments (order_id, shipper_id, status, assigned_at, estimated_delivery_days, estimated_delivery_date)
@@ -301,10 +316,13 @@ export class ShippingRepository extends BaseRepository {
         (SELECT COUNT(*) FROM shipment_events fe WHERE fe.shipment_id = sh.id AND fe.event_type = 'failed') AS failed_attempts,
         s.full_name AS shipper_name,
         CASE WHEN s.email LIKE 'shipper-ward-%@accounts.nlstore.invalid' THEN NULL ELSE s.phone END AS shipper_phone,
-        sp.vehicle_type, sp.vehicle_plate
+        sp.vehicle_type, sp.vehicle_plate, cod.expected_amount AS cod_expected,
+        cod.collected_amount AS cod_collected, cod.status AS cod_status,
+        cod.collected_at AS cod_collected_at, cod.reconciled_at AS cod_reconciled_at
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
        LEFT JOIN users s ON s.id = sh.shipper_id AND s.role = 'SHIPPER'
        LEFT JOIN shipper_profiles sp ON sp.user_id = s.id
+       LEFT JOIN shipment_cod_collections cod ON cod.shipment_id = sh.id
        WHERE sh.order_id = ? AND o.customer_id = ? LIMIT 1`, [orderId, customerId]
     );
     if (!rows[0]) return null;
@@ -321,6 +339,10 @@ export class ShippingRepository extends BaseRepository {
       estimatedDeliveryDays: row.estimated_delivery_days === null ? null : Number(row.estimated_delivery_days),
       estimatedDeliveryDate: row.estimated_delivery_date,
       failedAttempts: Number(row.failed_attempts || 0),
+      codCollection: row.cod_status ? {
+        expectedAmount: Number(row.cod_expected || 0), collectedAmount: Number(row.cod_collected || 0),
+        status: row.cod_status, collectedAt: row.cod_collected_at, reconciledAt: row.cod_reconciled_at
+      } : null,
       shipper: row.shipper_name ? { name: row.shipper_name, phone: row.shipper_phone, vehicleType: row.vehicle_type || null, vehiclePlate: row.vehicle_plate || null } : null,
       events: events.map((event) => ({ type: event.event_type, from: event.previous_status, to: event.next_status, createdAt: event.created_at }))
     };
@@ -458,7 +480,13 @@ export class ShippingRepository extends BaseRepository {
     await connection.execute("UPDATE products SET sold = GREATEST(sold - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE id = ?", [quantity, productId]);
   }
 
-  async confirmCodPayment(orderId, actorId, connection) {
+  async confirmReconciledCodPayment(orderId, actorId, connection) {
+    const [collections] = await connection.execute(
+      `SELECT status FROM shipment_cod_collections WHERE order_id = ? ORDER BY id DESC LIMIT 1 FOR UPDATE`, [orderId]
+    );
+    if (String(collections[0]?.status || "") !== "reconciled") {
+      throw new AppError("Chỉ xác nhận thanh toán COD sau khi cửa hàng đã đối soát.", 409, "COD_RECONCILIATION_REQUIRED");
+    }
     const [transactions] = await connection.execute(
       `SELECT id, status FROM payment_transactions WHERE order_id = ? AND LOWER(method) = 'cod' ORDER BY id DESC LIMIT 1 FOR UPDATE`, [orderId]
     );
@@ -472,11 +500,7 @@ export class ShippingRepository extends BaseRepository {
       `UPDATE orders SET payment_status = 'paid', paid_amount = grand_total, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [orderId]
     );
     await connection.execute(
-      `INSERT INTO payment_histories (transaction_id, status, note, changed_by) VALUES (?, 'paid', 'Shipper xác nhận đã thu COD.', ?)`, [transaction.id, actorId]
-    );
-    const [orderRows] = await connection.execute("SELECT status FROM orders WHERE id = ?", [orderId]);
-    await connection.execute(
-      `INSERT INTO order_histories (order_id, status, note, changed_by) VALUES (?, ?, 'Đã xác nhận thu tiền COD.', ?)`, [orderId, orderRows[0]?.status || "completed", actorId]
+      `INSERT INTO payment_histories (transaction_id, status, note, changed_by) VALUES (?, 'paid', 'Cửa hàng đã đối soát và xác nhận khoản COD do shipper thu.', ?)`, [transaction.id, actorId]
     );
     return true;
   }

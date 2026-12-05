@@ -182,7 +182,9 @@ function renderPagination(root) {
 }
 
 function renderOrderDetail(detail) {
-  const { order, items = [], payments = [], histories = [] } = detail;
+  const { order, items = [], payments = [], histories = [], codCollection = null } = detail;
+  const codAwaitingReconciliation = codCollection?.status === "collected";
+  const displayOrder = codAwaitingReconciliation ? { ...order, paymentStatus: "unpaid", paidAmount: 0 } : order;
   const shipping = order.shippingAddress || {};
   const statusOptions = getStatusOptions(order.status);
   const canManage = hasPermission(PERMISSIONS.ORDER_MANAGE);
@@ -190,7 +192,7 @@ function renderOrderDetail(detail) {
   return `
     <section class="admin-order-detail" data-admin-order-detail="${order.id}">
       <div class="admin-orders-hero admin-order-detail-header">
-        <div><p class="admin-orders-eyebrow">Chi tiết đơn hàng</p><h1>${escapeHtml(order.orderCode)}</h1><p>Tạo lúc ${formatDate(order.createdAt)}</p><div class="admin-order-header-badges">${badge(orderStatusLabel(order.status), order.status)}${badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</div></div>
+        <div><p class="admin-orders-eyebrow">Chi tiết đơn hàng</p><h1>${escapeHtml(order.orderCode)}</h1><p>Tạo lúc ${formatDate(order.createdAt)}</p><div class="admin-order-header-badges">${badge(orderStatusLabel(order.status), order.status)}${codAwaitingReconciliation ? badge("Chờ đối soát COD", "collected") : badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</div></div>
         <a class="admin-order-back" href="#orders" data-page="orders"><i class="fa-solid fa-arrow-left"></i> Danh sách</a>
       </div>
       <div class="admin-order-detail-grid">
@@ -202,8 +204,9 @@ function renderOrderDetail(detail) {
         </div>
         <aside class="admin-order-detail-side">
           <article class="admin-order-card" id="order-status-actions"><h2>C\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i</h2>${canManage ? `<form data-order-status-form><select name="status" aria-label="Tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng" ${canUpdateStatus ? "" : "disabled"}>${statusOptions.map((option) => `<option value="${option.value}" ${option.selected ? "selected" : ""} ${option.disabled ? "disabled" : ""}>${orderStatusLabel(option.value)}</option>`).join("")}</select><textarea name="note" maxlength="500" placeholder="Ghi ch\u00fa c\u1eadp nh\u1eadt" ${canUpdateStatus ? "" : "disabled"}></textarea>${canUpdateStatus ? '<button type="submit">C\u1eadp nh\u1eadt</button>' : ""}</form>` : '<p>B\u1ea1n kh\u00f4ng c\u00f3 quy\u1ec1n c\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng.</p>'}${!canUpdateStatus ? '<p>Kh\u00f4ng c\u00f2n b\u01b0\u1edbc chuy\u1ec3n tr\u1ea1ng th\u00e1i h\u1ee3p l\u1ec7.</p>' : ""}${canCancel(order) && hasPermission(PERMISSIONS.ORDER_CANCEL) ? '<button class="admin-order-danger" type="button" data-detail-cancel>H\u1ee7y \u0111\u01a1n h\u00e0ng</button>' : ""}</article>
-          ${renderPaymentSummary(order)}
-          <article class="admin-order-card"><h2>Giao dịch thanh toán</h2>${payments.length ? payments.map((payment) => renderPayment(payment, order.paymentStatus, order.status)).join("") : '<p>Chưa có giao dịch thanh toán</p>'}</article>
+          ${renderPaymentSummary(displayOrder, codCollection)}
+          ${renderCodCollection(codCollection)}
+          <article class="admin-order-card"><h2>Giao dịch thanh toán</h2>${payments.length ? payments.map((payment) => renderPayment(payment, displayOrder.paymentStatus, order.status, codCollection)).join("") : '<p>Chưa có giao dịch thanh toán</p>'}</article>
         </aside>
       </div>
     </section>`;
@@ -259,19 +262,28 @@ function renderHistory(entry) {
   return `<div><span></span><p><strong>${escapeHtml(orderStatusLabel(entry.status))}</strong></p></div>`;
 }
 
-function renderPaymentSummary(order) {
-  return `<article class="admin-order-card"><h2>Tóm tắt thanh toán</h2><div class="admin-order-money"><p><span>Tạm tính</span><strong>${formatCurrency(order.subtotal)}</strong></p><p><span>Giảm giá</span><strong>${formatCurrency(order.discountTotal)}</strong></p><p><span>Phí vận chuyển</span><strong>${formatCurrency(order.shippingFee)}</strong></p><p><span>Thu&#7871; VAT (10%)</span><strong>&#272;&#227; g&#7891;m ${formatCurrency(order.taxTotal)}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(order.paymentMethod))}</strong></p><p><span>Trạng thái</span>${badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</p><p><span>Đã thanh toán</span><strong>${formatCurrency(order.paidAmount)}</strong></p><p class="total"><span>Tổng tiền</span><strong>${formatCurrency(order.grandTotal)}</strong></p></div></article>`;
+function renderPaymentSummary(order, codCollection = null) {
+  const codAwaitingReconciliation = codCollection?.status === "collected";
+  return `<article class="admin-order-card"><h2>Tóm tắt thanh toán</h2><div class="admin-order-money"><p><span>Tạm tính</span><strong>${formatCurrency(order.subtotal)}</strong></p><p><span>Giảm giá</span><strong>${formatCurrency(order.discountTotal)}</strong></p><p><span>Phí vận chuyển</span><strong>${formatCurrency(order.shippingFee)}</strong></p><p><span>Thu&#7871; VAT (10%)</span><strong>&#272;&#227; g&#7891;m ${formatCurrency(order.taxTotal)}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(order.paymentMethod))}</strong></p><p><span>Trạng thái</span>${codAwaitingReconciliation ? badge("Chờ đối soát COD", "collected") : badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</p><p><span>Đã thanh toán</span><strong>${formatCurrency(order.paidAmount)}</strong></p><p class="total"><span>Tổng tiền</span><strong>${formatCurrency(order.grandTotal)}</strong></p></div></article>`;
 }
 
-function renderPayment(payment, orderPaymentStatus, orderStatus = detailState?.order?.status) {
+function renderCodCollection(codCollection) {
+  if (!codCollection || codCollection.status === "void") return "";
+  const statusLabel = ({ pending: "Chờ shipper thu", collected: "Chờ cửa hàng đối soát", reconciled: "Đã đối soát" })[codCollection.status] || "Đang xử lý";
+  const displayAmount = codCollection.status === "pending" ? codCollection.expectedAmount : codCollection.collectedAmount;
+  return `<article class="admin-order-card admin-order-cod-card"><h2>Thu hộ COD</h2><div class="admin-order-money"><p><span>Trạng thái thu</span>${badge(statusLabel, codCollection.status)}</p><p><span>Số tiền</span><strong>${formatCurrency(displayAmount)}</strong></p>${codCollection.collectedAt ? `<p><span>Shipper ghi nhận</span><strong>${formatDate(codCollection.collectedAt)}</strong></p>` : ""}${codCollection.reconciledAt ? `<p><span>Cửa hàng đối soát</span><strong>${formatDate(codCollection.reconciledAt)}</strong></p>` : ""}</div>${codCollection.status === "collected" ? '<p class="admin-order-cod-note">Giao hàng đã hoàn tất. Khoản thu chưa được tính là thanh toán cho đến khi cửa hàng đối soát.</p>' : ""}</article>`;
+}
+
+function renderPayment(payment, orderPaymentStatus, orderStatus = detailState?.order?.status, codCollection = null) {
   const method = String(payment.method || "").toLowerCase();
   const guide = payment.metadata?.paymentGuide || {};
   const providerCode = String(payment.provider || guide.provider || "").toUpperCase();
   const isPersonalMomo = isMomoPayment(payment);
   const isPersonalBank = providerCode === "BANK_PERSONAL_QR";
   const isCod = isCodPayment(payment);
-  const isManualConfirmable = method === "bank_transfer" || isPersonalMomo || isPersonalBank || isCod;
+  const isManualConfirmable = method === "bank_transfer" || isPersonalMomo || isPersonalBank;
   const status = normalizePaymentStatus(payment.status);
+  const codAwaitingReconciliation = isCod && codCollection?.status === "collected";
   const canConfirm = hasPermission(PERMISSIONS.PAYMENT_MANAGE) && isManualConfirmable && ["pending", "processing", "unpaid"].includes(status) && normalizePaymentStatus(orderPaymentStatus) !== "paid" && normalizeOrderStatus(orderStatus) !== "cancelled";
   const extra = method === "bank_transfer"
     ? `<p><span>Nội dung chuyển khoản</span><strong>${escapeHtml(guide.transferContent || "?")}</strong></p><p><span>Khách báo lúc</span><strong>${escapeHtml(payment.metadata?.customerReportedPaymentAt || "?")}</strong></p>`
@@ -280,7 +292,7 @@ function renderPayment(payment, orderPaymentStatus, orderStatus = detailState?.o
       : method === "credit_card"
         ? `<p><span>Thương hiệu thẻ / 4 số cuối</span><strong>${escapeHtml([guide.cardBrand, guide.cardLast4].filter(Boolean).join(" / ") || "?")}</strong></p>`
         : "";
-  return `<div class="admin-order-payment"><p><span>Mã giao dịch</span><strong>${escapeHtml(payment.transactionCode || "?")}</strong></p><p><span>Nhà cung cấp</span><strong>${escapeHtml(formatPaymentProvider(payment.provider))}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(payment.method))}</strong></p>${extra}<p><span>Số tiền</span><strong>${formatCurrency(payment.amount)}</strong></p><p><span>Trạng thái</span>${badge(paymentStatusLabel(payment.status), payment.status)}</p><p><span>Ngày thanh toán</span><strong>${payment.paidAt ? formatDate(payment.paidAt) : "—"}</strong></p>${canConfirm ? `<button class="admin-order-payment-confirm-button${isCod ? " is-cod" : ""}" type="button" data-confirm-payment="${payment.id}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>X&#225;c nh&#7853;n &#273;&#227; nh&#7853;n ti&#7873;n</span></button>` : ""}</div>`;
+  return `<div class="admin-order-payment"><p><span>Mã giao dịch</span><strong>${escapeHtml(payment.transactionCode || "?")}</strong></p><p><span>Nhà cung cấp</span><strong>${escapeHtml(formatPaymentProvider(payment.provider))}</strong></p><p><span>Phương thức</span><strong>${escapeHtml(paymentMethodLabel(payment.method))}</strong></p>${extra}<p><span>Số tiền</span><strong>${formatCurrency(payment.amount)}</strong></p><p><span>Trạng thái</span>${codAwaitingReconciliation ? badge("Chờ đối soát COD", "collected") : badge(paymentStatusLabel(payment.status), payment.status)}</p><p><span>Ngày thanh toán</span><strong>${codAwaitingReconciliation ? "Chờ đối soát" : payment.paidAt ? formatDate(payment.paidAt) : "—"}</strong></p>${canConfirm ? `<button class="admin-order-payment-confirm-button" type="button" data-confirm-payment="${payment.id}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>X&#225;c nh&#7853;n &#273;&#227; nh&#7853;n ti&#7873;n</span></button>` : ""}</div>`;
 }
 
 function isMomoPayment(payment) {

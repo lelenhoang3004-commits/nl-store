@@ -104,7 +104,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 }
 
 .admin-order-badge.is-pending,
-.admin-order-badge.is-unpaid { background: #fef3c7; color: #92400e; }
+.admin-order-badge.is-unpaid,
+.admin-order-badge.is-collected { background: #fef3c7; color: #92400e; }
+.admin-order-badge.is-reconciled { background: #dcfce7; color: #166534; }
 .admin-order-badge.is-confirmed { background: #e0f2fe; color: #0369a1; }
 .admin-order-badge.is-processing,
 .admin-order-badge.is-partial { background: #f3e8ff; color: #7e22ce; }
@@ -123,6 +125,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .admin-order-pagination { display: flex; align-items: center; justify-content: space-between; padding-top: 16px; }
 .admin-order-pagination button { margin-left: 6px; padding: 7px 12px; }
 .admin-order-empty { color: var(--color-muted); text-align: center !important; }
+.admin-order-cod-note { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #f5dfb2; border-radius: 11px; background: #fff9eb; color: #8a5d18; font-size: .82rem; line-height: 1.55; }
 
 .admin-order-detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 20px; }
 .admin-order-detail-main,

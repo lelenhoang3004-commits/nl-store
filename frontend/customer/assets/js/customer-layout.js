@@ -5673,14 +5673,19 @@ async function renderOrderDetailPage(orderId, options = {}) {
     if (returnedOrderId !== cleanOrderId) throw new Error('Order identifier mismatch.');
 
     const status = normalizeOrderStatus(order.status);
-    const paymentStatus = normalizePaymentStatus(order.paymentStatus);
+    const codAwaitingReconciliation = order.shipment?.codCollection?.status === "collected";
+    const paymentStatus = codAwaitingReconciliation
+      ? { label: "Chờ đối soát COD", variant: "warning" }
+      : normalizePaymentStatus(order.paymentStatus);
     const shippingAddress = order.shippingAddress || {};
     const addressText = formatAddress(shippingAddress);
     const items = Array.isArray(order.items) ? order.items : [];
     const history = Array.isArray(order.history) ? order.history : [];
     const transactions = Array.isArray(order.transactions) ? order.transactions : [];
     const transaction = transactions[0] || null;
-    const transactionStatus = transaction ? normalizePaymentTransactionStatus(transaction.status) : null;
+    const transactionStatus = transaction
+      ? codAwaitingReconciliation ? { label: "Chờ đối soát COD", variant: "warning" } : normalizePaymentTransactionStatus(transaction.status)
+      : null;
     const timelineItems = buildOrderTimeline(order.status, history);
     const canCancel = canCustomerCancelOrder(order);
     const canOpenQrPayment = canCustomerOpenQrPayment(order);
@@ -5774,6 +5779,7 @@ async function renderOrderDetailPage(orderId, options = {}) {
                 <div class="customer-order-summary-row"><span>Trạng thái thanh toán</span><strong>${createStatusBadge(paymentStatus.label, paymentStatus.variant)}</strong></div>
                 <div class="customer-order-summary-row customer-order-summary-total"><span>Tổng thanh toán</span><strong>${formatCurrency(order.grandTotal || 0)}</strong></div>
               </div>
+              ${codAwaitingReconciliation ? `<p class="customer-order-cod-note">Shipper đã ghi nhận thu ${formatCurrency(order.shipment.codCollection.collectedAmount)}. Cửa hàng đang chờ đối soát; trạng thái thanh toán sẽ cập nhật sau khi xác nhận.</p>` : ""}
             </section>
 
             <section class="customer-order-panel">
@@ -5783,7 +5789,7 @@ async function renderOrderDetailPage(orderId, options = {}) {
                   <div class="customer-order-summary-row"><span>Trạng thái giao dịch</span><strong>${createStatusBadge(transactionStatus.label, transactionStatus.variant)}</strong></div>
                   <div class="customer-order-summary-row"><span>Mã giao dịch</span><strong>${escapeHtml(transaction.transactionCode || "—")}</strong></div>
                   <div class="customer-order-summary-row"><span>Số tiền thanh toán</span><strong>${formatCurrency(transaction.amount || 0)}</strong></div>
-                  ${["paid", "success"].includes(String(transaction.status || "").toLowerCase())
+                  ${!codAwaitingReconciliation && ["paid", "success"].includes(String(transaction.status || "").toLowerCase())
                     ? `<div class="customer-order-summary-row"><span>Ngày thanh toán</span><strong>${escapeHtml(formatDate(transaction.paidAt))}</strong></div>`
                     : ""}
                 </div>

@@ -212,12 +212,10 @@ export class ShippingService {
       }
       if (Math.abs(Number(cod.expected_amount) - amount) > 0.01) throw new AppError("Số tiền thu phải khớp với tiền COD cần thu.", 409, "COD_AMOUNT_MISMATCH", { expected: Number(cod.expected_amount), received: amount });
       await this.repository.markCodCollected(cod, { amount, actorId: shipper.id, note }, connection);
-      await this.repository.confirmCodPayment(shipment.order_id, shipper.id, connection);
-      await this.rewardsService?.syncOrderSettlement(shipment.order_id, connection, shipper.id);
-      await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "payment", action: "payment.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Shipper xác nhận đã thu COD; trạng thái thanh toán được cập nhật.", changes: { paymentStatus: "unpaid -> paid", collectionStatus: "pending -> collected" } }, connection);
+      await this.auditRepository?.recordEvent({ actorId: shipper?.id, actorRole: shipper?.role || "SHIPPER", module: "payment", action: "payment.cod_collection", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Shipper ghi nhận đã thu COD; khoản tiền đang chờ cửa hàng đối soát.", changes: { collectionStatus: "pending -> collected", collectedAmount: amount } }, connection);
       await this.notificationService.notifyCustomer(shipment.customer_id, {
-        type: "COD_COLLECTED", title: "Đã xác nhận thanh toán COD",
-        message: `Khoản thu ${amount.toLocaleString("vi-VN")} ₫ cho đơn ${shipment.order_code} đã được ghi nhận.`,
+        type: "COD_COLLECTED", title: "Đã ghi nhận thu tiền COD",
+        message: `Shipper đã ghi nhận thu ${amount.toLocaleString("vi-VN")} ₫ cho đơn ${shipment.order_code}. Cửa hàng sẽ đối soát trước khi cập nhật trạng thái thanh toán.`,
         link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id,
         eventKey: `shipment-cod-collected:${shipment.id}`
       }, connection);
@@ -246,13 +244,22 @@ export class ShippingService {
     return this.transactionRunner(async (connection) => {
       const shipment = await this.lockShipmentOrderFirst(shipmentId, connection);
       if (!shipment) throw new AppError("Không tìm thấy chuyến giao.", 404, "SHIPMENT_NOT_FOUND");
+      if (shipment.status !== "delivered") throw new AppError("Chỉ đối soát COD cho chuyến đã giao thành công.", 409, "COD_RECONCILE_REQUIRES_DELIVERY");
       const cod = await this.repository.findCodForUpdate(shipment.id, connection);
       if (!cod) throw new AppError("Không tìm thấy khoản COD.", 404, "COD_COLLECTION_NOT_FOUND");
       if (cod.status === "reconciled") return { status: "reconciled", replayed: true, amount: Number(cod.collected_amount) };
       if (cod.status !== "collected") throw new AppError("Chỉ đối soát khoản COD đã thu thực tế.", 409, "COD_NOT_COLLECTED");
       await this.repository.markCodReconciled(cod.id, admin.id, connection);
+      const paymentConfirmed = await this.repository.confirmReconciledCodPayment(shipment.order_id, admin.id, connection);
+      await this.rewardsService?.syncOrderSettlement(shipment.order_id, connection, admin.id);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: admin.id, actorRole: "ADMIN", type: "cod_reconciled", from: cod.status, to: "reconciled", note: "Quản trị viên đã đối soát tiền COD.", metadata: { amount: Number(cod.collected_amount) } }, connection);
-      await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "payment", action: "payment.cod_reconcile", entityType: "shipment", entityId: shipment.id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Đã đối soát COD.", changes: { collectionStatus: "collected -> reconciled" } }, connection);
+      await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "payment", action: "payment.cod_reconcile", entityType: "shipment", entityId: shipment.id, entityLabel: shipment.order_code || String(shipment.order_id), summary: "Cửa hàng đã đối soát COD và xác nhận thanh toán cho đơn hàng.", changes: { collectionStatus: "collected -> reconciled", paymentStatus: "unpaid -> paid" } }, connection);
+      if (paymentConfirmed) await this.notificationService.notifyCustomer(shipment.customer_id, {
+        type: "PAYMENT_CONFIRMED", title: "Cửa hàng đã đối soát tiền COD",
+        message: `Khoản COD ${Number(cod.collected_amount).toLocaleString("vi-VN")} ₫ của đơn ${shipment.order_code} đã được cửa hàng xác nhận.`,
+        link: `#orders/${shipment.order_id}`, relatedId: shipment.order_id,
+        eventKey: `shipment-cod-reconciled:${shipment.id}`
+      }, connection);
       return { status: "reconciled", replayed: false, amount: Number(cod.collected_amount) };
     });
   }

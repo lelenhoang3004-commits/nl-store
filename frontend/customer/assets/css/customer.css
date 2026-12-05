@@ -2001,6 +2001,17 @@
   font-size: 1.02rem;
 }
 
+.customer-order-cod-note {
+  margin: 12px 0 0;
+  padding: 11px 12px;
+  border: 1px solid #f2dfb8;
+  border-radius: 12px;
+  background: #fff9ed;
+  color: #825a1d;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
 @keyframes customer-order-shimmer {
   to {
     background-position: -200% 0;
