@@ -61,6 +61,7 @@ export class ProductVariantService {
 
   async bulkCreateVariants(productId, payload = {}, actor = null) {
     const product = await this.ensureProduct(productId);
+    const normalizedProductId = Number(productId);
     const variants = Array.isArray(payload.variants) ? payload.variants : [];
     if (!variants.length) throw new AppError("Variant list is required.", 400, "VARIANT_BULK_REQUIRED");
     if (variants.length > 200) throw new AppError("Variant list is too large.", 400, "VARIANT_BULK_TOO_LARGE");

@@ -231,6 +231,7 @@ export class AdminProductService {
     const originalThumbnailUrl = normalizeProductImageUrl(current?.thumbnailUrl || current?.thumbnail_url);
     const originalGalleryUrls = normalizeArray(current?.galleryUrls || current?.gallery_urls).map(normalizeProductImageUrl).filter(Boolean);
     const selectedNewMainImage = Boolean(payload.thumbnailUrl && payload.thumbnailUrl !== originalThumbnailUrl);
+    const originalGallerySet = new Set(originalGalleryUrls);
 
     logger.info("Admin product image URLs normalized.", {
       thumbnail_url: payload.thumbnailUrl,
@@ -240,9 +241,9 @@ export class AdminProductService {
     });
 
     const urlsToCheck = [
-      payload.thumbnailUrl ? { field: "thumbnail_url", url: payload.thumbnailUrl, isNewMainImage: selectedNewMainImage } : null,
-      ...payload.galleryUrls.map((url, index) => ({ field: `gallery_urls[${index}]`, url, isNewMainImage: false }))
-    ].filter((item) => item && shouldCheckImageUrl(item.url));
+      payload.thumbnailUrl ? { field: "thumbnail_url", url: payload.thumbnailUrl, isNewImage: selectedNewMainImage } : null,
+      ...payload.galleryUrls.map((url, index) => ({ field: `gallery_urls[${index}]`, url, isNewImage: !originalGallerySet.has(url) }))
+    ].filter((item) => item && item.isNewImage && shouldCheckImageUrl(item.url));
 
     const unreachableUrls = [];
     for (const item of urlsToCheck) {
@@ -257,16 +258,13 @@ export class AdminProductService {
       throw new AppError(LEGACY_UPLOAD_LOST_MESSAGE, 422, "OLD_PRODUCT_IMAGE_LOST", { field: lostLegacyImage.field, url: lostLegacyImage.url });
     }
 
-    const selectedMainImageError = unreachableUrls.find((item) => item.field === "thumbnail_url" && item.isNewMainImage);
+    const selectedMainImageError = unreachableUrls.find((item) => item.field === "thumbnail_url" && item.isNewImage);
     if (selectedMainImageError) {
       throw new AppError("Ảnh sản phẩm hiện không truy cập được. Vui lòng tải lại ảnh hoặc chọn một ảnh hợp lệ.", 422, "PRODUCT_IMAGE_URL_UNREACHABLE", { field: selectedMainImageError.field, url: selectedMainImageError.url });
     }
 
-    if (selectedNewMainImage && unreachableUrls.length) {
-      const unreachableGalleryUrls = new Set(unreachableUrls.filter((item) => item.field.startsWith("gallery_urls")).map((item) => item.url));
-      const originalGallerySet = new Set(originalGalleryUrls);
-      payload.galleryUrls = payload.galleryUrls.filter((url) => !(unreachableGalleryUrls.has(url) && originalGallerySet.has(url)));
-    }
+    // Existing image URLs may be legacy relative paths from the old upload flow.
+    // Preserve them during unrelated product edits; only validate images newly selected here.
   }
   async ensureUnique(payload, excludedId = null) {
     const [slug, sku] = await Promise.all([
