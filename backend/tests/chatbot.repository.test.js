@@ -34,6 +34,21 @@ test("catalog search can require all user-entered name terms while using safe pa
   assert.ok(params.includes("%air%"));
 });
 
+test("Vietnamese product-group aliases match catalog names with or without diacritics", async () => {
+  const repository = new ChatbotRepository();
+  let sql = "";
+  let params = [];
+  repository.executeProductSelect = async (query, values) => { sql = query; params = values; return []; };
+
+  await repository.searchProducts({ keywordGroups: [["áo thun", "ao thun"]] });
+
+  assert.match(sql, /LOWER\(COALESCE\(p\.name, ''\)\) LIKE LOWER\(\?\)/);
+  assert.match(sql, /REPLACE\(/);
+  assert.ok(params.includes("%áo thun%"));
+  assert.ok(params.includes("%ao thun%"));
+  assert.equal((sql.match(/\?/g) || []).length, params.length);
+});
+
 test("product group lookup matches product identity and excludes cross-sell text and broad tags", async () => {
   const repository = new ChatbotRepository();
   let sql = "";

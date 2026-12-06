@@ -20,31 +20,76 @@ const PRODUCT_COLUMNS = `
   p.product_attributes
 `;
 
+const SEARCH_COLUMNS = ["p.name", "p.slug", "p.sku", "p.brand", "c.name", "c.slug"];
+const VIETNAMESE_SEARCH_FOLDS = [
+  ["àáạảãâầấậẩẫăằắặẳẵ", "a"],
+  ["èéẹẻẽêềếệểễ", "e"],
+  ["ìíịỉĩ", "i"],
+  ["òóọỏõôồốộổỗơờớợởỡ", "o"],
+  ["ùúụủũưừứựửữ", "u"],
+  ["ỳýỵỷỹ", "y"],
+  ["đ", "d"]
+];
+
+function createAccentFoldSql(column) {
+  return VIETNAMESE_SEARCH_FOLDS.reduce((expression, [characters, replacement]) => {
+    return Array.from(characters).reduce(
+      (current, character) => `REPLACE(${current}, '${character}', '${replacement}')`,
+      expression
+    );
+  }, `LOWER(COALESCE(${column}, ''))`);
+}
+
+function normalizeSearchTerm(value = "") {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, (character) => character === "Đ" ? "D" : "d")
+    .toLowerCase();
+}
+
 export class ChatbotRepository extends BaseRepository {
   async searchProducts({ keywords = [], keywordGroups = [], requiredKeywords = [], color = "", size = "", priceMin = null, priceMax = null, limit = 5 } = {}) {
     const conditions = ["p.deleted_at IS NULL", "p.status = 'active'"];
     const params = [];
     // Keep catalog matching tied to product identity. Long descriptions often mention other
     // items (for example, an outfit suggestion) and can return unrelated products.
-    const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "c.name", "c.slug"];
+    const searchableColumns = SEARCH_COLUMNS;
 
     const groups = [
       ...(Array.isArray(keywordGroups) ? keywordGroups : []),
       ...(keywords.length ? [keywords] : [])
-    ].map((group) => [...new Set((Array.isArray(group) ? group : [group]).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 12))
+    ].map((group) => {
+      const seen = new Set();
+      return (Array.isArray(group) ? group : [group])
+        .map((item) => String(item || "").trim())
+        .filter((item) => {
+          if (!item) return false;
+          const normalized = normalizeSearchTerm(item);
+          if (seen.has(normalized)) return false;
+          seen.add(normalized);
+          return true;
+        })
+        .slice(0, 12);
+    })
       .filter((group) => group.length).slice(0, 5);
     if (groups.length) {
-      const groupConditions = groups.map((group) => `(${group.map(() => `(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`).join(" OR ")})`);
+      const groupConditions = groups.map((group) => `(${group.map(() => `(${searchableColumns.map((column) => `LOWER(COALESCE(${column}, '')) LIKE LOWER(?)`).concat(searchableColumns.map((column) => `${createAccentFoldSql(column)} LIKE ?`)).join(" OR ")})`).join(" OR ")})`);
       conditions.push(`(${groupConditions.join(" OR ")})`);
-      groups.forEach((group) => group.forEach((keyword) => searchableColumns.forEach(() => params.push(`%${keyword}%`))));
+      groups.forEach((group) => group.forEach((keyword) => {
+        searchableColumns.forEach(() => params.push(`%${keyword}%`));
+        searchableColumns.forEach(() => params.push(`%${normalizeSearchTerm(keyword)}%`));
+      }));
     }
     for (const term of [...new Set((Array.isArray(requiredKeywords) ? requiredKeywords : []).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 6)) {
-      conditions.push(`(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`);
+      conditions.push(`(${searchableColumns.map((column) => `LOWER(COALESCE(${column}, '')) LIKE LOWER(?)`).concat(searchableColumns.map((column) => `${createAccentFoldSql(column)} LIKE ?`)).join(" OR ")})`);
       searchableColumns.forEach(() => params.push(`%${term}%`));
+      searchableColumns.forEach(() => params.push(`%${normalizeSearchTerm(term)}%`));
     }
     for (const term of [color, size].map((item) => String(item || "").trim()).filter(Boolean).slice(0, 2)) {
-      conditions.push(`(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`);
+      conditions.push(`(${searchableColumns.map((column) => `LOWER(COALESCE(${column}, '')) LIKE LOWER(?)`).concat(searchableColumns.map((column) => `${createAccentFoldSql(column)} LIKE ?`)).join(" OR ")})`);
       searchableColumns.forEach(() => params.push(`%${term}%`));
+      searchableColumns.forEach(() => params.push(`%${normalizeSearchTerm(term)}%`));
     }
 
     if (Number.isFinite(Number(priceMax)) && Number(priceMax) > 0) {

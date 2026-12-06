@@ -202,6 +202,25 @@ test("size questions use a real configured chart and in-stock variants locally",
   assert.doesNotMatch(JSON.stringify(result), /1m61|49kg/);
 });
 
+test("size questions keep matching products visible and do not invent a size when no chart is active", async () => {
+  const product = { id: 31, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 3 };
+  const service = new ChatbotService({
+    searchProducts: async () => [product],
+    getActiveProductSamples: async () => [product],
+    getRecentOrdersByCustomer: async () => []
+  }, {
+    sizeAssistantRepository: { findChartForProduct: async () => null },
+    variantRepository: null
+  });
+
+  const result = await service.replyToMessage({ message: "Tư vấn size cho áo thun nam basic" });
+
+  assert.equal(result.products[0].id, product.id);
+  assert.equal(result.sizeAdvice.results[0].status, "unavailable");
+  assert.match(result.sizeAdvice.results[0].message, /chưa có bảng size/i);
+  assert.doesNotMatch(result.reply, /cho mình xin chiều cao|cho mình xin cân nặng/i);
+});
+
 test("chatbot parses chart-specific body measurements locally and remembers them for Gemini policy", async () => {
   const product = { id: 24, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 3 };
   const service = new ChatbotService({
