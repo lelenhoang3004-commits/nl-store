@@ -202,6 +202,27 @@ test("size questions use a real configured chart and in-stock variants locally",
   assert.doesNotMatch(JSON.stringify(result), /1m61|49kg/);
 });
 
+test("chatbot parses chart-specific body measurements locally and remembers them for Gemini policy", async () => {
+  const product = { id: 24, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 3 };
+  const service = new ChatbotService({
+    searchProducts: async () => [product], getActiveProductSamples: async () => [product], getRecentOrdersByCustomer: async () => [],
+    getActiveProductsByIds: async () => [product]
+  }, {
+    sizeAssistantRepository: {
+      findChartForProduct: async () => ({ gender: "male", measurementType: "body", fields: [
+        { key: "custom_arm_circumference", label: "Vòng bắp tay", group: "body", unit: "cm" }
+      ], rows: [{ size: "M", body: { custom_arm_circumference: { min: 26, max: 30 } } }]}),
+      listProductVariants: async () => [{ id: 101, size: "M", color: "Đen", stock: 2, status: "active" }]
+    },
+    variantRepository: null
+  });
+  const result = await service.replyToMessage({ message: "Vòng bắp tay 28cm, áo thun nam size nào?" });
+  assert.equal(result.sizeAdvice.status, "available");
+  assert.equal(result.sizeAdvice.measurementsProvided, true);
+  assert.equal(result.sizeAdvice.results[0].recommendation.size, "M");
+  assert.doesNotMatch(JSON.stringify(result), /28\s?cm/);
+});
+
 test("requested variant color is matched from real variant records, not product-name text", async () => {
   const product = { id: 22, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 6 };
   const service = new ChatbotService({

@@ -1,4 +1,5 @@
 import { BaseRepository } from "./base.repository.js";
+import { parseChartPayload } from "../utils/size-assistant.util.js";
 
 export class SizeAssistantRepository extends BaseRepository {
   async listProfiles(userId) {
@@ -137,7 +138,7 @@ export class SizeAssistantRepository extends BaseRepository {
        (scope_type, scope_value, gender, title, measurement_type, unit, rows_json, status, created_by, updated_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [data.scopeType, data.scopeValue, data.gender, data.title, data.measurementType, data.unit,
-        JSON.stringify(data.rows), data.status, actorId, actorId]
+        JSON.stringify(serializeChartRows(data)), data.status, actorId, actorId]
     );
     return this.findChart(result.insertId);
   }
@@ -148,7 +149,7 @@ export class SizeAssistantRepository extends BaseRepository {
        measurement_type = ?, unit = ?, rows_json = ?, status = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND deleted_at IS NULL`,
       [data.scopeType, data.scopeValue, data.gender, data.title, data.measurementType, data.unit,
-        JSON.stringify(data.rows), data.status, actorId, id]
+        JSON.stringify(serializeChartRows(data)), data.status, actorId, id]
     );
     return this.findChart(id);
   }
@@ -184,7 +185,12 @@ export class SizeAssistantRepository extends BaseRepository {
 }
 
 function normalizeChartRecord(row) {
-  return { ...row, rows: parseJson(row.chartRows ?? row.rows) };
+  const payload = parseChartPayload(row.chartRows ?? row.rows);
+  return { ...row, fields: payload.fields, rows: payload.rows };
+}
+
+function serializeChartRows(data) {
+  return { version: 2, fields: data.fields || [], rows: data.rows || [] };
 }
 
 function parseJson(value) {

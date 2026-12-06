@@ -19,7 +19,7 @@ const EMAIL_PATTERN = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const ORDER_CODE_PATTERN = /\b(?:ORD|NL)[-_]?[A-Z0-9]{6,}\b/gi;
 const ADDRESS_PATTERN = /(?:địa chỉ|dia chi|số nhà|so nha|address)\s*[:：-]?\s*[^\n,;]{0,100}(?:,\s*[^\n;]{1,100})?/gi;
 const NAME_PATTERN = /\b(?:(?:tôi|mình|anh|chị|em)\s+tên(?:\s+của\s+tôi)?\s+là|my name is)\s+[^,;.!?\n]{1,80}/gi;
-const BODY_MEASUREMENT_PATTERN = /\b(?:cao|chiều cao|chieu cao)\s*[:：-]?\s*(?:\d{1,2}\s*m\s*\d{1,2}|\d{3}\s*cm|\d(?:[.,]\d+)?\s*m|\d{3})\b|\b\d{1,2}\s*m\s*\d{1,2}\b|\b\d{3}\s*cm\b|\b(?:nặng|nang|cân nặng|can nang|vòng eo|vong eo|eo|ngực|nguc|vòng ngực|vong nguc|vòng hông|vong hong|hông|hong|rộng vai|rong vai|vai rộng|vai rong|ngang vai|vai|dài tay|dai tay|tay dài|tay dai|dài chân|dai chan|ống trong|ong trong|bàn chân|ban chan)\s*[:：-]?\s*\d{2,3}(?:[.,]\d+)?\s*(?:cm|kg)?\b|\b\d{2,3}(?:[.,]\d+)?\s*kg\b/gi;
+const BODY_MEASUREMENT_PATTERN = /\b(?:cao|chiều cao|chieu cao)\s*[:：-]?\s*(?:\d{1,2}\s*m\s*\d{1,2}|\d{3}\s*cm|\d(?:[.,]\d+)?\s*m|\d{3})\b|\b\d{1,2}\s*m\s*\d{1,2}\b|\b\d{3}\s*cm\b|\b(?:nặng|nang|cân nặng|can nang|vòng eo|vong eo|eo|ngực|nguc|vòng ngực|vong nguc|vòng hông|vong hong|hông|hong|rộng vai|rong vai|vai rộng|vai rong|ngang vai|vai|dài tay|dai tay|tay dài|tay dai|dài chân|dai chan|ống trong|ong trong|bàn chân|ban chan|chu vi cổ tay|chu vi co tay|vòng cổ tay|vong co tay|cổ tay|co tay|vòng đầu|vong dau|chu vi vòng đầu|chu vi vong dau|dây chuyền|day chuyen|chiều dài dây chuyền|chieu dai day chuyen)(?:\s+dài|\s+dai)?\s*[:：-]?\s*\d{1,3}(?:[.,]\d+)?\s*(?:cm|mm|kg)?\b|\b\d{2,3}(?:[.,]\d+)?\s*kg\b|\b\d{1,3}(?:[.,]\d+)?\s*(?:cm|mm|kg)\b/gi;
 
 export class GeminiChatbotService {
   constructor({
@@ -179,7 +179,8 @@ export class GeminiChatbotService {
     const context = buildGroundingContext(fallback, policies);
     const safeHistory = normalizeHistory(history);
     const measurementsWereProvided = [...(Array.isArray(history) ? history : []).map((entry) => entry?.role === "user" ? entry.text : ""), message]
-      .some((text) => Object.values(parseBodyMeasurements(text || "")).some((value) => value != null && Number.isFinite(Number(value))));
+      .some((text) => Object.values(parseBodyMeasurements(text || "")).some((value) => value != null && (Number.isFinite(Number(value)) || Number.isFinite(Number(value?.value)))))
+      || fallback.sizeAdvice?.measurementsProvided === true;
     const prompt = JSON.stringify({
       task: "Trả lời câu hỏi mua sắm hiện tại bằng tiếng Việt. Chỉ dùng dữ liệu thực trong context để khẳng định thông tin riêng của cửa hàng. Catalog đã được tìm riêng theo từng nhóm sản phẩm; chỉ mô tả các sản phẩm trong context. Nếu có nhiều nhóm hàng, hãy tư vấn từng nhóm thay vì yêu cầu một món phải thuộc nhiều nhóm cùng lúc. Nếu privateSizingContext.measurementsWereProvided=true, tuyệt đối không hỏi khách lặp lại số đo và không suy đoán size; số đo đã được xử lý riêng tại backend.",
       currentQuestion: safeMessage,

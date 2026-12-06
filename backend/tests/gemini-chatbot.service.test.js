@@ -124,12 +124,13 @@ test("personal measurements in current and prior chat turns are removed before G
     })
   });
   await service.replyToMessage({
-    message: "Tôi cao 1m 61, nặng 49kg, muốn mua áo thun",
+    message: "Tôi cao 1m 61, nặng 49kg, chu vi cổ tay 160mm, vòng đầu 56cm, dây chuyền dài 45cm, muốn mua áo thun",
     history: [{ role: "user", text: "toi cao 161cm nang 49kg" }],
     user: null
   });
   const serialized = JSON.stringify(request.contents);
   assert.doesNotMatch(serialized, /1m\s?61|161cm|49kg/);
+  assert.doesNotMatch(serialized, /160mm|56cm|45cm/);
   assert.match(serialized, /áo thun/);
   assert.match(serialized, /measurementsWereProvided\\":true/);
   assert.match(serialized, /không hỏi khách lặp lại số đo/i);

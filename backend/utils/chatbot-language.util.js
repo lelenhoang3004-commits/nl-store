@@ -58,11 +58,17 @@ export function parseBodyMeasurements(value) {
     shoulder: /(?:rong vai|vai rong|ngang vai|vai)\s*(?:la\s*)?(\d{2,3}(?:[.,]\d+)?)\s*cm\b/,
     sleeve: /(?:dai tay|tay dai)\s*(?:la\s*)?(\d{2,3}(?:[.,]\d+)?)\s*cm\b/,
     inseam: /(?:dai chan|ong trong)\s*(?:la\s*)?(\d{2,3}(?:[.,]\d+)?)\s*cm\b/,
-    footLength: /(?:chieu dai ban chan|dai ban chan|ban chan)\s*(?:la\s*)?(\d{2}(?:[.,]\d+)?)\s*cm\b/
+    footLength: /(?:chieu dai ban chan|dai ban chan|ban chan)\s*(?:la\s*)?(\d{2}(?:[.,]\d+)?)\s*cm\b/,
+    wristCircumference: /(?:chu vi co tay|vong co tay|co tay)\s*(?:la\s*)?(\d{1,3}(?:[.,]\d+)?)\s*(cm|mm)\b/,
+    headCircumference: /(?:chu vi vong dau|vong dau|dau)\s*(?:la\s*)?(\d{1,3}(?:[.,]\d+)?)\s*(cm|mm)\b/,
+    chainLength: /(?:chieu dai day chuyen|day chuyen dai|day chuyen)\s*(?:dai|la)?\s*(\d{1,3}(?:[.,]\d+)?)\s*(cm|mm)\b/
   };
   for (const [field, pattern] of Object.entries(labels)) {
     const match = text.match(pattern);
-    if (match) measurements[field] = Number(String(match[1]).replace(",", "."));
+    if (match) {
+      const number = Number(String(match[1]).replace(",", "."));
+      measurements[field] = match[2] === "mm" ? { value: number, unit: "mm" } : number;
+    }
   }
   return measurements;
 }

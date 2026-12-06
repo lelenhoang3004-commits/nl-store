@@ -16,6 +16,12 @@ test("normalizes supported height formats and weight locally", () => {
   assert.deepEqual(parseBodyMeasurements("toi cao 161cm nang 49kg"), { height: 161, weight: 49 });
 });
 
+test("parses and normalizes wrist, hat and necklace sizing measurements locally", () => {
+  assert.deepEqual(parseBodyMeasurements("Chu vi cổ tay 160mm, vòng đầu 56cm, dây chuyền dài 45cm"), {
+    height: null, weight: null, wristCircumference: { value: 160, unit: "mm" }, headCircumference: 56, chainLength: 45
+  });
+});
+
 test("carries product groups and previous product cards into follow-up requests", () => {
   const history = [
     { role: "user", text: "Tìm áo thun, quần jeans và đồng hồ cho nam" },

@@ -184,15 +184,13 @@ export class ChatbotService {
   }
 
   async getLocalSizeAdvice(products, context) {
-    const measurements = parseBodyMeasurements(context.normalizedConversation || "");
-    if (!measurements.height && !measurements.weight) {
-      return { status: "insufficient_data", message: "Bạn có thể lưu hồ sơ kích thước trong tài khoản; mình chưa thấy chiều cao hoặc cân nặng trong cuộc trò chuyện này." };
-    }
-    const clothing = products.filter((product) => /ao|quan|vay|dam|shirt|pants|jean|denim/i.test(normalizeVietnamese(`${product.name || ""} ${product.categoryName || ""}`))).slice(0, 4);
-    if (!clothing.length) return { status: "not_applicable", message: "Số đo đã được giữ trong phiên này. Mình đang tìm sản phẩm trước; số đo không được gửi sang Gemini." };
+    const conversation = context.normalizedConversation || "";
+    const measurements = parseBodyMeasurements(conversation);
+    const candidates = products.slice(0, 5);
+    if (!candidates.length) return { status: "not_applicable", message: "Mình chưa có sản phẩm cụ thể để đối chiếu. Số đo vẫn được giữ trong phiên này và không gửi sang Gemini." };
     if (!this.sizeAssistantRepository) return { status: "unavailable", message: "Chưa thể tra bảng size đã xác minh lúc này. Mình vẫn hiển thị sản phẩm phù hợp; bạn có thể mở chi tiết sản phẩm để xem bảng size." };
     const results = [];
-    for (const product of clothing) {
+    for (const product of candidates) {
       try {
         const chart = await this.sizeAssistantRepository.findChartForProduct(product.id, context.gender || "unisex");
         if (!chart) {
@@ -200,16 +198,22 @@ export class ChatbotService {
           continue;
         }
         const variants = await this.sizeAssistantRepository.listProductVariants(product.id);
+        const chartMeasurements = { ...measurements, ...parseChartBodyMeasurements(conversation, chart.fields || []) };
         const recommendation = recommendSize({
-          profile: { gender: context.gender || "unisex", fitPreference: "regular", measurements },
+          profile: { gender: context.gender || "unisex", fitPreference: "regular", measurements: chartMeasurements },
           chart, variants, color: context.color
         });
-        results.push({ productId: product.id, productName: product.name, ...recommendation });
+        results.push({ productId: product.id, productName: product.name, ...recommendation,
+          measurementsProvided: Object.keys(chartMeasurements).length > 0 });
       } catch {
-        results.push({ productId: product.id, productName: product.name, status: "unavailable", message: "Chưa thể đối chiếu bảng size sản phẩm lúc này." });
+        results.push({ productId: product.id, productName: product.name, status: "unavailable", measurementsProvided: Object.keys(measurements).length > 0,
+          message: "Chưa thể đối chiếu bảng size sản phẩm lúc này." });
       }
     }
-    return { status: results.some((item) => item.status === "recommended") ? "available" : "unavailable", results };
+    const measurementsProvided = results.some((item) => item.measurementsProvided);
+    const status = results.some((item) => item.status === "recommended") ? "available"
+      : measurementsProvided ? "unavailable" : "insufficient_data";
+    return { status, measurementsProvided, results };
   }
 
   async handleVouchers() {
@@ -291,6 +295,29 @@ function buildMixMatchUrl(products = []) {
   const ids = [...new Set(products.map((product) => Number(product.id)).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 5);
   return ids.length ? `#mix-match?products=${ids.join(",")}` : null;
 }
+
+function parseChartBodyMeasurements(message, fields = []) {
+  const text = normalizeChatText(message);
+  const measurements = {};
+  for (const field of fields) {
+    if (field?.group !== "body" || !field.key || !field.label) continue;
+    const normalizedLabel = normalizeChatText(field.label);
+    if (normalizedLabel.length < 3) continue;
+    const labelPattern = normalizedLabel.split(/\s+/).map(escapeRegExp).join("\\s+");
+    const match = text.match(new RegExp(`\\b${labelPattern}(?:\\s+la)?\\s*[:：-]?\\s*(\\d{1,4}(?:[.,]\\d+)?)\\s*(cm|mm|m|in|inch|inches|kg|g)?\\b`, "i"));
+    if (!match) continue;
+    const number = Number(match[1].replace(",", "."));
+    const defaultUnit = field.unit || (field.key === "weight" ? "kg" : "cm");
+    const unit = String(match[2] || defaultUnit).toLowerCase();
+    if (!Number.isFinite(number) || number <= 0) continue;
+    measurements[field.key] = field.key.startsWith("custom_") || match[2] || unit !== (field.key === "weight" ? "kg" : "cm")
+      ? { value: number, unit }
+      : number;
+  }
+  return measurements;
+}
+
+function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
 function variantMatches(variant, context) {
   if (variant.status !== "active") return false;

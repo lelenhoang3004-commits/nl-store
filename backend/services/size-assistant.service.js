@@ -1,12 +1,13 @@
 import { SizeAssistantRepository } from "../repositories/size-assistant.repository.js";
 import { AppError } from "../utils/app-error.util.js";
-import { normalizeChartRows, normalizeMeasurements, recommendSize } from "../utils/size-assistant.util.js";
+import { normalizeChartFields, normalizeChartRows, normalizeMeasurements, recommendSize } from "../utils/size-assistant.util.js";
 
 const FIT_PREFERENCES = new Set(["slim", "regular", "relaxed"]);
 const GENDERS = new Set(["unisex", "male", "female"]);
 const MEASUREMENT_TYPES = new Set(["body", "garment"]);
 const CHART_STATUSES = new Set(["active", "inactive"]);
 const CHART_SCOPES = new Set(["product", "category", "brand"]);
+const CHART_UNITS = new Set(["cm", "mm", "m", "in", "inch", "kg", "g"]);
 
 export class SizeAssistantService {
   constructor(repository = new SizeAssistantRepository()) { this.repository = repository; }
@@ -71,6 +72,7 @@ export class SizeAssistantService {
     if (!await this.repository.scopeExists(data.scopeType, data.scopeValue)) {
       throw new AppError("Không tìm thấy sản phẩm, danh mục hoặc thương hiệu trong catalog.", 404, "SIZE_CHART_SCOPE_NOT_FOUND");
     }
+    await this.validateVariantMappings(data);
     if (data.status === "active" && await this.repository.findActiveChartForScope(data.scopeType, data.scopeValue, data.gender)) {
       throw new AppError("Đã có bảng size đang hoạt động cho phạm vi và mẫu người này.", 409, "SIZE_CHART_SCOPE_EXISTS");
     }
@@ -85,6 +87,7 @@ export class SizeAssistantService {
     if (!await this.repository.scopeExists(data.scopeType, data.scopeValue)) {
       throw new AppError("Không tìm thấy sản phẩm, danh mục hoặc thương hiệu trong catalog.", 404, "SIZE_CHART_SCOPE_NOT_FOUND");
     }
+    await this.validateVariantMappings(data);
     if (data.status === "active" && await this.repository.findActiveChartForScope(data.scopeType, data.scopeValue, data.gender, id)) {
       throw new AppError("Đã có bảng size đang hoạt động cho phạm vi và mẫu người này.", 409, "SIZE_CHART_SCOPE_EXISTS");
     }
@@ -96,6 +99,16 @@ export class SizeAssistantService {
     const chart = await this.repository.setChartStatus(requireId(chartId), String(status), requireUserId(actorId));
     if (!chart) throw new AppError("Không tìm thấy bảng size.", 404, "SIZE_CHART_NOT_FOUND");
     return chart;
+  }
+
+  async validateVariantMappings(data) {
+    if (data.scopeType !== "product") return;
+    const mapped = data.rows.filter((row) => row.variantSize);
+    if (!mapped.length) return;
+    const variants = await this.repository.listProductVariants(Number(data.scopeValue));
+    const known = new Set(variants.map((variant) => String(variant.size || "").trim().toLocaleLowerCase("vi")));
+    const unknown = mapped.filter((row) => !known.has(row.variantSize.toLocaleLowerCase("vi"))).map((row) => row.variantSize);
+    if (unknown.length) throw new AppError(`Size biến thể chưa tồn tại trong sản phẩm: ${[...new Set(unknown)].join(", ")}.`, 400, "SIZE_CHART_VARIANT_MAPPING_INVALID");
   }
 }
 
@@ -128,16 +141,17 @@ function normalizeChart(payload = {}) {
   if (!GENDERS.has(gender)) throw new AppError("Mẫu người không hợp lệ.", 400, "SIZE_CHART_GENDER_INVALID");
   if (!MEASUREMENT_TYPES.has(measurementType)) throw new AppError("Loại số đo không hợp lệ.", 400, "SIZE_CHART_MEASUREMENT_TYPE_INVALID");
   if (!CHART_STATUSES.has(status)) throw new AppError("Trạng thái bảng size không hợp lệ.", 400, "SIZE_CHART_STATUS_INVALID");
-  const rows = normalizeChartRows(payload.rows, measurementType);
+  const fields = normalizeChartFields(payload.fields || []);
+  const rows = normalizeChartRows(payload.rows, measurementType, fields);
   const title = String(payload.title || "").trim().slice(0, 160) || `Bảng size ${scopeValue}`;
   const unit = String(payload.unit || "cm").trim().toLowerCase();
-  if (unit !== "cm") throw new AppError("Bảng size hiện dùng cm; cân nặng dùng kg.", 400, "SIZE_CHART_UNIT_UNSUPPORTED");
-  return { scopeType, scopeValue, gender, measurementType, status, rows, title, unit };
+  if (!CHART_UNITS.has(unit)) throw new AppError("Đơn vị bảng size chưa được hỗ trợ.", 400, "SIZE_CHART_UNIT_UNSUPPORTED");
+  return { scopeType, scopeValue, gender, measurementType, status, rows, fields, title, unit };
 }
 
 function publicChart(chart) {
   return { id: chart.id, scopeType: chart.scopeType, gender: chart.gender, title: chart.title,
-    measurementType: chart.measurementType, unit: chart.unit, rows: chart.rows, updatedAt: chart.updatedAt };
+    measurementType: chart.measurementType, unit: chart.unit, fields: chart.fields || [], rows: chart.rows, updatedAt: chart.updatedAt };
 }
 function requireUserId(value) { return requireId(value); }
 function requireId(value) { const number = Number(value); if (!Number.isSafeInteger(number) || number < 1) throw new AppError("Mã định danh không hợp lệ.", 400, "SIZE_ASSISTANT_ID_INVALID"); return number; }
