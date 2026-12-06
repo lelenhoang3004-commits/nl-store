@@ -1,4 +1,6 @@
 import { customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerCart } from "../../assets/js/customer-cart.js?v=20261206-mix-match-v1";
+import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
 
 const STORAGE_KEY = "nl-store-chatbot-history";
@@ -42,15 +44,18 @@ let collisionCheckTimer = 0;
 let conversationGeneration = 0;
 
 window.addEventListener("fashion-customer-auth-changed", (event) => {
-  if (!["logout", "storage-sync"].includes(String(event?.detail?.reason || ""))) return;
+  if (!["login", "logout", "guest", "storage-sync"].includes(String(event?.detail?.reason || ""))) return;
   conversationGeneration += 1;
   chatbotState.activeRequest?.abort();
   chatbotState.activeRequest = null;
-  chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
-  chatbotState.conversationId = "";
+  chatbotState.conversationId = getConversationId();
+  chatbotState.messages = loadMessages();
+  if (!chatbotState.messages.length) chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
   chatbotState.isSending = false;
+  // Remove legacy unscoped threads so an older build cannot leak them across accounts.
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(CONVERSATION_KEY);
+  persistMessages();
   if (chatbotState.root) {
     setSending(false);
     renderMessages();
@@ -132,6 +137,7 @@ function bindChatbotEvents() {
   const suggestions = root.querySelector("[data-chatbot-suggestions]");
   suggestions?.addEventListener("click", handleSuggestionClick);
   suggestions?.addEventListener("pointerdown", handleSuggestionPointerDown);
+  root.querySelector("[data-chatbot-messages]")?.addEventListener("change", handleProductVariantChange);
 
   input?.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -339,7 +345,14 @@ async function sendMessage(value) {
   chatbotState.messages.push(createMessage("user", text));
   const answer = createMessage("bot", "");
   chatbotState.messages.push(answer);
-  const history = chatbotState.messages.slice(0, -2).filter((message) => message.sender === "user" || message.sender === "bot").slice(-6).map((message) => ({ role: message.sender === "bot" ? "assistant" : "user", text: message.text }));
+  const history = chatbotState.messages.slice(0, -2).filter((message) => message.sender === "user" || message.sender === "bot").slice(-20).map((message) => ({
+    role: message.sender === "bot" ? "assistant" : "user",
+    text: message.text,
+    ...(message.sender === "bot" && message.products?.length ? {
+      productIds: message.products.slice(0, 5).map((product) => Number(product.id)).filter((id) => Number.isSafeInteger(id) && id > 0),
+      productPrices: message.products.slice(0, 5).map((product) => Number(product.finalPrice || product.salePrice || product.price || 0)).filter((price) => Number.isFinite(price) && price >= 0)
+    } : {})
+  }));
   trimMessages();
   if (input) input.value = "";
   setSending(true);
@@ -360,6 +373,10 @@ async function sendMessage(value) {
         answer.products = Array.isArray(data.products) ? data.products : [];
         answer.orders = Array.isArray(data.orders) ? data.orders : [];
         answer.vouchers = Array.isArray(data.vouchers) ? data.vouchers : [];
+        answer.sizeAdvice = data.sizeAdvice || null;
+        answer.mixMatchUrl = typeof data.mixMatchUrl === "string" ? data.mixMatchUrl : "";
+        answer.searchOutcome = data.searchOutcome || null;
+        answer.missingProductGroups = Array.isArray(data.missingProductGroups) ? data.missingProductGroups : [];
         answer.handoff = Boolean(data.handoffAvailable);
         answer.aiUsed = Boolean(data.aiUsed);
         chatbotState.suggestionsExpanded = false;
@@ -389,6 +406,11 @@ function stopAnswer() {
 }
 
 function handleMessageAction(event) {
+  const addButton = event.target.closest("[data-chatbot-add-cart]");
+  if (addButton) {
+    void addProductToCart(addButton);
+    return;
+  }
   const button = event.target.closest("[data-chatbot-copy]");
   if (!button) return;
   const message = chatbotState.messages.find((item) => item.id === button.dataset.chatbotCopy);
@@ -397,6 +419,47 @@ function handleMessageAction(event) {
     button.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i><span>Đã chép</span>';
     window.setTimeout(() => { if (button.isConnected) button.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i><span>Sao chép</span>'; }, 1400);
   }).catch(() => {});
+}
+
+function handleProductVariantChange(event) {
+  const select = event.target.closest("[data-chatbot-variant]");
+  if (!select) return;
+  const message = chatbotState.messages.find((item) => item.id === select.dataset.chatbotMessage);
+  const product = message?.products?.find((item) => String(item.id) === select.dataset.chatbotVariant);
+  if (!product) return;
+  product.selectedVariantId = select.value || null;
+  persistMessages();
+  renderMessages();
+}
+
+async function addProductToCart(button) {
+  const message = chatbotState.messages.find((item) => item.id === button.dataset.chatbotMessage);
+  const product = message?.products?.find((item) => String(item.id) === button.dataset.chatbotAddCart);
+  if (!product) return;
+  if (!customerAuth.isAuthenticated?.()) {
+    window.location.hash = "#login?redirect=cart";
+    return;
+  }
+  const availableVariants = (product.variants || []).filter((variant) => variant.status === "active" && Number(variant.stock) > 0);
+  const variantId = product.selectedVariantId || (availableVariants.length === 1 ? String(availableVariants[0].id) : "");
+  if (product.hasVariants && (!variantId || !availableVariants.some((variant) => String(variant.id) === String(variantId)))) {
+    notifyWarning("Vui lòng chọn màu và kích thước còn hàng trước.");
+    return;
+  }
+  if (!product.hasVariants && Number(product.stock) <= 0) {
+    notifyWarning("Sản phẩm hiện đã hết hàng.");
+    return;
+  }
+  const variant = availableVariants.find((item) => String(item.id) === String(variantId));
+  button.disabled = true;
+  try {
+    await customerCart.addItem({ productId: Number(product.id), variantId: variant ? Number(variant.id) : null, quantity: 1 });
+    notifySuccess("Đã thêm sản phẩm vào giỏ hàng.");
+  } catch {
+    notifyError("Chưa thể thêm vào giỏ. Vui lòng thử lại.");
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function scheduleMessageRender() {
@@ -471,7 +534,10 @@ function renderMessage(message) {
       ${isUser ? "" : `<div class="nl-chatbot-message-avatar">${avatarImage()}</div>`}
       <div class="nl-chatbot-bubble">
         <div class="nl-chatbot-text">${escapeHtml(message.text)}</div>
-        ${renderProducts(message.products)}
+        ${renderProducts(message.products, message.id, message.mixMatchUrl)}
+        ${renderSizeAdvice(message.sizeAdvice)}
+        ${message.missingProductGroups?.length ? `<div class="nl-chatbot-size-advice">Chưa tìm thấy mặt hàng phù hợp cho: ${escapeHtml(message.missingProductGroups.join(", "))}. Các sản phẩm bên dưới là kết quả thực tế cho những nhóm còn lại.</div>` : ""}
+        ${message.mixMatchUrl ? `<a class="nl-chatbot-mix-match" href="${escapeAttribute(message.mixMatchUrl)}">Mặc thử các món này trong Phòng phối đồ <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>` : ""}
         ${renderVouchers(message.vouchers)}
         ${renderOrders(message.orders)}
         ${message.handoff ? '<a class="nl-chatbot-handoff" href="#support">Chuyển tới nhân viên hỗ trợ <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>' : ""}
@@ -482,24 +548,40 @@ function renderMessage(message) {
   `;
 }
 
-function renderProducts(products = []) {
+function renderProducts(products = [], messageId = "", mixMatchUrl = "") {
   if (!Array.isArray(products) || !products.length) return "";
   return `<div class="nl-chatbot-products">${products.slice(0, 5).map((product) => {
-    const price = Number(product.finalPrice || product.salePrice || product.price || 0);
+    const chosenVariant = (product.variants || []).find((variant) => String(variant.id) === String(product.selectedVariantId)) || null;
+    const price = Number(chosenVariant?.finalPrice || product.finalPrice || product.salePrice || product.price || 0);
+    const stock = Math.max(0, Number(chosenVariant?.stock ?? product.stock ?? 0));
     const attrs = product.productAttributes && typeof product.productAttributes === "object" ? product.productAttributes : {};
     const detail = [product.categoryName, attrs.color || attrs.mau, attrs.size || attrs.kich_thuoc].filter(Boolean).join(" · ");
+    const variants = (product.variants || []).filter((variant) => variant.status === "active");
+    const availableVariants = variants.filter((variant) => Number(variant.stock) > 0);
+    const selectedVariantId = product.selectedVariantId || (availableVariants.length === 1 ? String(availableVariants[0].id) : "");
     return `
       <div class="nl-chatbot-product">
         <img src="${escapeAttribute(resolveImageUrl(product.thumbnailUrl))}" alt="${escapeAttribute(product.name || "Sản phẩm")}">
         <div>
           <strong>${escapeHtml(product.name || "Sản phẩm")}</strong>
-          <span>${escapeHtml(formatCurrency(price))} · ${Number(product.stock || 0) > 0 ? `Còn ${Number(product.stock)} sản phẩm` : "Hết hàng"}</span>
+          <span class="nl-chatbot-product-price">${escapeHtml(formatCurrency(price))} · ${stock > 0 ? `Còn ${stock} sản phẩm` : "Hết hàng"}</span>
           ${detail ? `<span>${escapeHtml(detail)}</span>` : ""}
+          ${product.hasVariants ? `<label class="nl-chatbot-variant-picker"><span>Màu / kích thước</span><select data-chatbot-variant="${escapeAttribute(product.id)}" data-chatbot-message="${escapeAttribute(messageId)}" aria-label="Chọn biến thể cho ${escapeAttribute(product.name)}"><option value="">Chọn biến thể còn hàng</option>${availableVariants.map((variant) => `<option value="${escapeAttribute(variant.id)}" ${String(variant.id) === String(selectedVariantId) ? "selected" : ""}>${escapeHtml([variant.color, variant.size].filter(Boolean).join(" · ") || variant.sku)} · ${escapeHtml(formatCurrency(variant.finalPrice))} · còn ${Number(variant.stock)}</option>`).join("")}</select></label>` : ""}
           <a href="#product-detail/${encodeURIComponent(product.id)}">Xem sản phẩm</a>
+          ${product.hasVariants && !availableVariants.length || !product.hasVariants && Number(product.stock) <= 0 ? `<small class="nl-chatbot-product-unavailable">Hiện sản phẩm đã hết hàng.</small>` : `<button class="nl-chatbot-add-cart" type="button" data-chatbot-add-cart="${escapeAttribute(product.id)}" data-chatbot-message="${escapeAttribute(messageId)}">Thêm vào giỏ</button>`}
+          <a class="nl-chatbot-try-on" href="#mix-match?products=${encodeURIComponent(product.id)}">Thử phối món này</a>
         </div>
       </div>
     `;
   }).join("")}</div>`;
+}
+
+function renderSizeAdvice(advice) {
+  if (!advice) return "";
+  if (advice.message) return `<div class="nl-chatbot-size-advice">${escapeHtml(advice.message)}</div>`;
+  const results = Array.isArray(advice.results) ? advice.results : [];
+  if (!results.length) return "";
+  return `<div class="nl-chatbot-size-advice"><strong>Đối chiếu size theo bảng của cửa hàng</strong>${results.map((item) => `<p><b>${escapeHtml(item.productName)}</b>: ${escapeHtml(item.recommendation?.size ? `Gợi ý size ${item.recommendation.size}` : item.message || item.reason || "Chưa có kết quả size được xác minh.")}</p>`).join("")}<small>Gợi ý dựa trên bảng size thực tế; nếu chưa có bảng, hệ thống không tự đoán.</small></div>`;
 }
 
 function renderVouchers(vouchers = []) {
@@ -571,9 +653,9 @@ function clearConversation() {
   conversationGeneration += 1;
   chatbotState.messages = [createMessage("bot", WELCOME_MESSAGE)];
   chatbotState.conversationId = `nl-chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  localStorage.setItem(CONVERSATION_KEY, chatbotState.conversationId);
+  localStorage.setItem(scopedStorageKey(CONVERSATION_KEY), chatbotState.conversationId);
   setSending(false);
-  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(scopedStorageKey(STORAGE_KEY));
   renderMessages();
   renderSuggestions(DEFAULT_SUGGESTIONS);
   persistMessages();
@@ -638,7 +720,7 @@ function createMessage(sender, text, extra = {}) {
 
 function loadMessages() {
   try {
-    const messages = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const messages = JSON.parse(localStorage.getItem(scopedStorageKey(STORAGE_KEY)) || "[]");
     return Array.isArray(messages) ? messages.slice(-MAX_MESSAGES) : [];
   } catch {
     return [];
@@ -646,7 +728,7 @@ function loadMessages() {
 }
 
 function persistMessages() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(chatbotState.messages.slice(-MAX_MESSAGES)));
+  localStorage.setItem(scopedStorageKey(STORAGE_KEY), JSON.stringify(chatbotState.messages.slice(-MAX_MESSAGES)));
 }
 
 function trimMessages() {
@@ -663,12 +745,22 @@ function setSending(value) {
 }
 
 function getConversationId() {
-  let id = localStorage.getItem(CONVERSATION_KEY);
+  const key = scopedStorageKey(CONVERSATION_KEY);
+  let id = localStorage.getItem(key);
   if (!id) {
     id = `nl-chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    localStorage.setItem(CONVERSATION_KEY, id);
+    localStorage.setItem(key, id);
   }
   return id;
+}
+
+function scopedStorageKey(baseKey) {
+  let account = "guest";
+  try {
+    const user = customerAuth.getUser?.();
+    if (customerAuth.isAuthenticated?.() && user?.id != null) account = `customer-${String(user.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80)}`;
+  } catch {}
+  return `${baseKey}:${account}`;
 }
 
 function avatarImage() {

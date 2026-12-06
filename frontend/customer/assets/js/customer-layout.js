@@ -133,7 +133,7 @@ function bindProductDetailPrefetch() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261205-chat-drag-blue-v3");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261206-chatbot-relevance-v1");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
@@ -1078,7 +1078,7 @@ function renderRoute() {
     if (route === "mix-match") {
       currentRoute = route;
       const routeGeneration = customerRouteGeneration;
-      void import("../../mix-match/mix-match.js?v=20261206-premium-fitting-room-v1")
+      void import("../../mix-match/mix-match.js?v=20261206-chatbot-relevance-v1")
         .then(({ renderMixMatchPage }) => {
           if (routeGeneration !== customerRouteGeneration || currentRoute !== "mix-match") return;
           return renderMixMatchPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);

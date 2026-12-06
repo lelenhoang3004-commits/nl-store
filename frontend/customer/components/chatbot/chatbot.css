@@ -357,6 +357,72 @@
   text-decoration: none;
 }
 
+.nl-chatbot-variant-picker {
+  display: grid;
+  gap: 4px;
+  margin-top: 7px;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.nl-chatbot-variant-picker select {
+  width: 100%;
+  min-height: 32px;
+  border: 1px solid #d5e0f2;
+  border-radius: 8px;
+  padding: 5px 7px;
+  color: #1e293b;
+  background: #f8fbff;
+  font: inherit;
+  font-size: 10px;
+}
+
+.nl-chatbot-add-cart,
+.nl-chatbot-try-on,
+.nl-chatbot-mix-match {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  margin: 6px 5px 0 0;
+  border: 1px solid #c6d8ff;
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nl-chatbot-add-cart:hover,
+.nl-chatbot-try-on:hover,
+.nl-chatbot-mix-match:hover {
+  border-color: #2563eb;
+  background: #e3edff;
+}
+
+.nl-chatbot-product-unavailable,
+.nl-chatbot-size-advice {
+  display: block;
+  margin-top: 7px;
+  border: 1px solid #f2d79d;
+  border-radius: 9px;
+  padding: 8px;
+  color: #855600;
+  background: #fff9e9;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.nl-chatbot-size-advice p { margin: 6px 0 0; }
+.nl-chatbot-size-advice small { display: block; margin-top: 6px; color: #64748b; }
+.nl-chatbot-mix-match { margin-top: 9px; }
+
 .nl-chatbot-suggestions,
 .nl-chatbot-quick {
   min-width: 0;

@@ -119,3 +119,100 @@ test("chatbot returns active vouchers from repository data", async () => {
   assert.equal(result.vouchers.length, 1);
   assert.equal(result.vouchers[0].code, "SALE10");
 });
+
+test("searches each product group independently for a multi-item Vietnamese shopping request", async () => {
+  const searches = [];
+  const products = [
+    { id: 1, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 10 },
+    { id: 2, name: "Quần jean nam", categoryName: "Quần nam", price: 299000, finalPrice: 299000, stock: 8 },
+    { id: 3, name: "Đồng hồ", categoryName: "Phụ kiện", price: 599000, finalPrice: 599000, stock: 5 }
+  ];
+  const service = new ChatbotService({
+    searchProducts: async (criteria) => {
+      searches.push(criteria);
+      const terms = criteria.keywordGroups[0].join(" ").toLowerCase();
+      return [terms.includes("thun") ? products[0] : terms.includes("jean") ? products[1] : products[2]];
+    },
+    getActiveProductSamples: async () => [],
+    getRecentOrdersByCustomer: async () => []
+  });
+
+  const result = await service.replyToMessage({
+    message: "Tôi cao 1m61, nặng 49kg, muốn mua áo thun, quần jeans và đồng hồ",
+    user: null
+  });
+
+  assert.equal(searches.length, 3);
+  assert.deepEqual(result.products.map((product) => product.id), [1, 2, 3]);
+  assert.equal(result.searchOutcome, "matched");
+  assert.doesNotMatch(result.reply, /1m61|49kg/);
+});
+
+test("product lookup errors are reported as unavailable and not as an empty catalog", async () => {
+  const service = new ChatbotService({
+    searchProducts: async () => { throw new Error("TiDB unavailable"); },
+    getActiveProductSamples: async () => [],
+    getRecentOrdersByCustomer: async () => []
+  });
+  const result = await service.replyToMessage({ message: "Tìm áo thun", user: null });
+  assert.equal(result.searchOutcome, "temporarily_unavailable");
+  assert.match(result.reply, /tạm thời gặp sự cố/);
+  assert.doesNotMatch(result.reply, /chưa tìm thấy sản phẩm/);
+});
+
+test("chatbot reuses prior categories and derives a cheaper-than-previous price ceiling", async () => {
+  let query;
+  const service = new ChatbotService({
+    searchProducts: async (criteria) => { query = criteria; return sampleProducts; },
+    getActiveProductSamples: async () => sampleProducts,
+    getRecentOrdersByCustomer: async () => []
+  });
+  await service.replyToMessage({
+    message: "Có sản phẩm nào rẻ hơn không?",
+    history: [
+      { role: "user", text: "Tìm áo thun" },
+      { role: "assistant", text: "Đây là sản phẩm phù hợp", productIds: [1], productPrices: [450000] }
+    ],
+    user: null
+  });
+  assert.equal(query.priceMax, 449999);
+  assert.ok(query.keywordGroups.some((group) => group.includes("áo thun")));
+});
+
+test("size questions use a real configured chart and in-stock variants locally", async () => {
+  const product = { id: 21, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 3 };
+  const service = new ChatbotService({
+    searchProducts: async () => [product], getActiveProductSamples: async () => [product], getRecentOrdersByCustomer: async () => [],
+    getActiveProductsByIds: async () => [product]
+  }, {
+    sizeAssistantRepository: {
+      findChartForProduct: async () => ({ gender: "male", measurementType: "body", rows: [{ size: "M", body: { height: { min: 150, max: 170 }, weight: { min: 45, max: 58 } } }] }),
+      listProductVariants: async () => [{ id: 99, size: "M", color: "Trắng", stock: 2, status: "active" }]
+    },
+    variantRepository: null
+  });
+
+  const result = await service.replyToMessage({ message: "Tôi cao 1m61, nặng 49kg, muốn biết áo thun mặc size nào?" });
+  assert.equal(result.sizeAdvice.status, "available");
+  assert.equal(result.sizeAdvice.results[0].recommendation.size, "M");
+  assert.doesNotMatch(JSON.stringify(result), /1m61|49kg/);
+});
+
+test("requested variant color is matched from real variant records, not product-name text", async () => {
+  const product = { id: 22, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 6 };
+  const service = new ChatbotService({
+    searchProducts: async () => [product], getActiveProductSamples: async () => [product], getRecentOrdersByCustomer: async () => []
+  }, {
+    variantRepository: {
+      findByProductIds: async () => new Map([[22, [
+        { id: 1, sku: "WHITE-M", size: "M", color: "Trắng", price: 120000, stock: 3, status: "active" },
+        { id: 2, sku: "BLACK-M", size: "M", color: "Đen", price: 120000, stock: 3, status: "active" }
+      ]]])
+    }
+  });
+  const result = await service.replyToMessage({ message: "Tìm áo thun màu trắng" });
+  assert.equal(result.products.length, 1);
+  assert.equal(result.products[0].variants.length, 1);
+  assert.equal(result.products[0].variants[0].color, "Trắng");
+  assert.equal(result.products[0].stock, 3);
+});

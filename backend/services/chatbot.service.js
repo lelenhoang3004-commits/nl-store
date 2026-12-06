@@ -1,5 +1,9 @@
 import { ChatbotRepository } from "../repositories/chatbot.repository.js";
+import { SizeAssistantRepository } from "../repositories/size-assistant.repository.js";
+import { ProductVariantRepository } from "../repositories/product-variant.repository.js";
 import { AUTH_ROLES } from "../config/auth.config.js";
+import { extractShoppingContext, normalizeChatText, parseBodyMeasurements } from "../utils/chatbot-language.util.js";
+import { recommendSize } from "../utils/size-assistant.util.js";
 
 const DEFAULT_SUGGESTIONS = ["Tìm sản phẩm", "Sản phẩm mới", "Sản phẩm bán chạy", "Voucher hiện có", "Kiểm tra đơn hàng", "Phí vận chuyển", "Thanh toán", "Đổi trả"];
 const FALLBACK_REPLY = "Mình chưa hiểu thật chính xác ý bạn. Bạn có thể hỏi về sản phẩm, voucher, đơn hàng, thanh toán, vận chuyển, đổi trả, bảo hành, tài khoản hoặc liên hệ hỗ trợ nhé.";
@@ -61,15 +65,19 @@ const INTENT_KEYWORDS = Object.freeze({
 });
 
 export class ChatbotService {
-  constructor(repository = new ChatbotRepository()) {
+  constructor(repository = new ChatbotRepository(), { sizeAssistantRepository, variantRepository } = {}) {
     this.repository = repository;
+    const databaseBacked = repository instanceof ChatbotRepository;
+    this.sizeAssistantRepository = sizeAssistantRepository || (databaseBacked ? new SizeAssistantRepository() : null);
+    this.variantRepository = variantRepository || (databaseBacked ? new ProductVariantRepository() : null);
   }
 
-  async replyToMessage({ message, user }) {
+  async replyToMessage({ message, user, history = [] }) {
     const cleanMessage = normalizeMessage(message);
     if (!cleanMessage) return this.createResponse("Bạn vui lòng nhập nội dung cần hỗ trợ nhé.", [], defaultSuggestions());
 
     const normalized = normalizeVietnamese(cleanMessage);
+    const shoppingContext = extractShoppingContext(cleanMessage, history);
     const intent = detectIntent(normalized);
 
     if (intent === "unsafe_order_request") return this.createResponse("Mình không thể hiển thị đơn hàng của tài khoản khác. Bạn chỉ có thể xem đơn hàng của chính tài khoản đang đăng nhập.", [], ["Kiểm tra đơn hàng", "Liên hệ hỗ trợ"]);
@@ -77,32 +85,130 @@ export class ChatbotService {
     if (intent === "vouchers") return this.handleVouchers();
     if (intent === "best_sellers") return this.handleProductList("best_sellers", cleanMessage);
     if (intent === "new_products") return this.handleProductList("new_products", cleanMessage);
-    if (intent === "products") return this.handleProductList("products", cleanMessage);
+    if (intent === "products" || shoppingContext.asksProducts || shoppingContext.groups.length || shoppingContext.previousProductIds.length) {
+      return this.handleProductList("products", cleanMessage, history, shoppingContext);
+    }
     if (FAQ[intent]) return this.createResponse(FAQ[intent].reply, [], FAQ[intent].suggestions);
 
     return this.createResponse(FALLBACK_REPLY, [], suggestNearQuestions(normalized));
   }
 
-  async handleProductList(intent, message) {
-    const criteria = extractProductCriteria(message);
+  async handleProductList(intent, message, history = [], context = extractShoppingContext(message, history)) {
+    const criteria = extractProductCriteria(message, context);
     let products = [];
+    let missingProductGroups = [];
     try {
       if (intent === "best_sellers") products = await this.repository.getBestSellingProducts(5);
       else if (intent === "new_products") products = await this.repository.getNewProducts(5);
+      else if (context.previousProductIds.length && context.outfitRequest && this.repository.getActiveProductsByIds) {
+        products = await this.repository.getActiveProductsByIds(context.previousProductIds);
+      }
+      else if (criteria.keywordGroups.length > 1) {
+        const perGroupLimit = Math.max(1, Math.floor(5 / Math.min(criteria.keywordGroups.length, 5)));
+        const groupResults = await Promise.all(criteria.keywordGroups.slice(0, 5).map(async (keywordGroup, index) => ({
+          group: context.groups[index],
+          products: await this.repository.searchProducts({ ...criteria, keywordGroups: [keywordGroup], limit: perGroupLimit })
+        })));
+        missingProductGroups = groupResults.filter((entry) => !entry.products.length).map((entry) => entry.group?.label).filter(Boolean);
+        products = [...new Map(groupResults.flatMap((entry) => entry.products).map((product) => [Number(product.id), product])).values()].slice(0, 5);
+      }
       else if (criteria.hasCriteria) products = await this.repository.searchProducts(criteria);
       else products = await this.repository.getActiveProductSamples(5);
     } catch {
-      return this.createResponse(TEMPORARY_ERROR_REPLY, [], defaultSuggestions());
+      return { ...this.createResponse(TEMPORARY_ERROR_REPLY, [], defaultSuggestions()), searchOutcome: "temporarily_unavailable" };
     }
 
-    if (!products.length) return this.createResponse("Mình chưa tìm thấy sản phẩm phù hợp. Bạn thử nói rõ hơn tên sản phẩm, danh mục, màu, size hoặc khoảng giá nhé.", [], ["Áo khoác", "Quần jeans", "Phụ kiện", "Sản phẩm mới"]);
+    if (products.length && this.variantRepository?.findByProductIds) {
+      try {
+        const variantsByProduct = await this.variantRepository.findByProductIds(products.map((product) => product.id));
+        products = products.map((product) => {
+          const allVariants = variantsByProduct.get(Number(product.id)) || [];
+          const variants = allVariants.filter((variant) => variant.status === "active").map((variant) => ({
+            id: variant.id,
+            sku: variant.sku,
+            size: variant.size,
+            color: variant.color,
+            colorCode: variant.colorCode,
+            imageUrl: variant.imageUrl,
+            price: Number(variant.price || product.price || 0),
+            salePrice: Number(variant.salePrice || product.salePrice || 0) || null,
+            finalPrice: Number(variant.salePrice || variant.price || product.finalPrice || product.price || 0),
+            stock: Math.max(0, Number(variant.stock || 0)),
+            status: variant.status
+          }));
+          const matching = variants.filter((variant) => variantMatches(variant, context));
+          const hasVariantFilters = Boolean(context.color || context.size);
+          return {
+            ...product,
+            variants: hasVariantFilters ? matching : variants,
+            hasVariants: allVariants.length > 0,
+            stock: allVariants.length
+              ? (hasVariantFilters ? matching : variants).reduce((sum, variant) => sum + variant.stock, 0)
+              : Number(product.stock || 0),
+            variantLookupCompleted: true
+          };
+        });
+        if (context.color || context.size) {
+          products = products.filter((product) => {
+            if (product.hasVariants) return product.variants?.length > 0;
+            const attributes = product.productAttributes || {};
+            const color = normalizeVietnamese(attributes.color || attributes.mau || "");
+            const size = normalizeVietnamese(attributes.size || attributes.kich_thuoc || "");
+            return (!context.color || color.includes(context.color)) && (!context.size || size === context.size);
+          });
+        }
+      } catch {
+        return { ...this.createResponse(TEMPORARY_ERROR_REPLY, [], defaultSuggestions()), searchOutcome: "temporarily_unavailable" };
+      }
+    }
+
+    if (!products.length) {
+      const empty = this.createResponse("Mình chưa tìm thấy sản phẩm phù hợp trong catalog hiện tại. Bạn có thể thử tên khác hoặc xem toàn bộ sản phẩm nhé.", [], ["Áo thun", "Quần jeans", "Phụ kiện", "Sản phẩm mới"]);
+      return { ...empty, searchOutcome: "no_matches", missingProductGroups: context.groups.map((group) => group.label) };
+    }
 
     const replies = {
       best_sellers: "Đây là một số sản phẩm bán chạy của N&L Store.",
       new_products: "Đây là một số sản phẩm mới của N&L Store.",
-      products: criteria.hasCriteria ? `Mình tìm thấy ${products.length} sản phẩm phù hợp nhất với nhu cầu của bạn.` : "Đây là một số sản phẩm nổi bật N&L Store đang bán."
+      products: context.outfitRequest && context.previousProductIds.length
+        ? "Mình đã lấy lại các món còn đang được bán trong gợi ý trước để bạn thử phối."
+        : criteria.hasCriteria ? `Mình tìm thấy ${products.length} sản phẩm phù hợp với nhu cầu của bạn.` : "Đây là một số sản phẩm nổi bật N&L Store đang bán."
     };
-    return this.createResponse(replies[intent] || replies.products, products, ["Voucher hiện có", "Tư vấn size", "Phí vận chuyển", "Sản phẩm bán chạy"]);
+    const result = this.createResponse(replies[intent] || replies.products, products, ["Voucher hiện có", "Tư vấn size", "Phí vận chuyển", "Sản phẩm bán chạy"]);
+    result.searchOutcome = "matched";
+    result.missingProductGroups = missingProductGroups;
+    result.mixMatchUrl = context.outfitRequest ? buildMixMatchUrl(products) : null;
+    if (context.asksSize) result.sizeAdvice = await this.getLocalSizeAdvice(products, context);
+    return result;
+  }
+
+  async getLocalSizeAdvice(products, context) {
+    const measurements = parseBodyMeasurements(context.normalizedConversation || "");
+    if (!measurements.height && !measurements.weight) {
+      return { status: "insufficient_data", message: "Bạn có thể lưu hồ sơ kích thước trong tài khoản; mình chưa thấy chiều cao hoặc cân nặng trong cuộc trò chuyện này." };
+    }
+    const clothing = products.filter((product) => /ao|quan|vay|dam|shirt|pants|jean|denim/i.test(normalizeVietnamese(`${product.name || ""} ${product.categoryName || ""}`))).slice(0, 4);
+    if (!clothing.length) return { status: "not_applicable", message: "Số đo đã được giữ trong phiên này. Mình đang tìm sản phẩm trước; số đo không được gửi sang Gemini." };
+    if (!this.sizeAssistantRepository) return { status: "unavailable", message: "Chưa thể tra bảng size đã xác minh lúc này. Mình vẫn hiển thị sản phẩm phù hợp; bạn có thể mở chi tiết sản phẩm để xem bảng size." };
+    const results = [];
+    for (const product of clothing) {
+      try {
+        const chart = await this.sizeAssistantRepository.findChartForProduct(product.id, context.gender || "unisex");
+        if (!chart) {
+          results.push({ productId: product.id, productName: product.name, status: "unavailable", message: "Sản phẩm chưa có bảng size được cửa hàng xác minh." });
+          continue;
+        }
+        const variants = await this.sizeAssistantRepository.listProductVariants(product.id);
+        const recommendation = recommendSize({
+          profile: { gender: context.gender || "unisex", fitPreference: "regular", measurements },
+          chart, variants, color: context.color
+        });
+        results.push({ productId: product.id, productName: product.name, ...recommendation });
+      } catch {
+        results.push({ productId: product.id, productName: product.name, status: "unavailable", message: "Chưa thể đối chiếu bảng size sản phẩm lúc này." });
+      }
+    }
+    return { status: results.some((item) => item.status === "recommended") ? "available" : "unavailable", results };
   }
 
   async handleVouchers() {
@@ -138,7 +244,7 @@ function normalizeMessage(value) {
 }
 
 function normalizeVietnamese(value) {
-  return normalizeMessage(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+  return normalizeChatText(normalizeMessage(value));
 }
 
 function detectIntent(normalized) {
@@ -157,26 +263,50 @@ function matchesKeyword(normalized, keyword) {
   return normalized.includes(value);
 }
 
-function extractProductCriteria(message) {
+function extractProductCriteria(message, context = extractShoppingContext(message)) {
   const normalized = normalizeVietnamese(message);
   const colors = ["den", "trang", "hong", "do", "xanh", "vang", "be", "nau", "xam", "kem", "tim"];
-  const categories = ["ao nam", "ao nu", "ao khoac", "ao len", "quan jeans", "chan vay", "tui xach", "dong ho", "kinh mat", "trang suc", "mu non", "phu kien", "ao", "quan", "vay", "dam", "tui", "giay"];
   const sizes = ["xs", "s", "m", "l", "xl", "xxl", "2xl", "3xl", "free size", "freesize"];
-  const priceMax = extractPriceMax(normalized);
-  const priceMin = extractPriceMin(normalized);
+  const priceMax = context.priceMax ?? extractPriceMax(normalized);
+  const priceMin = context.priceMin ?? extractPriceMin(normalized);
+  const keywordGroups = context.keywordGroups || [];
+  const requiredKeywords = keywordGroups.length ? [] : extractFreeSearchTerms(normalized);
   const keywords = [];
-  categories.forEach((item) => { if (normalized.includes(item)) keywords.push(item); });
-  const color = colors.find((item) => {
+  let color = context.color || colors.find((item) => {
     const explicitColor = new RegExp(`\\bmau\\s+${item}\\b`).test(normalized);
     const colorAfterProduct = new RegExp(`\\b(?:ao|quan|vay|dam|tui|giay|hoodie|ao khoac|ao len)\\s+(?:mau\\s+)?${item}\\b`).test(normalized);
     return explicitColor || colorAfterProduct;
   }) || "";
   const size = sizes.find((item) => new RegExp(`\\b${item}\\b`, "i").test(normalized)) || "";
-  if (/(gia|bao nhieu|ton kho|con hang|het hang)/.test(normalized) && !keywords.length) {
+  if (/(gia|bao nhieu|ton kho|con hang|het hang)/.test(normalized) && !keywordGroups.length) {
     const descriptiveWords = normalized.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((word) => word.length >= 3 && !["gia", "bao", "nhieu", "hang", "ton", "kho", "con", "het"].includes(word));
-    keywords.push(...descriptiveWords.slice(0, 4));
+    if (descriptiveWords.length) keywordGroups.push(descriptiveWords.slice(0, 4));
   }
-  return { keywords: [...new Set(keywords)].slice(0, 5), color, size, priceMin, priceMax, hasCriteria: Boolean(keywords.length || color || size || priceMin || priceMax) };
+  if (colors.includes(color)) color = color === "xanh" ? "" : color;
+  return { keywords: [], keywordGroups, requiredKeywords, color: "", size: "", priceMin, priceMax, limit: 5, hasCriteria: Boolean(keywordGroups.length || requiredKeywords.length || color || size || priceMin || priceMax) };
+}
+
+function buildMixMatchUrl(products = []) {
+  const ids = [...new Set(products.map((product) => Number(product.id)).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 5);
+  return ids.length ? `#mix-match?products=${ids.join(",")}` : null;
+}
+
+function variantMatches(variant, context) {
+  if (variant.status !== "active") return false;
+  const color = normalizeVietnamese(variant.color || "");
+  const size = normalizeVietnamese(variant.size || "");
+  return (!context.color || color.includes(context.color)) && (!context.size || size === context.size);
+}
+
+function extractFreeSearchTerms(normalized) {
+  const stopWords = new Set([
+    "toi", "minh", "muon", "can", "tim", "mua", "cho", "shop", "nha", "voi", "giup", "ban", "co", "nao", "dang", "san", "pham", "mat", "hang", "loai", "gia", "bao", "nhieu", "duoi", "tren", "da", "con", "ton", "kho", "mau", "size", "kich", "thuoc", "re", "hon", "thich", "xem", "phu", "hop", "gi", "khong", "nhung", "hien", "nay", "tat", "ca", "hay", "moi", "nhat", "nhe", "khach", "website"
+  ]);
+  return normalized
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:cm|kg|mm|m|k|trieu|tr|nghin|ngan|dong|vnd)?\b/g, " ")
+    .split(/\s+/)
+    .filter((word) => word.length >= 2 && !stopWords.has(word))
+    .slice(0, 6);
 }
 
 function extractPriceMax(normalized) {

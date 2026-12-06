@@ -25,7 +25,12 @@ test("chatbot stream sends text deltas and structured product cards as SSE", asy
       onDelta("Áo thun ");
       onDelta("xanh");
       assert.equal(typeof onReplace, "function");
-      return { reply: "Áo thun xanh", products: [{ id: 7 }], orders: [], vouchers: [], suggestions: ["Tư vấn size"], handoffAvailable: false, aiUsed: true, model: "gemini-3.5-flash-lite" };
+      return {
+        reply: "Áo thun xanh", products: [{ id: 7 }], orders: [], vouchers: [],
+        sizeAdvice: { status: "unavailable" }, mixMatchUrl: "#mix-match?products=7",
+        searchOutcome: "matched", missingProductGroups: ["đồng hồ"],
+        suggestions: ["Tư vấn size"], handoffAvailable: false, aiUsed: true, model: "gemini-3.5-flash-lite"
+      };
     }
   };
   const controller = new ChatbotController(service);
@@ -39,6 +44,9 @@ test("chatbot stream sends text deltas and structured product cards as SSE", asy
   assert.match(response.frames[1], /event: delta/);
   assert.match(response.frames[2], /event: final/);
   assert.match(response.frames[2], /"products":\[\{"id":7\}\]/);
+  assert.match(response.frames[2], /"searchOutcome":"matched"/);
+  assert.match(response.frames[2], /"mixMatchUrl":"#mix-match\?products=7"/);
+  assert.match(response.frames[2], /"missingProductGroups":\["đồng hồ"\]/);
   assert.equal(response.writableEnded, true);
 });
 

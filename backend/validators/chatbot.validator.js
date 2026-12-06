@@ -25,10 +25,16 @@ export function validateChatbotMessageRequest({ body }) {
   if (history !== undefined && !Array.isArray(history)) {
     errors.push(createValidationError("history", "History must be a list.", VALIDATION_LOCATIONS.BODY, "INVALID_TYPE"));
   } else if (Array.isArray(history)) {
-    if (history.length > 8) errors.push(createValidationError("history", "History may contain at most 8 messages.", VALIDATION_LOCATIONS.BODY, "MAX_LENGTH"));
-    history.slice(0, 8).forEach((entry, index) => {
+    if (history.length > 20) errors.push(createValidationError("history", "History may contain at most 20 messages.", VALIDATION_LOCATIONS.BODY, "MAX_LENGTH"));
+    history.slice(0, 20).forEach((entry, index) => {
       if (!entry || !["user", "assistant", "model"].includes(entry.role) || typeof entry.text !== "string" || entry.text.length > 1200) {
         errors.push(createValidationError(`history.${index}`, "History entry is invalid.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+      }
+      if (entry?.productIds !== undefined && (!Array.isArray(entry.productIds) || entry.productIds.length > 5 || entry.productIds.some((id) => !Number.isSafeInteger(Number(id)) || Number(id) < 1))) {
+        errors.push(createValidationError(`history.${index}.productIds`, "Product references are invalid.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
+      }
+      if (entry?.productPrices !== undefined && (!Array.isArray(entry.productPrices) || entry.productPrices.length > 5 || entry.productPrices.some((price) => !Number.isFinite(Number(price)) || Number(price) < 0))) {
+        errors.push(createValidationError(`history.${index}.productPrices`, "Product price references are invalid.", VALIDATION_LOCATIONS.BODY, "INVALID_VALUE"));
       }
     });
   }

@@ -79,6 +79,7 @@ export async function renderMixMatchPage(root, signal = null) {
     renderCatalog(state);
     renderCollections(state);
     await loadSharedOutfit(state);
+    await loadRequestedProducts(state);
     await loadRequestedCollection(state);
     renderBoard(state);
   } catch (error) {
@@ -1074,6 +1075,36 @@ async function loadRequestedCollection(state) {
   const contentKey = query.get("collection");
   const lookKey = query.get("lookKey");
   if (contentKey && lookKey) await useCuratedLook(state, contentKey, lookKey);
+}
+
+async function loadRequestedProducts(state) {
+  const query = new URLSearchParams(String(window.location.hash.split("?")[1] || ""));
+  const rawIds = query.get("products");
+  if (!rawIds) return;
+  const ids = [...new Set(rawIds.split(",").map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 5);
+  if (!ids.length) return;
+  const selected = [];
+  for (const id of ids) {
+    const product = await getProduct(state, id);
+    if (!product || selected.some((item) => item.product.id === product.id)) continue;
+    const variant = [...(product.variants || [])]
+      .filter((item) => item.status === "active" && Number(item.stock) > 0)
+      .sort((left, right) => effectiveVariantPrice(left, product) - effectiveVariantPrice(right, product))[0] || null;
+    if (product.variants.length && !variant) continue;
+    if (!product.variants.length && Number(product.stock) <= 0) continue;
+    selected.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
+  }
+  if (!selected.length) {
+    setStatus(state, "Các sản phẩm trong gợi ý hiện không còn biến thể có thể phối.");
+    return;
+  }
+  pushUndoState(state);
+  state.items = selected;
+  state.replacingIndex = null;
+  const gender = query.get("gender");
+  if (gender === "female" || gender === "male") state.gender = gender;
+  renderBoard(state);
+  setStatus(state, `Đã chuyển ${selected.length} sản phẩm còn hàng vào phòng phối đồ.`);
 }
 
 async function getProduct(state, productId) {

@@ -21,17 +21,28 @@ const PRODUCT_COLUMNS = `
 `;
 
 export class ChatbotRepository extends BaseRepository {
-  async searchProducts({ keywords = [], color = "", size = "", priceMin = null, priceMax = null, limit = 5 } = {}) {
+  async searchProducts({ keywords = [], keywordGroups = [], requiredKeywords = [], color = "", size = "", priceMin = null, priceMax = null, limit = 5 } = {}) {
     const conditions = ["p.deleted_at IS NULL", "p.status = 'active'"];
     const params = [];
     const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "p.tags", "p.short_description", "p.description", "c.name", "c.slug"];
 
-    const allKeywords = [...keywords, color, size].map((item) => String(item || "").trim()).filter(Boolean).slice(0, 8);
-    if (allKeywords.length) {
-      conditions.push(`(${allKeywords.map(() => `(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`).join(" AND ")})`);
-      allKeywords.forEach((keyword) => {
-        searchableColumns.forEach(() => params.push(`%${keyword}%`));
-      });
+    const groups = [
+      ...(Array.isArray(keywordGroups) ? keywordGroups : []),
+      ...(keywords.length ? [keywords] : [])
+    ].map((group) => [...new Set((Array.isArray(group) ? group : [group]).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 12))
+      .filter((group) => group.length).slice(0, 5);
+    if (groups.length) {
+      const groupConditions = groups.map((group) => `(${group.map(() => `(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`).join(" OR ")})`);
+      conditions.push(`(${groupConditions.join(" OR ")})`);
+      groups.forEach((group) => group.forEach((keyword) => searchableColumns.forEach(() => params.push(`%${keyword}%`))));
+    }
+    for (const term of [...new Set((Array.isArray(requiredKeywords) ? requiredKeywords : []).map((item) => String(item || "").trim()).filter(Boolean))].slice(0, 6)) {
+      conditions.push(`(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`);
+      searchableColumns.forEach(() => params.push(`%${term}%`));
+    }
+    for (const term of [color, size].map((item) => String(item || "").trim()).filter(Boolean).slice(0, 2)) {
+      conditions.push(`(${searchableColumns.map((column) => `${column} LIKE ?`).join(" OR ")})`);
+      searchableColumns.forEach(() => params.push(`%${term}%`));
     }
 
     if (Number.isFinite(Number(priceMax)) && Number(priceMax) > 0) {
@@ -57,6 +68,20 @@ export class ChatbotRepository extends BaseRepository {
       params
     );
 
+    return rows.map(mapProduct);
+  }
+
+  async getActiveProductsByIds(ids = []) {
+    const productIds = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 5);
+    if (!productIds.length) return [];
+    const [rows] = await this.executeProductSelect(
+      `SELECT ${PRODUCT_COLUMNS}
+      FROM products p
+      LEFT JOIN categories c ON c.id = p.category_id AND c.deleted_at IS NULL
+      WHERE p.deleted_at IS NULL AND p.status = 'active' AND p.id IN (${productIds.map(() => "?").join(",")})
+      ORDER BY FIELD(p.id, ${productIds.map(() => "?").join(",")})`,
+      [...productIds, ...productIds]
+    );
     return rows.map(mapProduct);
   }
 

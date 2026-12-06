@@ -105,12 +105,50 @@ test("Gemini streams a grounded product answer and strips personal data before s
   assert.equal(result.products[0].stock, 4);
   assert.equal(deltas.join(""), result.reply);
   const serialized = JSON.stringify(request.contents);
-  assert.match(serialized, /\[email đã ẩn\]/);
-  assert.match(serialized, /\[số điện thoại đã ẩn\]/);
+  assert.doesNotMatch(serialized, /\[email đã ẩn\]|\[số điện thoại đã ẩn\]/);
   assert.doesNotMatch(serialized, /minh@example\.com|0912345678/);
   assert.doesNotMatch(serialized, /không gửi/);
   assert.equal(request.model, "gemini-3.5-flash-lite");
   assert.equal(request.config.store, false);
+});
+
+test("personal measurements in current and prior chat turns are removed before Gemini, including spaced height formats", async () => {
+  let request;
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    apiKey: "test-key", enabled: true, freeTierConfirmed: true,
+    usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async (parameters) => {
+      request = parameters;
+      return (async function* () { yield { text: "Mình đã tìm sản phẩm phù hợp." }; })();
+    })
+  });
+  await service.replyToMessage({
+    message: "Tôi cao 1m 61, nặng 49kg, muốn mua áo thun",
+    history: [{ role: "user", text: "toi cao 161cm nang 49kg" }],
+    user: null
+  });
+  const serialized = JSON.stringify(request.contents);
+  assert.doesNotMatch(serialized, /1m\s?61|161cm|49kg/);
+  assert.match(serialized, /áo thun/);
+  assert.match(serialized, /measurementsWereProvided\\":true/);
+  assert.match(serialized, /không hỏi khách lặp lại số đo/i);
+});
+
+test("size advice resolved locally bypasses Gemini so derived body data is never sent", async () => {
+  let generated = 0;
+  const fallback = makeFallback({
+    sizeAdvice: { status: "available", results: [{ productId: 1, recommendation: { size: "M" } }] }
+  });
+  const service = new GeminiChatbotService({
+    fallbackService: fallback, apiKey: "test-key", enabled: true, freeTierConfirmed: true,
+    usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async () => { generated += 1; return (async function* () { yield { text: "Không gửi số đo." }; })(); })
+  });
+  const result = await service.replyToMessage({ message: "Tôi cao 1m61 nặng 49kg mặc áo size nào?", user: null });
+  assert.equal(result.aiUsed, false);
+  assert.equal(generated, 0);
+  assert.equal(result.sizeAdvice.results[0].recommendation.size, "M");
 });
 
 test("order lookups stay in the authenticated backend and never reach Gemini", async () => {
@@ -227,7 +265,8 @@ test("redacts emails, phones, order references and addresses", () => {
 });
 
 test("redacts volunteered names, sizing measurements, birth dates, and Gemini keys", () => {
-  const result = redactPrivateText("Tôi tên là Nguyễn Văn A, tư vấn size giúp tôi cao 1m65 nặng 58kg, sinh ngày 01/02/2000; key AIza12345678901234567890123456789012345");
+  const fakeKey = `AIza${"1".repeat(36)}`;
+  const result = redactPrivateText(`Tôi tên là Nguyễn Văn A, tư vấn size giúp tôi cao 1m65 nặng 58kg, sinh ngày 01/02/2000; key ${fakeKey}`);
   assert.doesNotMatch(result, /Nguyễn Văn A|1m65|58kg|01\/02\/2000|AIza123/);
   assert.match(result, /tư vấn size/);
 });

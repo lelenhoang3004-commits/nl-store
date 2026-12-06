@@ -358,6 +358,49 @@ test("mobile chatbot avoids auto-focus, iOS input zoom, and keyboard overlap", a
   }
 });
 
+test("chatbot product cards show grounded variants and refresh price and stock on selection", async () => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() => sessionStorage.setItem("newsletterPopupClosed", "true"));
+    await page.route("https://nl-store.onrender.com/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/chatbot/message/stream")) {
+        const events = [
+          ["delta", { text: "Mình tìm thấy áo thun phù hợp." }],
+          ["final", {
+            products: [{
+              id: 501, name: "Áo thun nam basic", price: 150000, finalPrice: 150000, stock: 2,
+              thumbnailUrl: "/uploads/test-shirt.webp", hasVariants: true,
+              variants: [{ id: 901, sku: "SHIRT-WHITE-M", color: "Trắng", size: "M", finalPrice: 125000, stock: 2, status: "active" }]
+            }],
+            orders: [], vouchers: [], suggestions: [], handoffAvailable: false, aiUsed: false, model: null
+          }]
+        ];
+        const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+        return route.fulfill({ status: 200, contentType: "text/event-stream; charset=utf-8", body });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { token: "test-csrf" } }) });
+    });
+    await page.goto(`${server.baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    await page.locator("[data-chatbot-toggle]").click();
+    await page.locator("[data-chatbot-input]").fill("Tìm áo thun màu trắng");
+    await page.locator("[data-chatbot-send]").click();
+    await page.locator(".nl-chatbot-product").waitFor({ state: "visible" });
+
+    const card = page.locator(".nl-chatbot-product");
+    assert.match(await card.innerText(), /Áo thun nam basic/);
+    assert.match(await card.innerText(), /125\.000/);
+    assert.match(await card.innerText(), /còn 2/);
+    assert.equal(await card.locator("a.nl-chatbot-try-on").getAttribute("href"), "#mix-match?products=501");
+    await card.locator("select[data-chatbot-variant]").selectOption("901");
+    assert.match(await card.locator(".nl-chatbot-product-price").innerText(), /125\.000.*Còn 2/);
+    assert.equal(await card.locator("button[data-chatbot-add-cart]").count(), 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test("mobile checkout summary follows the shipping and payment form", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
