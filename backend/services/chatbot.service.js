@@ -103,11 +103,12 @@ export class ChatbotService {
       else if (context.previousProductIds.length && context.outfitRequest && this.repository.getActiveProductsByIds) {
         products = await this.repository.getActiveProductsByIds(context.previousProductIds);
       }
-      else if (criteria.keywordGroups.length > 1) {
+      else if (criteria.keywordGroups.length) {
         const perGroupLimit = Math.max(1, Math.floor(5 / Math.min(criteria.keywordGroups.length, 5)));
         const groupResults = await Promise.all(criteria.keywordGroups.slice(0, 5).map(async (keywordGroup, index) => ({
           group: context.groups[index],
-          products: await this.repository.searchProducts({ ...criteria, keywordGroups: [keywordGroup], limit: perGroupLimit })
+          products: (await this.repository.searchProducts({ ...criteria, keywordGroups: [keywordGroup], limit: perGroupLimit }))
+            .filter((product) => matchesRequestedProductGroup(product, context.groups[index]))
         })));
         missingProductGroups = groupResults.filter((entry) => !entry.products.length).map((entry) => entry.group?.label).filter(Boolean);
         products = [...new Map(groupResults.flatMap((entry) => entry.products).map((product) => [Number(product.id), product])).values()].slice(0, 5);
@@ -296,6 +297,20 @@ function variantMatches(variant, context) {
   const color = normalizeVietnamese(variant.color || "");
   const size = normalizeVietnamese(variant.size || "");
   return (!context.color || color.includes(context.color)) && (!context.size || size === context.size);
+}
+
+function matchesRequestedProductGroup(product, group) {
+  if (!group?.aliases?.length) return true;
+  const productIdentity = normalizeVietnamese([
+    product?.name,
+    product?.slug,
+    product?.categoryName,
+    product?.categorySlug
+  ].filter(Boolean).join(" "));
+  return group.aliases.some((alias) => {
+    const normalizedAlias = normalizeVietnamese(alias);
+    return normalizedAlias && productIdentity.includes(normalizedAlias);
+  });
 }
 
 function extractFreeSearchTerms(normalized) {

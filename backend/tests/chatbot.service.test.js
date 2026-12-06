@@ -125,13 +125,17 @@ test("searches each product group independently for a multi-item Vietnamese shop
   const products = [
     { id: 1, name: "Áo thun nam basic", categoryName: "Áo nam", price: 120000, finalPrice: 120000, stock: 10 },
     { id: 2, name: "Quần jean nam", categoryName: "Quần nam", price: 299000, finalPrice: 299000, stock: 8 },
-    { id: 3, name: "Đồng hồ", categoryName: "Phụ kiện", price: 599000, finalPrice: 599000, stock: 5 }
+    { id: 3, name: "Đồng hồ", categoryName: "Phụ kiện", price: 599000, finalPrice: 599000, stock: 5 },
+    { id: 4, name: "Áo hoodie cao cấp", categoryName: "Áo nam", price: 250000, finalPrice: 250000, stock: 4 },
+    { id: 5, name: "Mũ", categoryName: "Phụ kiện", price: 99000, finalPrice: 99000, stock: 3 }
   ];
   const service = new ChatbotService({
     searchProducts: async (criteria) => {
       searches.push(criteria);
       const terms = criteria.keywordGroups[0].join(" ").toLowerCase();
-      return [terms.includes("thun") ? products[0] : terms.includes("jean") ? products[1] : products[2]];
+      if (terms.includes("thun")) return [products[3], products[0]];
+      if (terms.includes("jean")) return [products[1]];
+      return [products[4], products[2]];
     },
     getActiveProductSamples: async () => [],
     getRecentOrdersByCustomer: async () => []
