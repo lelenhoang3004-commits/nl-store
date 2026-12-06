@@ -4,6 +4,7 @@ import { hasPermission } from "../permissions/access-control.js";
 import { PERMISSIONS } from "../permissions/permissions.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { rankShippersByArea } from "./shipping-area-match.js";
+import { generateShipperPassword } from "./shipping-password.js";
 
 const state = { tab: "orders", orders: [], shippers: [], assignmentShippers: [], assignmentShippersLoaded: false, pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
 let assignmentShippersPromise = null;
@@ -203,6 +204,21 @@ async function openShipperForm(root, shipper = null) {
   passwordToggle.setAttribute("aria-label", "Hiện mật khẩu"); passwordToggle.setAttribute("aria-pressed", "false");
   const passwordIcon = document.createElement("i"); passwordIcon.className = "fa-regular fa-eye"; passwordIcon.setAttribute("aria-hidden", "true");
   passwordToggle.append(passwordIcon); passwordInput.before(passwordWrap); passwordWrap.append(passwordInput, passwordToggle);
+  const passwordActions = document.createElement("div"); passwordActions.className = "shipping-password-actions";
+  passwordActions.innerHTML = '<button type="button" data-password-generate><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Tạo mật khẩu riêng</button><button type="button" data-password-copy><i class="fa-regular fa-copy" aria-hidden="true"></i> Sao chép</button><small data-password-help></small>';
+  passwordWrap.after(passwordActions);
+  const passwordHelp = passwordActions.querySelector("[data-password-help]");
+  const generatePassword = () => {
+    try { passwordInput.value = generateShipperPassword(); passwordHelp.textContent = "Mật khẩu ngẫu nhiên chỉ hiển thị trong biểu mẫu này. Hãy sao chép trước khi lưu."; }
+    catch (error) { passwordHelp.textContent = error.message; }
+  };
+  if (!editing) generatePassword();
+  passwordActions.querySelector("[data-password-generate]").addEventListener("click", generatePassword);
+  passwordActions.querySelector("[data-password-copy]").addEventListener("click", async () => {
+    if (!passwordInput.value) { passwordHelp.textContent = "Hãy tạo mật khẩu trước khi sao chép."; return; }
+    try { await navigator.clipboard.writeText(passwordInput.value); passwordHelp.textContent = "Đã sao chép. Hãy gửi riêng cho đúng nhân viên."; }
+    catch { passwordHelp.textContent = "Không sao chép được trên trình duyệt này. Hãy hiện mật khẩu và lưu an toàn."; }
+  });
   passwordToggle.addEventListener("click", () => {
     const showPassword = passwordInput.type === "password";
     passwordInput.type = showPassword ? "text" : "password";

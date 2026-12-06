@@ -54,7 +54,7 @@ const pages = {
   reports: lazyRoute(() => import("../reports/reports.js?v=20261204-business-analytics-v1"), "createReportsPage", "initReportsPage"),
   inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
   suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
-  shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261204-delivery-attempt-label-v1"), "createShippingPage", "initShippingPage"),
+  shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261206-shipper-password-security-v1"), "createShippingPage", "initShippingPage"),
   orders: lazyRoute(() => import("../orders/orders.js?v=20261206-cod-reconciliation-v1"), "createOrdersPage", "initOrdersPage"),
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),

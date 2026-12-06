@@ -92,9 +92,11 @@ export class ShippingRepository extends BaseRepository {
 
   async updateShipper(id, payload, connection) {
     const [result] = await connection.execute(
-      `UPDATE users SET full_name = ?, phone = ?, status = ?, password_hash = COALESCE(?, password_hash), updated_at = CURRENT_TIMESTAMP
+      `UPDATE users SET full_name = ?, phone = ?, status = ?, password_hash = COALESCE(?, password_hash),
+       refresh_token_hash = IF(?, NULL, refresh_token_hash), refresh_token_expires_at = IF(?, NULL, refresh_token_expires_at),
+       updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND role = 'SHIPPER' AND deleted_at IS NULL`,
-      [payload.fullName, payload.phone, payload.status, payload.passwordHash || null, id]
+      [payload.fullName, payload.phone, payload.status, payload.passwordHash || null, payload.passwordHash ? 1 : 0, payload.passwordHash ? 1 : 0, id]
     );
     if (Number(result.affectedRows || 0) !== 1) return false;
     await connection.execute(

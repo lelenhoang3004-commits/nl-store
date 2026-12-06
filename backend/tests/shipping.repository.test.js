@@ -113,7 +113,7 @@ test("customer tracking never exposes a generated ward placeholder phone number"
 test("legacy shipper updates that omit service areas do not erase existing coverage", async () => {
   const calls = [];
   const repository = new ShippingRepository({});
-  const connection = { async execute(sql) { calls.push(sql); return [{ affectedRows: 1 }]; } };
+  const connection = { async execute(sql, params) { calls.push({ sql, params }); return [{ affectedRows: 1 }]; } };
 
   const updated = await repository.updateShipper(45, {
     fullName: "Shipper One", phone: "0900000000", status: "active", passwordHash: null,
@@ -123,5 +123,24 @@ test("legacy shipper updates that omit service areas do not erase existing cover
 
   assert.equal(updated, true);
   assert.equal(calls.length, 2);
-  assert.ok(calls.every((sql) => !sql.includes("shipper_service_areas")));
+  assert.ok(calls.every(({ sql }) => !sql.includes("shipper_service_areas")));
+  assert.deepEqual(calls[0].params.slice(4, 6), [0, 0]);
+  assert.match(calls[0].sql, /refresh_token_hash = IF\(\?, NULL, refresh_token_hash\)/);
+});
+
+test("changing a shipper password revokes its stored refresh session in the same update", async () => {
+  const calls = [];
+  const repository = new ShippingRepository({});
+  const connection = { async execute(sql, params) { calls.push({ sql, params }); return [{ affectedRows: 1 }]; } };
+
+  await repository.updateShipper(45, {
+    fullName: "Shipper One", phone: "0900000000", status: "active", passwordHash: "bcrypt-hash",
+    vehicleType: "Xe máy", vehiclePlate: "65A-123.45", serviceAreaProvided: false,
+    serviceAreasProvided: false, serviceAreas: [], isAvailable: true
+  }, connection);
+
+  assert.match(calls[0].sql, /password_hash = COALESCE\(\?, password_hash\)/);
+  assert.match(calls[0].sql, /refresh_token_hash = IF\(\?, NULL, refresh_token_hash\)/);
+  assert.match(calls[0].sql, /refresh_token_expires_at = IF\(\?, NULL, refresh_token_expires_at\)/);
+  assert.deepEqual(calls[0].params.slice(4, 6), [1, 1]);
 });
