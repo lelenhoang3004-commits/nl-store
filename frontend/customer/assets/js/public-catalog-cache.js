@@ -125,7 +125,7 @@ function isPublicCatalogUrl(value) {
     const allowedOrigin = apiOrigin ? new URL(apiOrigin, globalThis.location?.href || "https://localhost/").origin : "";
     return (!allowedOrigin || url.origin === allowedOrigin)
       && !/\/admin\//i.test(url.pathname)
-      && (/\/products(?:\/[^/]+)?\/?$/i.test(url.pathname) || /\/categories\/?$/i.test(url.pathname))
+      && (/\/products(?:\/[^/]+)?\/?$/i.test(url.pathname) || /\/categories\/?$/i.test(url.pathname) || /^\/api\/v1\/cms\/?$/i.test(url.pathname))
       && !url.searchParams.has("userId")
       && !url.searchParams.has("customerId");
   } catch {

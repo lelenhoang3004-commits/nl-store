@@ -38,6 +38,28 @@ test("public catalog cache persists only public GET catalog data and serves a fr
   assert.equal([...Array(localStorage.length)].some((_, index) => localStorage.key(index).includes("products")), true);
 });
 
+test("published CMS GET data is cached to avoid duplicate public content requests", async () => {
+  configureCacheEnvironment();
+  const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=cms");
+  const url = "https://api.test/api/v1/cms";
+  let requests = 0;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ data: { items: [{ type: "footer", title: "N&L" }] } }) });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => {
+    requests += 1;
+    return originalFetch(...args);
+  };
+
+  const first = await getCachedPublicJson(url, { ttlMs: 1000 });
+  const second = await getCachedPublicJson(url, { ttlMs: 1000 });
+  await getCachedPublicJson("https://api.test/api/v1/admin/cms", { ttlMs: 1000 });
+
+  assert.deepEqual(second, first);
+  assert.equal(requests, 2, "one public CMS request plus one uncached admin request");
+  assert.equal(localStorage.length, 1);
+  assert.equal(localStorage.key(0).includes("/api/v1/cms"), true);
+});
+
 test("stale catalog renders immediately and refreshes in the background", async () => {
   configureCacheEnvironment();
   const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=stale");
