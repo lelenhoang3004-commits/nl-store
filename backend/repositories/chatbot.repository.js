@@ -26,7 +26,7 @@ export class ChatbotRepository extends BaseRepository {
     const params = [];
     // Keep catalog matching tied to product identity. Long descriptions often mention other
     // items (for example, an outfit suggestion) and can return unrelated products.
-    const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "p.tags", "c.name", "c.slug"];
+    const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "c.name", "c.slug"];
 
     const groups = [
       ...(Array.isArray(keywordGroups) ? keywordGroups : []),
