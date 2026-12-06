@@ -276,9 +276,21 @@ export const customerAuth = {
     const token = normalizeAccessToken(this.getAccessToken());
 
     if (!token) {
-      setGuestAuthState();
       authInitialized = true;
       hasTriedInitialRefresh = true;
+      // A non-remembered access token lives in sessionStorage. A new tab can
+      // still reuse the same account's HttpOnly refresh cookie, so restore it
+      // when this browser has a prior authenticated-session marker.
+      if (hasStoredAuthSession()) {
+        try {
+          const refreshedToken = await this.refresh();
+          if (refreshedToken) return this.getUser();
+        } catch {
+          // Keep the marker so a temporary network failure can be retried later.
+          return null;
+        }
+      }
+      setGuestAuthState();
       return null;
     }
 

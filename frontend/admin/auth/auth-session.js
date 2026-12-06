@@ -2,6 +2,7 @@ import { ROLES } from "../permissions/roles.js";
 import { tokenService } from "../services/api/token.service.js";
 import { refreshAdminTokens } from "../services/api/admin-refresh-coordinator.js";
 import { getCsrfToken } from "../services/api/csrf.service.js?v=20261202-csrf-v1";
+import { ADMIN_SESSION_DURATION, extendAdminSessionLifetimes, renewAdminSessionAfterRefresh } from "./session-policy.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -20,17 +21,11 @@ const STORAGE_KEYS = {
   syncEvent: "fashion-admin-auth-sync"
 };
 
-const SESSION_DURATION = {
-  normal: 30 * 60 * 1000,
-  remembered: 7 * 24 * 60 * 60 * 1000,
-  token: 5 * 60 * 1000,
-  idle: 15 * 60 * 1000
-};
-
 let managerStarted = false;
 let refreshTimer = null;
 let idleTimer = null;
 let lastActivitySyncAt = 0;
+let sessionManagerCallbacks = {};
 let serverLogoutPromise = null;
 let storageSyncHandler = null;
 let activityTrackingBound = false;
@@ -48,7 +43,7 @@ export async function loginAdminAccount({ email, password, remember }) {
       method: "POST",
       headers,
       credentials: "include",
-      body: JSON.stringify({ email: normalizedEmail, password: String(password ?? "") })
+      body: JSON.stringify({ email: normalizedEmail, password: String(password ?? ""), remember: Boolean(remember) })
     });
     payload = await readJsonResponse(response);
     if (!response.ok || payload?.success === false) {
@@ -90,9 +85,9 @@ export async function loginAdminAccount({ email, password, remember }) {
     createdAt: now,
     lastActivityAt: now,
     tokenExpiresAt: getTokenExpiresAt(accessToken, now),
-    idleExpiresAt: now + SESSION_DURATION.idle,
-    refreshExpiresAt: now + (remember ? SESSION_DURATION.remembered : SESSION_DURATION.normal),
-    expiresAt: now + (remember ? SESSION_DURATION.remembered : SESSION_DURATION.normal)
+    idleExpiresAt: now + ADMIN_SESSION_DURATION.idle,
+    refreshExpiresAt: now + (remember ? ADMIN_SESSION_DURATION.remembered : ADMIN_SESSION_DURATION.normal),
+    expiresAt: now + (remember ? ADMIN_SESSION_DURATION.remembered : ADMIN_SESSION_DURATION.normal)
   };
 
   saveSession(session, "login");
@@ -139,7 +134,9 @@ export function getAuthSession() {
 
     if (accessToken && isAdminUser(user)) {
       if (rawSession?.accessToken === accessToken && isAdminUser(rawSession.user)) {
-        return rawSession;
+        const extendedSession = extendAdminSessionLifetimes(rawSession);
+        if (extendedSession !== rawSession) saveSession(extendedSession, "session-lifetime-extended");
+        return extendedSession;
       }
       const restoredSession = createRestoredSession(accessToken, user);
       saveSession(restoredSession, "session-restored");
@@ -148,10 +145,11 @@ export function getAuthSession() {
 
     const legacySession = JSON.parse(localStorage.getItem(STORAGE_KEYS.legacySession) || "null");
     if (legacySession?.accessToken && isAdminUser(legacySession.user)) {
-      saveSession(legacySession, "session-migrated");
+      const migratedSession = extendAdminSessionLifetimes(legacySession);
+      saveSession(migratedSession, "session-migrated");
       tokenService.setAccessToken(legacySession.accessToken);
       localStorage.removeItem(STORAGE_KEYS.legacySession);
-      return legacySession;
+      return migratedSession;
     }
     return null;
   } catch (error) {
@@ -265,7 +263,7 @@ export async function refreshSessionToken() {
   try {
     const { accessToken } = await refreshAdminTokens();
     const now = Date.now();
-    const refreshedSession = { ...session, accessToken, tokenExpiresAt: getTokenExpiresAt(accessToken, now) };
+    const refreshedSession = renewAdminSessionAfterRefresh(session, accessToken, getTokenExpiresAt(accessToken, now), now);
     saveSession(refreshedSession, "token-refreshed");
     return accessToken;
   } catch {
@@ -291,11 +289,13 @@ export function touchSessionActivity() {
   saveSession({
     ...session,
     lastActivityAt: now,
-    idleExpiresAt: now + SESSION_DURATION.idle
+    idleExpiresAt: now + ADMIN_SESSION_DURATION.idle
   }, "activity");
+  if (managerStarted) scheduleSessionChecks(sessionManagerCallbacks);
 }
 
 export function startSessionManager(callbacks = {}) {
+  sessionManagerCallbacks = callbacks;
   if (managerStarted) {
     scheduleSessionChecks(callbacks);
     return;
@@ -313,6 +313,7 @@ export function stopSessionManager() {
   unbindActivityTracking();
   unbindMultiTabSync();
   managerStarted = false;
+  sessionManagerCallbacks = {};
 }
 
 function isSessionActive(session) {
@@ -369,7 +370,11 @@ function scheduleSessionChecks(callbacks) {
   }, refreshIn);
 
   idleTimer = window.setTimeout(() => {
-    const reason = getSessionExpireReason(getAuthSession()) || "session-expired";
+    const reason = getSessionExpireReason(getAuthSession());
+    if (!reason) {
+      scheduleSessionChecks(callbacks);
+      return;
+    }
     logoutAdminAccount(reason);
     callbacks.onSessionExpired?.(reason);
   }, idleIn);
@@ -458,9 +463,9 @@ function createRestoredSession(accessToken, user) {
     createdAt: now,
     lastActivityAt: now,
     tokenExpiresAt: getTokenExpiresAt(accessToken, now),
-    idleExpiresAt: now + SESSION_DURATION.idle,
-    refreshExpiresAt: now + SESSION_DURATION.normal,
-    expiresAt: now + SESSION_DURATION.normal
+    idleExpiresAt: now + ADMIN_SESSION_DURATION.idle,
+    refreshExpiresAt: now + ADMIN_SESSION_DURATION.normal,
+    expiresAt: now + ADMIN_SESSION_DURATION.normal
   };
 }
 
