@@ -901,6 +901,7 @@ function clearPrivateCustomerState(accountId = null) {
     try { localStorage.removeItem(`${ACTIVE_CHECKOUT_INTENT_PREFIX}${normalizedAccountId}`); } catch {}
   }
   customerAddressBook.clear();
+  customerRewardsPageCache = null;
   customerCart.clearCachedCart();
   layoutState.cart = createEmptyCart();
   layoutState.wishlistItems = [];
@@ -6105,6 +6106,54 @@ async function handleCustomerOrderCancelConfirm(event) {
   }
 }
 let customerRewardsLedger = { page: 1, items: [], hasMore: false };
+let customerRewardsPageCache = null;
+let customerRewardsPendingLoads = 0;
+
+function customerRewardsUserKey() {
+  const user = customerAuth.getUser();
+  return String(user?.id ?? user?.userId ?? user?.email ?? "");
+}
+
+function renderCustomerRewardsLoading() {
+  return renderPageShell("N&L Rewards", `
+    <div class="customer-rewards-loading-state" role="status" aria-label="Đang tải ví điểm thưởng" aria-busy="true">
+      <div class="customer-rewards-loading-hero"><span></span><div><i></i><i></i><i></div></div>
+      <div class="customer-rewards-loading-wallet"><span></span><span></span><span></span></div>
+      <div class="customer-rewards-loading-progress"><span></span><div><i></i><i></i></div></div>
+    </div>
+  `);
+}
+
+function bindCustomerRewardsActions() {
+  layoutState.main.querySelector("[data-rewards-profile]")?.addEventListener("click", () => navigateToRoute("profile"));
+  layoutState.main.querySelector("[data-rewards-birthday-form]")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector("[type=submit]");
+    button.disabled = true;
+    try {
+      await customerApi("/rewards/birthday", { method: "PUT", body: { month: Number(form.elements.month.value), day: Number(form.elements.day.value) }, routeScoped: false });
+      notifySuccess("Đã lưu thông tin nhận quà sinh nhật.");
+      customerRewardsPageCache = null;
+      await renderRewardsPage();
+    } catch (error) { notifyError(error.message || "Không thể lưu tháng và ngày sinh."); button.disabled = false; }
+  });
+  layoutState.main.querySelector("[data-rewards-birthday-clear]")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await customerApi("/rewards/birthday", { method: "PUT", body: { month: null, day: null }, routeScoped: false });
+      notifySuccess("Đã xóa tháng và ngày sinh khỏi hồ sơ Rewards.");
+      customerRewardsPageCache = null;
+      await renderRewardsPage();
+    } catch (error) { notifyError(error.message || "Không thể xóa ngày sinh."); button.disabled = false; }
+  });
+  layoutState.main.querySelectorAll("[data-rewards-copy]").forEach((button) => button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(button.dataset.rewardsCopy || ""); notifySuccess("Đã sao chép mã voucher."); } catch { notifyWarning(`Mã voucher: ${button.dataset.rewardsCopy || ""}`); } }));
+  layoutState.main.querySelector("[data-rewards-more]")?.addEventListener("click", () => {
+    if (!customerRewardsPendingLoads) void renderRewardsPage({ append: true });
+  });
+  layoutState.main.querySelector("[data-rewards-retry]")?.addEventListener("click", () => void renderRewardsPage());
+}
 
 async function renderRewardsPage(options = {}) {
   if (!customerAuth.isAuthenticated()) {
@@ -6114,14 +6163,24 @@ async function renderRewardsPage(options = {}) {
 
   const routeGeneration = customerRouteGeneration;
   const append = Boolean(options.append);
+  if (append && customerRewardsPendingLoads) return;
+  const userKey = customerRewardsUserKey();
+  const cachedPage = !append && customerRewardsPageCache?.userKey === userKey ? customerRewardsPageCache : null;
   if (!append) {
-    customerRewardsLedger = { page: 1, items: [], hasMore: false };
-    layoutState.main.innerHTML = renderPageShell("N&L Rewards", '<div class="customer-rewards-loading"><span></span><span></span><span></span></div>');
+    if (cachedPage) {
+      customerRewardsLedger = { ...cachedPage.ledger, items: [...cachedPage.ledger.items] };
+      layoutState.main.innerHTML = cachedPage.html;
+      bindCustomerRewardsActions();
+    } else {
+      customerRewardsLedger = { page: 1, items: [], hasMore: false };
+      layoutState.main.innerHTML = renderCustomerRewardsLoading();
+    }
   }
+  customerRewardsPendingLoads += 1;
   try {
     const nextPage = append ? customerRewardsLedger.page + 1 : 1;
     const response = await customerApi(`/rewards/me?page=${nextPage}&limit=12`, { routeScoped: false });
-    if (routeGeneration !== customerRouteGeneration || !layoutState.main.isConnected) return;
+    if (routeGeneration !== customerRouteGeneration || !layoutState.main.isConnected || userKey !== customerRewardsUserKey()) return;
     const data = response?.data || {};
     const account = data.account || {};
     const policy = data.policy || { tiers: [], settings: { pointValueVnd: 100 } };
@@ -6151,33 +6210,19 @@ async function renderRewardsPage(options = {}) {
         <section class="customer-rewards-section customer-rewards-tier-section"><div class="customer-rewards-section-heading"><div><span class="customer-rewards-eyebrow">MEMBERSHIP LEVELS</span><h2>Khám phá các hạng thành viên</h2><p>Tỷ lệ tích được áp dụng theo hạng tại thời điểm tạo đơn.</p></div></div><div class="customer-rewards-tier-grid">${(policy.tiers || []).map((item) => `<article class="customer-rewards-tier-card is-${escapeHtml(item.tierCode)} ${item.tierCode === account.tier ? "is-current" : ""}"><span class="customer-rewards-tier-icon"><i class="fa-solid ${customerRewardsTierIcon(item.tierCode)}"></i></span><small>HẠNG ${escapeHtml(item.displayName).toUpperCase()}</small><h3>${formatCurrency(item.minimumSpend)} chi tiêu</h3><strong>Tích ${Number(item.earnRatePercent)}% · giảm vận chuyển ${Number(item.shippingDiscountPercent || 0)}%</strong><ul>${(item.perks || []).map((perk) => `<li>${escapeHtml(perk)}</li>`).join("")}</ul>${item.tierCode === account.tier ? '<span class="customer-rewards-current">Hạng hiện tại</span>' : ""}</article>`).join("")}</div></section>
       </div>
     `);
-    layoutState.main.querySelector("[data-rewards-profile]")?.addEventListener("click", () => navigateToRoute("profile"));
-    layoutState.main.querySelector("[data-rewards-birthday-form]")?.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const button = form.querySelector("[type=submit]");
-      button.disabled = true;
-      try {
-        await customerApi("/rewards/birthday", { method: "PUT", body: { month: Number(form.elements.month.value), day: Number(form.elements.day.value) }, routeScoped: false });
-        notifySuccess("Đã lưu thông tin nhận quà sinh nhật.");
-        await renderRewardsPage();
-      } catch (error) { notifyError(error.message || "Không thể lưu tháng và ngày sinh."); button.disabled = false; }
-    });
-    layoutState.main.querySelector("[data-rewards-birthday-clear]")?.addEventListener("click", async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
-      try {
-        await customerApi("/rewards/birthday", { method: "PUT", body: { month: null, day: null }, routeScoped: false });
-        notifySuccess("Đã xóa tháng và ngày sinh khỏi hồ sơ Rewards.");
-        await renderRewardsPage();
-      } catch (error) { notifyError(error.message || "Không thể xóa ngày sinh."); button.disabled = false; }
-    });
-    layoutState.main.querySelectorAll("[data-rewards-copy]").forEach((button) => button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(button.dataset.rewardsCopy || ""); notifySuccess("Đã sao chép mã voucher."); } catch { notifyWarning(`Mã voucher: ${button.dataset.rewardsCopy || ""}`); } }));
-    layoutState.main.querySelector("[data-rewards-more]")?.addEventListener("click", () => void renderRewardsPage({ append: true }));
+    bindCustomerRewardsActions();
+    customerRewardsPageCache = {
+      userKey,
+      html: layoutState.main.innerHTML,
+      ledger: { ...customerRewardsLedger, items: [...customerRewardsLedger.items] }
+    };
   } catch (error) {
     if (routeGeneration !== customerRouteGeneration) return;
+    if (cachedPage) return;
     layoutState.main.innerHTML = renderPageShell("N&L Rewards", `<div class="customer-rewards-error"><i class="fa-solid fa-circle-exclamation"></i><h2>Chưa tải được ví điểm</h2><p>${escapeHtml(error.message || "Vui lòng thử lại sau.")}</p><button class="customer-button" type="button" data-rewards-retry>Thử lại</button></div>`);
-    layoutState.main.querySelector("[data-rewards-retry]")?.addEventListener("click", () => void renderRewardsPage());
+    bindCustomerRewardsActions();
+  } finally {
+    customerRewardsPendingLoads = Math.max(0, customerRewardsPendingLoads - 1);
   }
 }
 
