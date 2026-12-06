@@ -44,7 +44,7 @@ const auth = {
 
 const pages = {
   activityTimeline: lazyRoute(() => import("../activity-timeline/activity-timeline.js"), "createActivityTimelinePage", "initActivityTimelinePage"),
-  auditLog: lazyRoute(() => import("../audit-log/audit-log.js?v=20261206-cod-reconciliation-v1"), "createAuditLogPage", "initAuditLogPage"),
+  auditLog: lazyRoute(() => import("../audit-log/audit-log.js?v=20261206-audit-ux-v2"), "createAuditLogPage", "initAuditLogPage"),
   categories: lazyRoute(() => import("../categories/categories.js"), "createCategoriesPage", "initCategoriesPage"),
   dashboard: lazyRoute(() => import("../dashboard/dashboard.js"), "createDashboard", "initDashboard"),
   brands: lazyRoute(() => import("../brands/brands.js?v=20261206-brand-management-v1"), "createBrandsPage", "initBrandsPage"),

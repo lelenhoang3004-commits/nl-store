@@ -7,7 +7,7 @@ const MODULES = [["all", "Tất cả phân hệ"], ["auth", "Đăng nhập"], ["
 const ACTIONS = ["login.success", "login.failure", "logout", "product.create", "product.update", "product.delete", "inventory.adjust", "order.status_change", "order.cancel", "shipping.assign", "shipping.status_change", "payment.cod_collection", "payment.cod_reconcile", "payment.status_change", "refund.complete", "promotion.change", "user.permission_change", "settings.change"];
 const LABEL = Object.freeze({ success: "Thành công", failure: "Thất bại", info: "Thông tin", warning: "Cảnh báo", critical: "Nghiêm trọng" });
 
-export async function createAuditLogPage() { return loadTemplate(new URL("./index.html?v=20261204-audit-api-v1", import.meta.url)); }
+export async function createAuditLogPage() { return loadTemplate(new URL("./index.html?v=20261206-audit-ux-v2", import.meta.url)); }
 export function initAuditLogPage(root = document) {
   state.root = root; state.query = { page: 1, limit: 20, search: "", module: "all", action: "all", severity: "all", outcome: "all", actorId: "", dateFrom: "", dateTo: "" };
   fillFilters(root); bindEvents(root); renderRows(root); void loadAudit(root); void loadSummary(root);
@@ -26,8 +26,16 @@ function bindEvents(root) {
   root.querySelector("[data-audit-search]")?.addEventListener("input", (event) => { state.query.search = event.currentTarget.value.trim(); scheduleLoad(root); });
   root.querySelectorAll("[data-audit-filter]").forEach((input) => input.addEventListener("change", () => { state.query[input.dataset.auditFilter] = input.value; state.query.page = 1; void loadAudit(root); void loadSummary(root); }));
   root.querySelector("[data-audit-export]")?.addEventListener("click", () => void exportAudit());
+  root.querySelector("[data-audit-reset]")?.addEventListener("click", () => resetFilters(root));
   root.querySelector("[data-audit-pagination]")?.addEventListener("click", (event) => { const button = event.target.closest("[data-page]"); if (!button || button.disabled) return; state.query.page = Number(button.dataset.page); void loadAudit(root); });
   root.addEventListener("click", (event) => { if (event.target.closest("[data-audit-retry]")) void loadAudit(root); });
+}
+function resetFilters(root) {
+  clearTimeout(state.timer);
+  state.query = { ...state.query, page: 1, search: "", module: "all", action: "all", severity: "all", outcome: "all", actorId: "", dateFrom: "", dateTo: "" };
+  const search = root.querySelector("[data-audit-search]"); if (search) search.value = "";
+  root.querySelectorAll("[data-audit-filter]").forEach((input) => { input.value = input.tagName === "SELECT" ? "all" : ""; });
+  void loadAudit(root); void loadSummary(root);
 }
 function scheduleLoad(root) { clearTimeout(state.timer); state.query.page = 1; state.timer = setTimeout(() => { void loadAudit(root); void loadSummary(root); }, 250); }
 async function loadSummary(root) {
@@ -61,8 +69,11 @@ function renderPagination(root) {
   host.innerHTML = pages > 1 ? `<button type="button" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>Trước</button><span>${page} / ${pages}</span><button type="button" data-page="${page + 1}" ${page >= pages ? "disabled" : ""}>Sau</button>` : "";
 }
 function createTimelineItem(log) {
-  const tone = log.outcome === "failure" ? "critical" : log.severity;
-  return `<article class="audit-timeline-item audit-${escape(tone)}"><div class="audit-timeline-marker"><i class="fa-solid ${iconFor(log.module)}" aria-hidden="true"></i></div><div class="audit-timeline-card"><header><div><strong>${escape(actionLabel(log.action))}</strong><span>${escape(log.entityLabel || log.entityId || log.entityType || "Hệ thống")}</span></div><time datetime="${escape(log.createdAt)}">${formatDate(log.createdAt)}</time></header><p>${escape(log.summary || actionLabel(log.action))}</p>${Object.keys(log.changes || {}).length ? `<small class="audit-change-keys">Trường đã thay đổi: ${escape(Object.keys(log.changes).join(", "))}</small>` : ""}<footer><span><i class="fa-regular fa-user"></i>${escape(log.actorName || "Hệ thống")}${log.actorId ? ` · #${log.actorId}` : ""}</span><span><i class="fa-solid fa-cube"></i>${escape(moduleLabel(log.module))}</span><span><i class="fa-solid fa-user-shield"></i>${escape(log.actorRole || "SYSTEM")}</span>${log.ipAddress ? `<span><i class="fa-solid fa-network-wired"></i>${escape(log.ipAddress)}</span>` : ""}<span class="audit-severity is-${escape(log.outcome)}">${LABEL[log.outcome] || escape(log.outcome)}</span></footer></div></article>`;
+  const severityCode = LABEL[log.severity] ? log.severity : "info";
+  const tone = log.outcome === "failure" ? "critical" : severityCode;
+  const severity = LABEL[severityCode];
+  const outcome = LABEL[log.outcome] || escape(log.outcome || "Thông tin");
+  return `<article class="audit-timeline-item audit-${escape(tone)}"><div class="audit-timeline-marker"><i class="fa-solid ${iconFor(log.module)}" aria-hidden="true"></i></div><div class="audit-timeline-card"><header><div class="audit-event-title"><span class="audit-event-classification is-${escape(tone)}"><i class="fa-solid ${iconFor(log.module)}" aria-hidden="true"></i>${escape(moduleLabel(log.module))}</span><strong>${escape(actionLabel(log.action))}</strong><span>${escape(log.entityLabel || log.entityId || log.entityType || "Hệ thống")}</span></div><time datetime="${escape(log.createdAt)}"><i class="fa-regular fa-clock" aria-hidden="true"></i>${formatDate(log.createdAt)}</time></header><p>${escape(log.summary || actionLabel(log.action))}</p>${Object.keys(log.changes || {}).length ? `<small class="audit-change-keys"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Trường đã thay đổi: ${escape(Object.keys(log.changes).join(", "))}</small>` : ""}<footer><span><i class="fa-regular fa-user"></i>${escape(log.actorName || "Hệ thống")}${log.actorId ? ` · #${log.actorId}` : ""}</span><span><i class="fa-solid fa-user-shield"></i>${escape(log.actorRole || "SYSTEM")}</span>${log.ipAddress ? `<span><i class="fa-solid fa-network-wired"></i>${escape(log.ipAddress)}</span>` : ""}<span class="audit-severity is-${escape(severityCode)}"><i class="fa-solid fa-signal" aria-hidden="true"></i>${escape(severity)}</span><span class="audit-outcome is-${escape(log.outcome)}">${escape(outcome)}</span></footer></div></article>`;
 }
 async function exportAudit() {
   try { const result = await apiClient.download("/admin/audit-logs/export", { ...silent(), params: state.query }); const url = URL.createObjectURL(result.blob); const link = document.createElement("a"); link.href = url; link.download = result.fileName || "system-audit-log.csv"; link.click(); URL.revokeObjectURL(url); }

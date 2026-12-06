@@ -18,6 +18,10 @@
   </section>
 
   <section class="audit-log-panel">
+    <div class="audit-log-filter-heading">
+      <div><span class="audit-log-section-kicker">TRA CỨU &amp; GIÁM SÁT</span><h2>Tìm trong nhật ký</h2><p>Lọc theo sự kiện, người thực hiện, kết quả hoặc khoảng thời gian.</p></div>
+      <button class="audit-log-reset" type="button" data-audit-reset><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Đặt lại bộ lọc</button>
+    </div>
     <div class="audit-log-toolbar">
       <label class="audit-log-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
@@ -25,20 +29,19 @@
       </label>
 
       <div class="audit-log-filters" aria-label="Lọc audit log">
-        <select data-audit-filter="action" aria-label="Hành động"></select>
-        <select data-audit-filter="module" aria-label="Module"></select>
-        <select data-audit-filter="severity" aria-label="Mức độ"></select>
-        <select data-audit-filter="outcome" aria-label="Kết quả"></select>
-        <label class="audit-date-filter"><span>ID tài khoản</span><input type="number" min="1" inputmode="numeric" data-audit-filter="actorId" aria-label="Lọc theo ID tài khoản"></label>
+        <label class="audit-select-filter"><span>Hành động</span><select data-audit-filter="action" aria-label="Hành động"></select></label>
+        <label class="audit-select-filter"><span>Phân hệ</span><select data-audit-filter="module" aria-label="Phân hệ"></select></label>
+        <label class="audit-select-filter"><span>Mức độ</span><select data-audit-filter="severity" aria-label="Mức độ"></select></label>
+        <label class="audit-select-filter"><span>Kết quả</span><select data-audit-filter="outcome" aria-label="Kết quả"></select></label>
+        <label class="audit-date-filter"><span>ID tài khoản</span><input type="number" min="1" inputmode="numeric" data-audit-filter="actorId" aria-label="Lọc theo ID tài khoản" placeholder="Ví dụ: 5"></label>
         <label class="audit-date-filter"><span>Từ ngày</span><input type="date" data-audit-filter="dateFrom"></label>
         <label class="audit-date-filter"><span>Đến ngày</span><input type="date" data-audit-filter="dateTo"></label>
       </div>
     </div>
 
     <div class="audit-log-results">
-      <div class="audit-log-summary" data-audit-summary></div>
+      <div class="audit-log-results-heading"><div class="audit-log-summary" data-audit-summary></div><nav class="audit-log-pagination" data-audit-pagination aria-label="Phân trang nhật ký"></nav></div>
       <div class="audit-timeline" data-audit-timeline></div>
-      <nav class="audit-log-pagination" data-audit-pagination aria-label="Phân trang nhật ký"></nav>
       <div class="audit-log-empty" data-audit-empty>
         <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
         <strong>Không tìm thấy log</strong>
