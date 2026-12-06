@@ -45,6 +45,27 @@ test("Rewards member pagination clamps hostile and oversized values before SQL i
   assert.deepEqual(calls[0].params, []);
 });
 
+test("Rewards ledger pagination uses TiDB-compatible bounded LIMIT/OFFSET", async () => {
+  const { repository, calls } = makeRepository();
+
+  const result = await repository.getLedger(17, { page: 2, limit: 12 });
+
+  assert.equal(result.total, 1);
+  assert.match(calls[0].sql, /LIMIT 12 OFFSET 12$/);
+  assert.deepEqual(calls[0].params, [17]);
+  assert.deepEqual(calls[1].params, [17]);
+});
+
+test("Rewards ledger pagination clamps hostile and oversized values before SQL interpolation", async () => {
+  const { repository, calls } = makeRepository();
+
+  await repository.getLedger(17, { page: "1; DROP TABLE users", limit: 500 });
+
+  assert.match(calls[0].sql, /LIMIT 50 OFFSET 0$/);
+  assert.equal(calls[0].sql.includes("DROP TABLE"), false);
+  assert.deepEqual(calls[0].params, [17]);
+});
+
 test("customer tier lookup reads the persisted membership row without loading the full Rewards wallet", async () => {
   const { repository, calls } = makeRepository();
   const connection = { execute: (...args) => repository.client.getPool().execute(...args) };

@@ -179,9 +179,14 @@ export class RewardsRepository {
 
   async getLedger(userId, { page = 1, limit = 15 } = {}, connection = null) {
     const executor = this.executor(connection);
-    const offset = (page - 1) * limit;
+    // TiDB Serverless rejects prepared-statement placeholders in LIMIT/OFFSET
+    // (ER_WRONG_ARGUMENTS). Clamp to integers before embedding them, matching
+    // listMembers(), while keeping the customer ID bound as a parameter.
+    const safePage = clampInteger(page, 1, 100000, 1);
+    const safeLimit = clampInteger(limit, 1, 50, 15);
+    const offset = (safePage - 1) * safeLimit;
     const [rows] = await executor.execute(`SELECT id, order_id, event_type, status, points_delta, eligible_spend_delta, reason, expires_at, created_at
-      FROM loyalty_points_ledger WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, [userId, limit, offset]);
+      FROM loyalty_points_ledger WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ${safeLimit} OFFSET ${offset}`, [userId]);
     const [[count]] = await executor.execute(`SELECT COUNT(*) AS total FROM loyalty_points_ledger WHERE user_id = ?`, [userId]);
     return { items: rows.map(mapLedger), total: Number(count.total || 0) };
   }
