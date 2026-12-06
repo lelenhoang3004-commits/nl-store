@@ -156,6 +156,10 @@ test("COD is separate from delivery and is recorded only after the exact amount 
   assert.deepEqual(result, { status: "collected", amount: 125000, replayed: false });
   assert.deepEqual(calls, ["collected", "COD_COLLECTED", "cod_collected"]);
   assert.equal(cod.status, "collected");
+
+  const replay = await service.confirmCodCollection(61, { amount: 125000 }, { id: 8 });
+  assert.deepEqual(replay, { status: "collected", amount: 125000, replayed: true });
+  assert.deepEqual(calls, ["collected", "COD_COLLECTED", "cod_collected"]);
 });
 
 test("store reconciliation settles COD payment and rewards in the same transaction", async () => {
@@ -182,6 +186,10 @@ test("store reconciliation settles COD payment and rewards in the same transacti
     ["reconciled", 9, 2], ["paid", 31, 2], ["rewards", 31, 2],
     ["event", "cod_reconciled"], ["notification", "PAYMENT_CONFIRMED"]
   ]);
+
+  const replay = await service.reconcileCod(61, { id: 2, role: "ADMIN" });
+  assert.deepEqual(replay, { status: "reconciled", replayed: true, amount: 125000 });
+  assert.equal(calls.length, 5, "replaying reconciliation must not settle payment, points, or notifications again");
 });
 
 test("returned goods are added to stock once, only after an admin confirms receipt", async () => {

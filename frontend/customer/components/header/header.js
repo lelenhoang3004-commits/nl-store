@@ -13,6 +13,22 @@ const CUSTOMER_TIER_BADGES = {
   diamond: { label: "Kim cương", icon: "fa-gem", tone: "diamond" }
 };
 
+window.addEventListener("fashion-customer-auth-changed", (event) => {
+  const reason = String(event?.detail?.reason || "");
+  if (!["login", "logout", "storage-sync", "refresh-failed", "restore-session-failed", "guest"].includes(reason)) return;
+  customerTierCache = { userKey: "", account: null, fetchedAt: 0, promise: null };
+  const badge = activeHeaderRoot?.querySelector?.("[data-customer-tier-badge]");
+  const progress = activeHeaderRoot?.querySelector?.("[data-customer-tier-progress]");
+  if (!badge) return;
+  if (customerAuth.isAuthenticated?.()) {
+    renderCustomerTierLoading(activeHeaderRoot);
+    void loadCustomerTier(activeHeaderRoot);
+  } else {
+    badge.hidden = true;
+    if (progress) progress.hidden = true;
+  }
+});
+
 export function createCustomerHeader(user = null, cart = null, wishlistCount = 0) {
   const initials = createInitials(user?.name || user?.fullName || user?.email || "AN");
   const avatarUrl = user?.avatarUrl || user?.avatar_url || user?.picture || "";
@@ -333,7 +349,8 @@ async function loadCustomerTier(root) {
     }
     const account = await cache.promise;
     if (customerTierCache !== cache || getCustomerUserKey() !== userKey) return;
-    if (!account) throw new Error("Rewards wallet did not include a member tier.");
+    const tierCode = String(account?.tier || "").trim().toLowerCase();
+    if (!account || !CUSTOMER_TIER_BADGES[tierCode]) throw new Error("Rewards API returned no recognized member tier.");
     cache.account = account;
     cache.fetchedAt = Date.now();
     renderCustomerTier(activeHeaderRoot || root, account);
@@ -356,14 +373,31 @@ function renderCustomerTier(root, account, unavailable = false) {
   const badge = root?.querySelector?.("[data-customer-tier-badge]");
   const progress = root?.querySelector?.("[data-customer-tier-progress]");
   if (!badge) return;
+  badge.hidden = false;
   if (unavailable) {
     badge.className = "user-popover-tier is-unavailable";
-    badge.setAttribute("aria-label", "Chưa thể tải hạng thành viên");
-    badge.innerHTML = '<i class="fa-solid fa-award" aria-hidden="true"></i><span>Hạng thành viên</span>';
-    if (progress) progress.hidden = true;
+    badge.setAttribute("aria-label", "Không tải được hạng thành viên");
+    badge.innerHTML = '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>Không tải được hạng</span>';
+    if (progress) {
+      progress.hidden = false;
+      progress.innerHTML = '<span class="user-popover-tier-error" role="status">Thông tin hạng chưa nhận được từ máy chủ.</span><button class="user-popover-tier-retry" type="button" data-customer-tier-retry>Thử tải lại</button>';
+      progress.querySelector("[data-customer-tier-retry]")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const userKey = getCustomerUserKey();
+        if (!userKey || !customerAuth.isAuthenticated?.()) return;
+        customerTierCache = { userKey, account: null, fetchedAt: 0, promise: null };
+        renderCustomerTierLoading(root);
+        void loadCustomerTier(root);
+      });
+    }
     return;
   }
-  const tier = CUSTOMER_TIER_BADGES[String(account?.tier || "member").toLowerCase()] || CUSTOMER_TIER_BADGES.member;
+  const tier = CUSTOMER_TIER_BADGES[String(account?.tier || "").toLowerCase()];
+  if (!tier) {
+    renderCustomerTier(root, null, true);
+    return;
+  }
   badge.className = `user-popover-tier is-${tier.tone}`;
   badge.setAttribute("aria-label", `Hạng ${tier.label}`);
   badge.innerHTML = `<i class="fa-solid ${tier.icon}" aria-hidden="true"></i><span>Hạng ${tier.label}</span>`;
@@ -376,6 +410,17 @@ function renderCustomerTier(root, account, unavailable = false) {
       ? `<span class="user-popover-tier-progress-copy"><span>Tiếp theo · ${escapeHtml(nextLabel)}</span><strong>Còn ${formatTierCurrency(nextTier.remainingSpend)}</strong></span><span class="user-popover-tier-progress-track" role="progressbar" aria-label="Tiến độ lên hạng ${escapeHtml(nextLabel)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></span>`
       : '<span class="user-popover-tier-progress-top">Bạn đang ở hạng cao nhất</span>';
   }
+}
+
+function renderCustomerTierLoading(root) {
+  const badge = root?.querySelector?.("[data-customer-tier-badge]");
+  const progress = root?.querySelector?.("[data-customer-tier-progress]");
+  if (!badge) return;
+  badge.hidden = false;
+  badge.className = "user-popover-tier is-loading";
+  badge.setAttribute("aria-label", "Đang cập nhật hạng thành viên");
+  badge.innerHTML = '<i class="fa-solid fa-award" aria-hidden="true"></i><span>Đang cập nhật hạng</span>';
+  if (progress) progress.hidden = true;
 }
 
 function formatTierCurrency(value) {

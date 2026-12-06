@@ -489,12 +489,43 @@
   background: #f4efff;
 }
 
+.user-popover-tier.is-unavailable {
+  border-color: #f5d6b8;
+  color: #965c13;
+  background: #fff8ee;
+}
+
 .user-popover-tier-progress {
   display: grid;
   width: 100%;
   gap: 5px;
   margin-top: 3px;
   color: #687993;
+}
+
+.user-popover-tier-error {
+  color: #7a6a58;
+  font-size: 0.62rem;
+  line-height: 1.4;
+}
+
+.user-popover-tier-retry {
+  justify-self: start;
+  padding: 3px 8px;
+  border: 1px solid #dce7fa;
+  border-radius: 999px;
+  color: #2858bc;
+  background: #fff;
+  font: inherit;
+  font-size: 0.62rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.user-popover-tier-retry:hover,
+.user-popover-tier-retry:focus-visible {
+  border-color: #98b9ff;
+  background: #f2f6ff;
 }
 
 .user-popover-tier-progress[hidden] {
