@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { resolvePublicBackendOrigin } from "./public-backend-origin.js";
+import { parseDurationToMs } from "../utils/duration.util.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,8 @@ const projectRoot = path.resolve(backendRoot, "..");
 dotenv.config({ path: path.join(projectRoot, ".env") });
 dotenv.config({ path: path.join(backendRoot, ".env"), override: true });
 
+const jwtRefreshExpiresIn = resolveMinimumSessionLifetime(process.env.JWT_REFRESH_EXPIRES_IN, "30d");
+const jwtRememberRefreshExpiresIn = resolveMinimumSessionLifetime(process.env.JWT_REMEMBER_REFRESH_EXPIRES_IN, "90d");
 const publicBackendOrigin = resolvePublicBackendOrigin();
 
 export const appConfig = Object.freeze({
@@ -37,8 +40,8 @@ export const appConfig = Object.freeze({
   jwtAccessSecret: process.env.JWT_ACCESS_SECRET || "change-this-access-secret",
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || "change-this-refresh-secret",
   jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
-  jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d",
-  jwtRememberRefreshExpiresIn: process.env.JWT_REMEMBER_REFRESH_EXPIRES_IN || "30d",
+  jwtRefreshExpiresIn,
+  jwtRememberRefreshExpiresIn,
   jwtIssuer: process.env.JWT_ISSUER || "fashion-store-api",
   jwtAudience: process.env.JWT_AUDIENCE || "fashion-store-admin",
   refreshCookieName: process.env.REFRESH_COOKIE_NAME || "fashion_refresh_token",
@@ -131,6 +134,15 @@ function hasUnsafeAuthSecret(config) {
     config.jwtRefreshSecret
   ].some((secret) => !secret || secret.startsWith("change-this"));
 }
+
+function resolveMinimumSessionLifetime(configuredValue, minimumValue) {
+  const configured = String(configuredValue || "").trim();
+  if (!configured) return minimumValue;
+  return parseDurationToMs(configured, 0) >= parseDurationToMs(minimumValue, 0)
+    ? configured
+    : minimumValue;
+}
+
 function resolvePrimaryClientOrigin() {
   if (process.env.NODE_ENV === "production") {
     return productionFrontendOrigin();

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthService } from "../services/auth.service.js";
+import { appConfig } from "../config/app.config.js";
+import { createRefreshCookieOptions } from "../utils/token.util.js";
+import { parseDurationToMs } from "../utils/duration.util.js";
 import { hashPassword } from "../utils/password.util.js";
 import { signRefreshToken } from "../utils/jwt.util.js";
 
@@ -36,6 +39,16 @@ for (const role of ["CUSTOMER", "ADMIN"]) {
     assert.equal(revoked, true);
   });
 }
+
+test("customer and admin refresh sessions last at least 30 days, with 90 days for remembered sessions", () => {
+  const normalLifetime = parseDurationToMs(appConfig.jwtRefreshExpiresIn, 0);
+  const rememberedLifetime = parseDurationToMs(appConfig.jwtRememberRefreshExpiresIn, 0);
+
+  assert.ok(normalLifetime >= 30 * 24 * 60 * 60 * 1000);
+  assert.ok(rememberedLifetime >= 90 * 24 * 60 * 60 * 1000);
+  assert.equal(createRefreshCookieOptions(false).maxAge, normalLifetime);
+  assert.equal(createRefreshCookieOptions(true).maxAge, rememberedLifetime);
+});
 
 test("login rejects an incorrect password with a generic credentials error", async () => {
   const user = {
