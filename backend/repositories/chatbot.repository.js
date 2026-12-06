@@ -24,7 +24,9 @@ export class ChatbotRepository extends BaseRepository {
   async searchProducts({ keywords = [], keywordGroups = [], requiredKeywords = [], color = "", size = "", priceMin = null, priceMax = null, limit = 5 } = {}) {
     const conditions = ["p.deleted_at IS NULL", "p.status = 'active'"];
     const params = [];
-    const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "p.tags", "p.short_description", "p.description", "c.name", "c.slug"];
+    // Keep catalog matching tied to product identity. Long descriptions often mention other
+    // items (for example, an outfit suggestion) and can return unrelated products.
+    const searchableColumns = ["p.name", "p.slug", "p.sku", "p.brand", "p.tags", "c.name", "c.slug"];
 
     const groups = [
       ...(Array.isArray(keywordGroups) ? keywordGroups : []),

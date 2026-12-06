@@ -33,3 +33,15 @@ test("catalog search can require all user-entered name terms while using safe pa
   assert.ok(params.includes("%nike%"));
   assert.ok(params.includes("%air%"));
 });
+
+test("product group lookup excludes cross-sell description text from relevance matching", async () => {
+  const repository = new ChatbotRepository();
+  let sql = "";
+  repository.executeProductSelect = async (query) => { sql = query; return []; };
+  await repository.searchProducts({ keywordGroups: [["đồng hồ", "watch"]] });
+  const whereClause = sql.split("WHERE ")[1].split("ORDER BY")[0];
+  assert.match(whereClause, /p\.name/);
+  assert.match(whereClause, /c\.name/);
+  assert.match(whereClause, /p\.tags/);
+  assert.doesNotMatch(whereClause, /p\.short_description|p\.description/);
+});
