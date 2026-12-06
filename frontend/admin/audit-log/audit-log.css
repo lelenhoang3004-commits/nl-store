@@ -470,3 +470,19 @@ body.theme-dark .audit-change-keys { background:#1b2940; }
   .audit-log-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .audit-select-filter,.audit-date-filter { grid-column:span 1; }
 }
+body:not(.theme-dark) .audit-log-search input,
+body:not(.theme-dark) .audit-log-search input:focus {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  outline:0!important;
+}
+.theme-dark .audit-log-search input,
+.theme-dark .audit-log-search input:focus {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  outline:0!important;
+}
