@@ -2,11 +2,11 @@ import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 
-const state = { root: null, rows: [], stats: {}, shippers: [], pagination: null, detail: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
+const state = { root: null, rows: [], stats: {}, shippers: [], pagination: null, detail: null, rejectingRequestId: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
 const STATUS = Object.freeze({ requested: "Chờ tiếp nhận", approved: "Đã duyệt", rejected: "Từ chối", pickup_assigned: "Đã phân công nhận hàng", pickup_accepted: "Shipper đã nhận nhiệm vụ", pickup_in_progress: "Đang nhận hàng", pickup_failed: "Nhận hàng chưa thành công", awaiting_warehouse: "Đang chuyển về cửa hàng", inspected: "Đã kiểm tra", refund_prepared: "Chờ hoàn tiền", exchange_delivery_assigned: "Đã phân công giao hàng đổi", exchange_delivery_in_progress: "Đang giao hàng đổi", exchange_delivery_failed: "Giao hàng đổi chưa thành công", resolved: "Đã xử lý xong", cancelled: "Đã hủy yêu cầu" });
 const REASONS = Object.freeze({ wrong_item: "Nhận sai sản phẩm", damaged: "Sản phẩm hư hỏng", not_as_described: "Không đúng mô tả", size: "Không vừa kích cỡ", quality: "Vấn đề chất lượng", other: "Lý do khác" });
 
-export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261205-return-refund-v1", import.meta.url)); }
+export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261206-return-refund-v2", import.meta.url)); }
 
 export function initReturnsPage(root) {
   state.root = root;
@@ -26,7 +26,10 @@ function bindEvents(root) {
     void loadList(root);
   });
   root.addEventListener("click", (event) => void handleClick(event, root));
-  root.addEventListener("submit", (event) => { if (event.target.matches("[data-return-action-form]")) { event.preventDefault(); void handleActionForm(event, root); } });
+  root.addEventListener("submit", (event) => {
+    if (event.target.matches("[data-return-reject-form]")) { event.preventDefault(); void rejectRequestFromForm(event, root); }
+    else if (event.target.matches("[data-return-action-form]")) { event.preventDefault(); void handleActionForm(event, root); }
+  });
 }
 
 async function loadDashboard(root) {
@@ -78,31 +81,57 @@ async function handleClick(event, root) {
   if (event.target.closest("[data-returns-retry]")) { void loadList(root); return; }
   const pageButton = event.target.closest("[data-return-page]");
   if (pageButton && !pageButton.disabled) { state.query.page = Number(pageButton.dataset.returnPage); void loadList(root); return; }
-  if (event.target.closest("[data-return-modal-close]")) { closeDetail(root); return; }
+  const closeButton = event.target.closest(".returns-modal-close");
+  const backdrop = event.target.closest(".returns-modal-backdrop");
+  if (closeButton || event.target === backdrop) { closeDetail(root); return; }
+  if (event.target.closest("[data-return-reject-cancel]")) {
+    state.rejectingRequestId = null;
+    if (state.detail) renderDetail(root.querySelector("[data-return-modal-host]"), state.detail);
+    return;
+  }
   const open = event.target.closest("[data-return-open]");
   if (open) { await openDetail(root, open.dataset.returnOpen); return; }
   const decision = event.target.closest("[data-return-decision]");
-  if (decision) { await decideRequest(root, decision.dataset.requestId, decision.dataset.returnDecision); return; }
+  if (decision) {
+    if (decision.dataset.returnDecision === "reject") {
+      state.rejectingRequestId = String(decision.dataset.requestId);
+      renderDetail(root.querySelector("[data-return-modal-host]"), state.detail);
+    } else {
+      await decideRequest(root, decision.dataset.requestId, decision.dataset.returnDecision, "", decision);
+    }
+    return;
+  }
   const receive = event.target.closest("[data-exchange-receive]");
   if (receive) { await receiveExchangeReturn(root, receive.dataset.exchangeReceive); return; }
 }
 
 async function openDetail(root, requestId) {
   const host = root.querySelector("[data-return-modal-host]");
-  host.innerHTML = `<div class="returns-modal-backdrop" data-return-modal-close><section class="returns-modal" role="dialog" aria-modal="true" aria-labelledby="returns-modal-title"><header><div><h2 id="returns-modal-title">Yêu cầu đổi trả</h2><p>Đang tải hồ sơ, bằng chứng và lịch sử xử lý…</p></div><button class="returns-modal-close" type="button" data-return-modal-close aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-empty">Đang tải…</div></div></section></div>`;
+  host.innerHTML = `<div class="returns-modal-backdrop"><section class="returns-modal" role="dialog" aria-modal="true" aria-labelledby="returns-modal-title"><header class="returns-modal-loading-header"><div><span class="returns-overline">N&amp;L · HỒ SƠ ĐỔI TRẢ</span><h2 id="returns-modal-title">Đang mở yêu cầu…</h2></div><button class="returns-modal-close" type="button" aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-loading-card"><span class="returns-loading-mark"><i class="fa-solid fa-arrows-rotate"></i></span><strong>Đang tải hồ sơ</strong><small>Thông tin đơn hàng và tiến trình xử lý sẽ xuất hiện tại đây.</small></div></div></section></div>`;
   try {
     const response = await apiClient.get(`/returns/admin/${encodeURIComponent(requestId)}`, silent());
     state.detail = response.data?.request || null;
     if (state.detail) renderDetail(host, state.detail);
-  } catch (error) { host.querySelector(".returns-modal-content").innerHTML = `<p class="returns-empty">${escape(error.message || "Không thể tải yêu cầu.")}</p>`; }
+    else host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không tìm thấy yêu cầu</strong><small>Danh sách có thể đã thay đổi. Hãy làm mới rồi thử lại.</small></div>`;
+  } catch (error) { host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không thể tải hồ sơ</strong><small>${escape(error.message || "Đã xảy ra lỗi khi tải yêu cầu.")}</small></div>`; }
 }
 
 function renderDetail(host, request) {
   const address = addressText(request.shippingAddress);
   const shipperOptions = state.shippers.map((shipper) => `<option value="${shipper.id}">${escape(shipper.name)}${shipper.phone ? ` · ${escape(shipper.phone)}` : ""}</option>`).join("");
-  const itemsTable = `<div class="returns-table-wrap"><table class="returns-items-table"><thead><tr><th>Sản phẩm gốc</th><th>SL yêu cầu</th><th>Được duyệt</th><th>Đã nhận</th><th>Nhập lại kho</th>${request.requestType === "exchange" ? "<th>Sản phẩm đổi</th>" : ""}</tr></thead><tbody>${(request.items || []).map((item) => `<tr><td><strong>${escape(item.productName)}</strong><small>${escape([item.productSku, item.size, item.color].filter(Boolean).join(" · ") || "")}</small></td><td>${item.quantityRequested}</td><td>${item.quantityApproved}</td><td>${item.quantityReceived}</td><td>${item.quantityRestockable}</td>${request.requestType === "exchange" ? `<td>${escape([item.replacementName, item.replacementSize, item.replacementColor].filter(Boolean).join(" · ") || "—")}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
-  const evidence = request.media?.length ? `<div class="returns-evidence">${request.media.map((item) => item.mediaType === "video" ? `<a href="${escape(item.url)}" target="_blank" rel="noopener">Xem video minh chứng</a>` : `<a href="${escape(item.url)}" target="_blank" rel="noopener"><img src="${escape(item.url)}" alt="Ảnh khách gửi" loading="lazy"></a>`).join("")}</div>` : `<p>Khách không đính kèm minh chứng.</p>`;
-  const decision = request.status === "requested" ? `<div class="returns-action-row"><button class="returns-primary" type="button" data-return-decision="approve" data-request-id="${request.id}"><i class="fa-solid fa-check"></i> Duyệt yêu cầu</button><button class="returns-danger" type="button" data-return-decision="reject" data-request-id="${request.id}"><i class="fa-solid fa-xmark"></i> Từ chối</button></div>` : "";
+  const itemRows = (request.items || []).map((item) => {
+    const variant = [item.size, item.color].filter(Boolean).join(" · ");
+    const image = item.imageUrl ? `<img src="${escape(item.imageUrl)}" alt="${escape(item.productName)}" loading="lazy">` : `<span class="returns-product-placeholder"><i class="fa-solid fa-shirt"></i></span>`;
+    const replacement = request.requestType === "exchange" ? `<div class="returns-item-replacement"><small>Sản phẩm khách muốn đổi</small><strong>${escape(item.replacementName || "Chưa chọn sản phẩm thay thế")}</strong><span>${escape([item.replacementSize, item.replacementColor].filter(Boolean).join(" · ") || "—")}</span></div>` : "";
+    return `<article class="returns-item-row"><div class="returns-item-product">${image}<div><strong>${escape(item.productName || "Sản phẩm")}</strong><span>${escape([item.productSku, variant].filter(Boolean).join(" · ") || "Chưa có thông tin biến thể")}</span></div></div><div class="returns-item-quantity"><small>Số lượng yêu cầu</small><strong>${number(item.quantityRequested)}</strong></div><div class="returns-item-quantity"><small>Được duyệt</small><strong>${number(item.quantityApproved)}</strong></div>${Number(item.quantityReceived) > 0 ? `<div class="returns-item-quantity"><small>Đã nhận · nhập kho</small><strong>${number(item.quantityReceived)} · ${number(item.quantityRestockable)}</strong></div>` : ""}${replacement}</article>`;
+  }).join("") || `<div class="returns-no-items">Không có dòng sản phẩm trong yêu cầu này.</div>`;
+  const evidence = request.media?.length ? `<div class="returns-evidence">${request.media.map((item) => item.mediaType === "video" ? `<a class="returns-evidence-video" href="${escape(item.url)}" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play"></i><span>Xem video minh chứng</span></a>` : `<a href="${escape(item.url)}" target="_blank" rel="noopener"><img src="${escape(item.url)}" alt="Ảnh khách gửi" loading="lazy"></a>`).join("")}</div>` : `<div class="returns-no-evidence"><i class="fa-regular fa-image"></i><span>Khách chưa đính kèm hình ảnh hoặc video.</span></div>`;
+  const isExchange = request.requestType === "exchange";
+  const requestTypeLabel = isExchange ? "Đổi sản phẩm" : "Trả hàng · hoàn tiền";
+  const initials = String(request.customerName || "KH").trim().split(/\s+/).slice(-2).map((part) => part[0] || "").join("").toUpperCase();
+  const isRejecting = state.rejectingRequestId === String(request.id);
+  const rejectForm = isRejecting ? `<form class="returns-reject-form" data-return-reject-form data-request-id="${request.id}"><label for="return-reject-note">Lý do từ chối <span>Bắt buộc · ít nhất 5 ký tự</span></label><textarea id="return-reject-note" name="note" minlength="5" maxlength="1000" required placeholder="Nêu rõ lý do để khách hàng hiểu quyết định…"></textarea><div><button class="returns-secondary" type="button" data-return-reject-cancel>Quay lại</button><button class="returns-danger" type="submit"><i class="fa-solid fa-xmark"></i> Xác nhận từ chối</button></div></form>` : "";
+  const decision = request.status === "requested" ? `<section class="returns-decision-panel"><div><span class="returns-decision-icon"><i class="fa-solid fa-list-check"></i></span><div><strong>Yêu cầu đang chờ bạn xem xét</strong><small>Duyệt để bắt đầu quy trình nhận hàng; thao tác này chưa hoàn tiền và chưa cộng lại tồn kho.</small></div></div>${isRejecting ? rejectForm : `<div class="returns-action-row"><button class="returns-primary" type="button" data-return-decision="approve" data-request-id="${request.id}"><i class="fa-solid fa-check"></i> Duyệt yêu cầu</button><button class="returns-danger" type="button" data-return-decision="reject" data-request-id="${request.id}"><i class="fa-solid fa-xmark"></i> Từ chối</button></div>`}</section>` : "";
   const pickup = ["approved", "pickup_failed"].includes(request.status) ? actionForm("pickup", "Phân công shipper nhận hàng", shipperOptions) : "";
   const inspection = request.status === "awaiting_warehouse" ? `<form class="returns-form" data-return-action-form="inspection"><strong>Nhận và kiểm tra hàng trả</strong>${request.items.map((item) => `<label>${escape(item.productName)} · ${item.quantityApproved} được duyệt<input class="returns-inspection-input" type="number" min="0" max="${item.quantityApproved}" value="${item.quantityReceived}" data-inspection-received="${item.id}" aria-label="Số lượng đã nhận"><input class="returns-inspection-input" type="number" min="0" max="${item.quantityApproved}" value="${item.quantityRestockable}" data-inspection-restockable="${item.id}" aria-label="Số lượng nhập kho"></label>`).join("")}<label>Ghi chú kiểm hàng<input name="note" maxlength="1000" placeholder="Tình trạng sản phẩm"></label><button class="returns-primary" type="submit">Xác nhận nhận &amp; kiểm tra</button><small>Chỉ số lượng đủ điều kiện bán lại mới được cộng tồn kho.</small></form>` : "";
   const refundAction = request.status === "inspected" && request.requestType === "refund" ? `<form class="returns-form" data-return-action-form="prepare-refund"><strong>Chuẩn bị khoản hoàn</strong><label>Số tiền hoàn (₫)<input name="amount" type="number" min="1" step="1" required placeholder="Nhập số tiền đã duyệt"></label><label>Hình thức<select name="method"><option value="bank_transfer">Chuyển khoản ngân hàng</option></select></label><label>Ghi chú<input name="note" maxlength="500" placeholder="Tùy chọn"></label><button class="returns-primary" type="submit">Tạo phiếu hoàn tiền</button><small>Trạng thái mới chỉ là chuẩn bị. Hệ thống chỉ báo đã hoàn khi nhập mã giao dịch và tải chứng từ sau khi chuyển thật.</small></form>` : "";
@@ -110,18 +139,35 @@ function renderDetail(host, request) {
   const refundRecords = (request.refunds || []).map((refund) => `<div class="returns-refund-record"><strong>${formatCurrency(refund.amount)} · ${escape(refundMethod(refund.method))} · ${escape(refund.status)}</strong>${refund.transactionReference ? `<small>Mã giao dịch: ${escape(refund.transactionReference)}</small>` : ""}${refund.proofUrl ? `<a href="${escape(refund.proofUrl)}" target="_blank" rel="noopener">Xem chứng từ chuyển tiền</a>` : ""}${refund.status === "prepared" ? `<form class="returns-form" data-return-action-form="complete-refund" data-refund-id="${refund.id}"><label>Mã giao dịch chuyển tiền<input name="transactionReference" minlength="4" maxlength="120" required></label><label>Ảnh chứng từ<input name="proof" type="file" accept="image/jpeg,image/png,image/webp" required></label><label>Ghi chú<input name="note" maxlength="500"></label><button class="returns-primary" type="submit">Xác nhận đã chuyển tiền</button></form>` : ""}</div>`).join("");
   const returnedExchangeTask = request.tasks?.find((task) => task.taskType === "exchange_delivery" && task.status === "returned_to_store");
   const receiveExchange = returnedExchangeTask ? `<div class="returns-action-row"><button class="returns-secondary" type="button" data-exchange-receive="${returnedExchangeTask.id}">Xác nhận nhận lại hàng đổi &amp; cộng kho</button></div>` : "";
-  host.querySelector(".returns-modal").innerHTML = `<header><div><h2 id="returns-modal-title">${escape(request.requestCode)} · Đơn ${escape(request.orderCode)}</h2><p><span class="returns-status is-${escape(request.status)}">${escape(STATUS[request.status] || request.status)}</span> · ${request.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"} · ${escape(REASONS[request.reasonCode] || request.reasonCode)}</p></div><button class="returns-modal-close" type="button" data-return-modal-close aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-detail-grid"><article class="returns-detail-card"><h3>Thông tin khách hàng</h3><p><strong>${escape(request.customerName || "Khách hàng")}</strong></p><p>${escape(request.customerPhone || "—")} · ${escape(request.customerEmail || "")}</p><p>${escape(address)}</p><p>Thanh toán: ${escape(request.paymentMethod || "—")} · ${escape(request.paymentStatus || "—")} · Đã trả ${formatCurrency(request.paidAmount)}</p><p>Gửi lúc ${formatDate(request.requestedAt)}</p></article><article class="returns-detail-card"><h3>Nội dung yêu cầu</h3><p>${escape(request.customerNote || "Khách không để lại ghi chú.")}</p>${evidence}</article></div>${itemsTable}${decision}${pickup}${inspection}${refundAction}${exchangeAction}${receiveExchange}${request.refunds?.length ? `<article class="returns-detail-card"><h3>Lịch sử hoàn tiền</h3>${refundRecords}</article>` : ""}${request.tasks?.length ? `<article class="returns-detail-card"><h3>Điều phối shipper</h3>${request.tasks.map((task) => `<p><strong>${task.taskType === "pickup" ? "Nhận hàng hoàn" : "Giao hàng đổi"}</strong> · ${escape(task.shipperName || "Chưa phân công")} · ${escape(task.status)}${task.failureReason ? ` · ${escape(task.failureReason)}` : ""}${task.proofImageUrl ? ` · <a href="${escape(task.proofImageUrl)}" target="_blank" rel="noopener">Xem ảnh</a>` : ""}</p>`).join("")}</article>` : ""}<article class="returns-detail-card"><h3>Lịch sử xử lý</h3><ol class="returns-events">${(request.events || []).map((event) => `<li><span></span><strong>${escape(eventLabel(event.type, event.to))}${event.actorName ? ` · ${escape(event.actorName)}` : ""}</strong><small>${formatDate(event.createdAt)}</small>${event.note ? `<p>${escape(event.note)}</p>` : ""}</li>`).join("") || "<li>Chưa có cập nhật.</li>"}</ol></article></div>`;
+  const tasks = request.tasks?.length ? `<section class="returns-detail-card"><h3><i class="fa-solid fa-truck-fast"></i> Điều phối vận chuyển</h3><div class="returns-task-list">${request.tasks.map((task) => `<article><span class="returns-task-icon"><i class="fa-solid fa-${task.taskType === "pickup" ? "box-open" : "truck-fast"}"></i></span><div><strong>${task.taskType === "pickup" ? "Nhận hàng hoàn" : "Giao sản phẩm đổi"}</strong><small>${escape(task.shipperName || "Chưa phân công")} · ${escape(task.status)}${task.failureReason ? ` · ${escape(task.failureReason)}` : ""}</small>${task.proofImageUrl ? `<a href="${escape(task.proofImageUrl)}" target="_blank" rel="noopener">Xem ảnh bàn giao</a>` : ""}</div></article>`).join("")}</div></section>` : "";
+  const timeline = `<section class="returns-detail-card returns-history-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">NHẬT KÝ</span><h3>Lịch sử xử lý</h3></div><span class="returns-history-count">${number(request.events?.length || 0)} cập nhật</span></div><ol class="returns-events">${(request.events || []).map((event) => `<li><span class="returns-event-dot"></span><div><strong>${escape(eventLabel(event.type, event.to))}${event.actorName ? ` <small>· ${escape(event.actorName)}</small>` : ""}</strong>${event.note ? `<p>${escape(event.note)}</p>` : ""}</div><time>${formatDate(event.createdAt)}</time></li>`).join("") || "<li class=\"returns-event-empty\">Chưa có cập nhật xử lý.</li>"}</ol></section>`;
+  const refundHistory = request.refunds?.length ? `<section class="returns-detail-card"><h3><i class="fa-solid fa-wallet"></i> Lịch sử hoàn tiền</h3><div class="returns-refund-list">${refundRecords}</div></section>` : "";
+  const modal = host.querySelector(".returns-modal");
+  modal.innerHTML = `<header class="returns-modal-header"><div class="returns-modal-title-group"><span class="returns-overline"><i class="fa-solid fa-arrow-rotate-left"></i> YÊU CẦU ${escape(request.requestCode)}</span><h2 id="returns-modal-title">Đổi trả từ đơn <span>${escape(request.orderCode)}</span></h2><div class="returns-header-tags"><span class="returns-status is-${escape(request.status)}">${escape(STATUS[request.status] || request.status)}</span><span class="returns-kind ${isExchange ? "is-exchange" : ""}">${requestTypeLabel}</span><span class="returns-reason-tag">${escape(REASONS[request.reasonCode] || request.reasonCode)}</span></div></div><button class="returns-modal-close" type="button" aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-detail-layout"><section class="returns-customer-banner"><span class="returns-customer-avatar">${escape(initials || "KH")}</span><div class="returns-customer-main"><span class="returns-section-kicker">KHÁCH HÀNG</span><strong>${escape(request.customerName || "Khách hàng")}</strong><div><a href="tel:${escape(request.customerPhone || "")}"><i class="fa-solid fa-phone"></i> ${escape(request.customerPhone || "Chưa có số điện thoại")}</a><a href="mailto:${escape(request.customerEmail || "")}"><i class="fa-regular fa-envelope"></i> ${escape(request.customerEmail || "Chưa có email")}</a></div><small><i class="fa-solid fa-location-dot"></i> ${escape(address)}</small></div><div class="returns-order-summary"><span>Giá trị đơn hàng</span><strong>${formatCurrency(request.grandTotal)}</strong><small>Đã thanh toán ${formatCurrency(request.paidAmount)}</small></div></section><div class="returns-detail-grid"><article class="returns-detail-card returns-note-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">LỜI NHẮN</span><h3>Nội dung yêu cầu</h3></div><span class="returns-note-icon"><i class="fa-regular fa-message"></i></span></div><p>${escape(request.customerNote || "Khách không để lại ghi chú.")}</p><div class="returns-when"><i class="fa-regular fa-clock"></i> Gửi lúc ${formatDate(request.requestedAt)}</div></article><article class="returns-detail-card returns-payment-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">ĐƠN HÀNG</span><h3>Thanh toán</h3></div><span class="returns-note-icon"><i class="fa-solid fa-shield-halved"></i></span></div><div class="returns-payment-line"><span>Phương thức</span><strong>${escape(request.paymentMethod || "—")}</strong></div><div class="returns-payment-line"><span>Trạng thái</span><strong>${escape(request.paymentStatus || "—")}</strong></div></article></div><section class="returns-detail-card returns-items-section"><div class="returns-section-heading"><div><span class="returns-section-kicker">CHI TIẾT SẢN PHẨM</span><h3>Sản phẩm trong yêu cầu</h3></div><span class="returns-item-count">${number(request.items?.length || 0)} sản phẩm</span></div><div class="returns-item-list">${itemRows}</div></section>${evidence ? `<section class="returns-detail-card returns-evidence-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">TỆP ĐÍNH KÈM</span><h3>Minh chứng từ khách hàng</h3></div></div>${evidence}</section>` : ""}${decision}${pickup}${inspection}${refundAction}${exchangeAction}${receiveExchange}${refundHistory}${tasks}${timeline}</div></div>`;
 }
 
 function actionForm(kind, title, shipperOptions) {
   return `<form class="returns-form" data-return-action-form="${kind}"><strong>${escape(title)}</strong><label>Nhân viên giao hàng<select name="shipperId" required><option value="">Chọn shipper</option>${shipperOptions}</select></label><button class="returns-primary" type="submit">Phân công</button></form>`;
 }
 
-async function decideRequest(root, requestId, decision) {
-  let note = "";
-  if (decision === "reject") { note = window.prompt("Nhập lý do từ chối (tối thiểu 5 ký tự):", "")?.trim() || ""; if (note.length < 5) return; }
-  try { await apiClient.post(`/returns/admin/${requestId}/decision`, { decision, note }, silent()); notifySuccess(decision === "approve" ? "Đã duyệt yêu cầu đổi trả." : "Đã từ chối yêu cầu."); await refreshAfterAction(root, requestId); }
-  catch (error) { notifyError(error.message || "Không thể cập nhật yêu cầu."); }
+async function rejectRequestFromForm(event, root) {
+  const form = event.target;
+  const note = String(new FormData(form).get("note") || "").trim();
+  if (note.length < 5) { form.elements.note.setCustomValidity("Vui lòng nhập lý do từ 5 ký tự trở lên."); form.reportValidity(); return; }
+  await decideRequest(root, form.dataset.requestId, "reject", note, form.querySelector('[type="submit"]'));
+}
+
+async function decideRequest(root, requestId, decision, note = "", button = null) {
+  if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
+  try {
+    await apiClient.post(`/returns/admin/${requestId}/decision`, { decision, note }, silent());
+    state.rejectingRequestId = null;
+    notifySuccess(decision === "approve" ? "Đã duyệt yêu cầu đổi trả." : "Đã từ chối yêu cầu.");
+    await refreshAfterAction(root, requestId);
+  } catch (error) {
+    if (button) { button.disabled = false; button.removeAttribute("aria-busy"); }
+    notifyError(error.message || "Không thể cập nhật yêu cầu.");
+  }
 }
 
 async function handleActionForm(event, root) {
@@ -161,7 +207,7 @@ async function refreshAfterAction(root, requestId) {
   if (requestId) await openDetail(root, requestId); else closeDetail(root);
 }
 
-function closeDetail(root) { const host = root?.querySelector("[data-return-modal-host]"); if (host) host.innerHTML = ""; state.detail = null; }
+function closeDetail(root) { const host = root?.querySelector("[data-return-modal-host]"); if (host) host.innerHTML = ""; state.detail = null; state.rejectingRequestId = null; }
 function eventLabel(type, to) { return ({ requested: "Khách gửi yêu cầu", approved: "Duyệt yêu cầu", rejected: "Từ chối yêu cầu", pickup_assigned: "Phân công nhận hàng", pickup_accepted: "Shipper nhận nhiệm vụ", pickup_in_progress: "Shipper đã lấy hàng", awaiting_warehouse: "Shipper bàn giao hàng tại cửa hàng", inspected: "Kiểm tra hàng trả", refund_prepared: "Tạo phiếu hoàn tiền chờ thực hiện", refund_completed: "Xác nhận đã chuyển tiền", exchange_delivery_assigned: "Phân công giao hàng đổi", exchange_delivery_in_progress: "Shipper đang giao hàng đổi", exchange_delivery_failed: "Giao hàng đổi chưa thành công", exchange_delivered: "Giao hàng đổi thành công", return_received: "Cửa hàng nhận lại hàng đổi" })[type] || STATUS[to] || to || type; }
 function refundMethod(value) { return ({ bank_transfer: "Chuyển khoản", momo: "MoMo", cash: "Tiền mặt", original_payment: "Phương thức ban đầu" })[value] || value; }
 function addressText(value) { const address = typeof value === "string" ? parseJson(value) : value || {}; return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
