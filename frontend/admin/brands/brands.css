@@ -27,3 +27,8 @@ body.theme-dark .brands-hero { background: radial-gradient(circle at 88% 8%, rgb
 @media(max-width:1120px){.brands-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.brands-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.brands-page{gap:13px}.brands-hero{align-items:flex-start;flex-direction:column;padding:20px;border-radius:17px}.brands-form-card,.brands-catalog{padding:14px;border-radius:15px}.brands-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.brands-description{grid-column:1/-1}.brands-grid{grid-template-columns:1fr}.brands-toolbar{grid-template-columns:1fr}.brands-stats article{padding:12px;gap:9px}.brands-stats strong{font-size:.9rem}}
 @media(max-width:390px){.brands-stats{grid-template-columns:1fr 1fr}.brands-form-grid{grid-template-columns:1fr}.brands-description{grid-column:auto}}
+
+/* Keep the brand search outline on its wrapper, not on the nested input. */
+.brands-toolbar label:focus-within { border-color:#8b5cf6; box-shadow:0 0 0 3px rgba(139,92,246,.11); }
+.brands-toolbar label input { border:0!important; border-radius:0!important; background:transparent!important; box-shadow:none!important; outline:0!important; }
+body:not(.theme-dark) .brands-toolbar label input:focus,.theme-dark .brands-toolbar label input:focus { border:0!important; background:transparent!important; box-shadow:none!important; outline:0!important; }

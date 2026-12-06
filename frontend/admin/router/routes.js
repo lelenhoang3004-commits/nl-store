@@ -52,7 +52,7 @@ const pages = {
   support: lazyRoute(() => import("../support/support.js?v=20261206-support-v1"), "createSupportPage", "initSupportPage"),
   promotions: lazyRoute(() => import("../promotions/promotions.js?v=20261204-promotions-v2"), "createPromotionsPage", "initPromotionsPage"),
   reports: lazyRoute(() => import("../reports/reports.js?v=20261204-business-analytics-v1"), "createReportsPage", "initReportsPage"),
-  inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261203-inventory-v2"), "createInventoryPage", "initInventoryPage"),
+  inventory: lazyRoute(() => import("../inventory/inventory.js?v=20261207-chart-date-labels-v1"), "createInventoryPage", "initInventoryPage"),
   suppliers: lazyRoute(() => import("../suppliers/suppliers.js?v=20261204-supplier-management-v1"), "createSuppliersPage", "initSuppliersPage"),
   shipping: lazyRoute(() => import("../shipping/shipping.js?v=20261206-shipper-password-security-v1"), "createShippingPage", "initShippingPage"),
   orders: lazyRoute(() => import("../orders/orders.js?v=20261206-cod-reconciliation-v1"), "createOrdersPage", "initOrdersPage"),
