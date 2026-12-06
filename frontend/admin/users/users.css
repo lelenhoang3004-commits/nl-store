@@ -91,3 +91,19 @@
 
 @media (max-width: 900px) { .admin-users-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .admin-users-filters { grid-template-columns: 1fr; } .admin-users-table { min-width: 1040px; } }
+
+/* Keep the filter shell as the only visible control frame. */
+body:not(.theme-dark) .admin-users-control input,
+body:not(.theme-dark) .admin-users-control input:focus,
+body:not(.theme-dark) .admin-users-control select,
+body:not(.theme-dark) .admin-users-control select:focus,
+.theme-dark .admin-users-control input,
+.theme-dark .admin-users-control input:focus,
+.theme-dark .admin-users-control select,
+.theme-dark .admin-users-control select:focus {
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  outline:0!important;
+}
