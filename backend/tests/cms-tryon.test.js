@@ -45,6 +45,20 @@ test("product-scoped try-on endpoints list only assets linked to the requested p
   } finally { databaseClient.getPool = original; }
 });
 
+test("try-on coverage reports only active products and published fitting assets", async () => {
+  const original = databaseClient.getPool;
+  let sqlCaptured = "";
+  databaseClient.getPool = () => ({ execute: async (sql) => {
+    sqlCaptured = sql;
+    return [[{ totalProducts: "12", configuredProducts: "5", unconfiguredProducts: "7", publishedAssets: "9" }]];
+  } });
+  try {
+    assert.deepEqual(await new CmsService().getProductTryOnStats(), { totalProducts: 12, configuredProducts: 5, unconfiguredProducts: 7, publishedAssets: 9 });
+    assert.match(sqlCaptured, /p\.status = 'active'/);
+    assert.match(sqlCaptured, /c\.status = 'published'/);
+  } finally { databaseClient.getPool = original; }
+});
+
 test("product-scoped try-on writes cannot target another product's asset", async () => {
   const service = new CmsService();
   await assert.rejects(service.saveProductTryOnAsset(12, { ...validTryOn, content: { ...validTryOn.content, productId: 13 } }, { id: 1 }), (error) => error.statusCode === 422);

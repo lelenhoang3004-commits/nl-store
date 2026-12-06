@@ -382,6 +382,7 @@ test("product editor configures a transparent variant fitting asset with direct 
   let savedPayload;
   let updatedPayload;
   let deletedAsset = false;
+  const createdAssets = [];
   await page.route("https://nl-store.onrender.com/uploads/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='#3575e8'/></svg>" }));
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
@@ -392,7 +393,9 @@ test("product editor configures a transparent variant fitting asset with direct 
     if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { items: [] } }) });
     if (url.pathname.endsWith("/admin/products/612/try-on-assets") && request.method() === "POST") {
       savedPayload = request.postDataJSON();
-      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { content: { id: 7612, ...savedPayload } } }) });
+      createdAssets.push(savedPayload);
+      const id = createdAssets.length === 1 ? 7612 : createdAssets.length === 2 ? 7613 : 7614;
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ success: true, data: { content: { id, ...savedPayload } } }) });
     }
     if (url.pathname.endsWith("/admin/products/612/try-on-assets/7612") && request.method() === "PATCH") {
       updatedPayload = request.postDataJSON();
@@ -457,6 +460,11 @@ test("product editor configures a transparent variant fitting asset with direct 
     await page.locator("[data-tryon-variant]").selectOption("6122");
     assert.equal(await page.locator("[data-tryon-save]").isDisabled(), true, "another size does not accidentally reuse the first variant asset");
     await page.locator("[data-tryon-variant]").selectOption("6121");
+    await page.locator("[data-tryon-clone-variant]").selectOption("6122");
+    const cloneSave = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/admin/products/612/try-on-assets"));
+    await page.locator("[data-tryon-clone]").click();
+    await cloneSave;
+    assert.equal(createdAssets[1]?.content.variantId, 6122, "the clone action publishes the configured image to the selected product variant");
     await page.locator("[data-tryon-gender]").selectOption("female");
     assert.equal(await page.locator("[data-tryon-save]").isDisabled(), true, "male assets do not leak into the female model");
     await page.locator("[data-tryon-gender]").selectOption("male");
@@ -464,6 +472,14 @@ test("product editor configures a transparent variant fitting asset with direct 
     await page.locator("[data-tryon-delete]").click();
     await page.waitForFunction(() => document.querySelector("[data-tryon-status]")?.textContent.includes("Chưa có ảnh"));
     assert.equal(deletedAsset, true, "removal goes through the product-scoped asset API");
+    await page.locator("[data-tryon-batch-file]").setInputFiles({ name: "second-size-fitting.png", mimeType: "image/png", buffer: Buffer.from(transparentPng, "base64") });
+    await page.locator("[data-tryon-batch-row]").waitFor({ state: "visible" });
+    await page.locator("[data-tryon-batch-row] [data-batch-field='variant']").selectOption("6121");
+    const batchSave = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/admin/products/612/try-on-assets"));
+    await page.locator("[data-tryon-batch-save]").click();
+    await batchSave;
+    await page.waitForFunction(() => document.querySelector("[data-tryon-batch-row] span")?.textContent.includes("Đã lưu"));
+    assert.equal(createdAssets[2]?.content.variantId, 6121, "batch upload stores the selected variant association");
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileLayout = await page.locator(".admin-tryon-layout").evaluate((layout) => ({
       columns: getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length,

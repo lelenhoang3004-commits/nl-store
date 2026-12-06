@@ -133,6 +133,21 @@ export class CmsService {
     return rows.map(normalizeRow);
   }
 
+  async getProductTryOnStats() {
+    const [rows] = await pool().execute(
+      `SELECT COUNT(DISTINCT p.id) AS totalProducts,
+        COUNT(DISTINCT CASE WHEN c.id IS NOT NULL THEN p.id END) AS configuredProducts,
+        COUNT(DISTINCT CASE WHEN c.id IS NULL THEN p.id END) AS unconfiguredProducts,
+        COUNT(DISTINCT c.id) AS publishedAssets
+       FROM products p
+       LEFT JOIN cms_contents c ON c.content_type = 'mix_match_tryon' AND c.status = 'published'
+         AND CAST(JSON_UNQUOTE(JSON_EXTRACT(c.content_json, '$.productId')) AS UNSIGNED) = p.id
+       WHERE p.status = 'active' AND p.deleted_at IS NULL`
+    );
+    return Object.fromEntries(["totalProducts", "configuredProducts", "unconfiguredProducts", "publishedAssets"]
+      .map((key) => [key, Number(rows[0]?.[key] || 0)]));
+  }
+
   async saveProductTryOnAsset(productId, payload, actor, id = null) {
     const expectedProductId = Number(productId);
     const content = typeof payload?.content === "string" ? parseJson(payload.content) : payload?.content;

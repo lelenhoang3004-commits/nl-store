@@ -980,6 +980,7 @@ function navigateToRoute(route, replace = false) {
 function renderRoute() {
   const hasOAuthCallback = readOAuthCallback().hasCallbackData;
   const nextRoute = hasOAuthCallback ? "auth-callback" : (normalizeRoute(window.location.hash) || 'home');
+  document.body.classList.toggle("is-mix-match-route", nextRoute === "mix-match");
   const shouldRestoreScroll = pendingCustomerScrollRestore?.hash === window.location.hash;
   if (nextRoute === currentRoute && nextRoute !== "products") {
     if (shouldRestoreScroll) scheduleCustomerScrollRestore();
@@ -1077,7 +1078,7 @@ function renderRoute() {
     if (route === "mix-match") {
       currentRoute = route;
       const routeGeneration = customerRouteGeneration;
-      void import("../../mix-match/mix-match.js?v=20261205-fitting-room-v8")
+      void import("../../mix-match/mix-match.js?v=20261206-premium-fitting-room-v1")
         .then(({ renderMixMatchPage }) => {
           if (routeGeneration !== customerRouteGeneration || currentRoute !== "mix-match") return;
           return renderMixMatchPage(layoutState.main, window.__FASHION_CUSTOMER_ROUTE_SIGNAL__ || null);

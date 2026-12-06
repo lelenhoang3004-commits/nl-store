@@ -30,6 +30,7 @@ const remove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE,
 const bulkRemove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE] });
 
 router.use(authenticate);
+router.get("/try-on-assets/stats", view, tryOnController.stats);
 router.get("/:productId/try-on-assets", view, validateRequest(validateProductTryOnAssetParams), tryOnController.list);
 router.post("/:productId/try-on-assets", update, validateRequest(validateProductTryOnAssetParams), validateRequest(validateCmsBody), tryOnController.create);
 router.patch("/:productId/try-on-assets/:assetId", update, validateRequest(validateProductTryOnAssetParams), validateRequest(validateCmsBody), tryOnController.update);

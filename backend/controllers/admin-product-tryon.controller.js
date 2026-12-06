@@ -5,6 +5,9 @@ import { asyncHandler } from "../utils/async-handler.util.js";
 export class AdminProductTryOnController extends BaseController {
   constructor(service = new CmsService()) { super(); this.service = service; }
 
+  stats = asyncHandler(async (_req, res) => this.sendSuccess(res,
+    await this.service.getProductTryOnStats(), "Product try-on coverage retrieved."));
+
   list = asyncHandler(async (req, res) => this.sendSuccess(res, {
     items: await this.service.listProductTryOnAssets(req.params.productId)
   }, "Product try-on assets retrieved."));

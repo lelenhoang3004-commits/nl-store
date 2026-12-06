@@ -17,6 +17,7 @@ class ProductService extends BaseService {
   updateStatus(id, status, options = {}) { return mutateProduct(this.client.patch(this.path(id, "status"), { status }, options)); }
   deleteProduct(id, options = {}) { return mutateProduct(this.remove(id, options)); }
   getVariants(id, options = {}) { return this.client.get(this.path(id, "variants"), options); }
+  getTryOnStats(options = {}) { return this.client.get(this.path("try-on-assets", "stats"), options); }
   listTryOnAssets(id, options = {}) { return this.client.get(this.path(id, "try-on-assets"), options); }
   createTryOnAsset(id, payload, options = {}) { return this.client.post(this.path(id, "try-on-assets"), payload, options); }
   updateTryOnAsset(id, assetId, payload, options = {}) { return this.client.patch(this.path(id, "try-on-assets", assetId), payload, options); }

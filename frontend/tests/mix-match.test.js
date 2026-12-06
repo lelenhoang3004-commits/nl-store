@@ -81,7 +81,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     content: { productId, variantId, gender, zone, x, y, width, height, rotation: 0, zIndex }
   }));
   const transparentPixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n2cAAAAASUVORK5CYII=", "base64");
-  await page.route("https://nl-store.onrender.com/uploads/images/tryon-*.png", async (route) => route.fulfill({ status: 200, contentType: "image/png", body: transparentPixel }));
+  await page.route("https://nl-store.onrender.com/uploads/images/tryon-*.png", async (route) => route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: transparentPixel }));
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -138,6 +138,10 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     assert.equal(await page.locator("#mix-mannequin-photo-clip-female rect").getAttribute("x"), maleClipX);
     await page.locator("[data-mix-gender='male']").click();
     await page.getByRole("heading", { name: "Phòng phối đồ" }).waitFor({ state: "visible" });
+    await page.locator("[data-mix-zoom='1']").click();
+    assert.equal(await page.locator(".mix-mannequin-svg").evaluate((svg) => svg.style.transform), "scale(1.1)", "the mannequin zoom control scales the full model and its outfit layers together");
+    await page.locator("[data-mix-zoom='-1']").click();
+    assert.equal(await page.locator("[data-mix-zoom-level]").textContent(), "100%");
     await page.locator("[data-mix-add='912']").click();
     const variantSelect = page.locator("[data-mix-variant]");
     await variantSelect.waitFor({ state: "visible" });
@@ -147,6 +151,11 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     assert.equal(await page.locator(".mix-tryon-layer").count(), 1, "a product is shown only from its configured transparent fitting asset");
     assert.equal(await page.locator(".mix-tryon-layer").getAttribute("x"), "76.80000000000001");
     assert.equal(await page.locator(".mix-tryon-layer").getAttribute("y"), "117.8");
+    await variantSelect.selectOption("9122");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /240\.000/);
+    await page.locator("[data-mix-undo]").click();
+    assert.equal(await page.locator("[data-mix-variant]").inputValue(), "9121", "undo restores the previously selected color/size variant");
+    assert.match(await page.locator("[data-mix-total]").textContent(), /250\.000/);
     await page.locator("[data-mix-add='918']").click();
     assert.equal(await page.locator("[data-mix-outfit-layer='head']").count(), 1, "the cap uses an explicitly mapped head asset");
     await page.locator("[data-mix-gender='female']").click();
@@ -189,6 +198,12 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     assert.equal(await page.locator("[data-mix-outfit-layer='shoes']").count(), 0, "removing a worn item removes its mannequin layer");
     assert.match(await page.locator("[data-mix-total]").textContent(), /565\.000/);
     await page.locator("[data-mix-save]").click();
+    await page.locator("[data-mix-compare]").click();
+    await page.locator("[data-mix-compare-panel]").waitFor({ state: "visible" });
+    assert.equal(await page.locator("[data-mix-compare-panel] .mix-compare-columns article").count(), 2, "saved outfit comparison shows the current and saved looks");
+    const pngDownload = page.waitForEvent("download");
+    await page.locator("[data-mix-export]").click();
+    assert.match((await pngDownload).suggestedFilename(), /\.png$/i, "a complete outfit with configured assets exports as a PNG");
     await page.locator("[data-mix-cart]").click();
     await page.waitForFunction(() => document.querySelectorAll("[data-mix-cart]").length === 1 && document.querySelector("[data-mix-cart]").textContent.includes("Thêm trọn bộ"));
     assert.equal(bundleRequests.length, 1);

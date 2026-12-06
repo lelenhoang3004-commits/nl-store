@@ -46,7 +46,11 @@ export async function renderMixMatchPage(root, signal = null) {
     collections: [],
     tryOnAssets: [],
     items: [],
+    history: [],
     gender: "male",
+    zoom: 1,
+    comparison: null,
+    dragSlot: null,
     saved: readSavedLooks(),
     editingId: null,
     sourceLook: null,
@@ -114,11 +118,14 @@ function pageMarkup() {
           <div class="mix-board-actions">
             <button type="button" class="mix-button mix-button-primary" data-mix-cart><i class="fa-solid fa-bag-shopping"></i> Thêm trọn bộ vào giỏ</button>
             <button type="button" class="mix-button mix-button-soft" data-mix-save><i class="fa-regular fa-bookmark"></i> Lưu bộ phối</button>
+            <button type="button" class="mix-icon-button" data-mix-undo aria-label="Hoàn tác" title="Hoàn tác" disabled><i class="fa-solid fa-rotate-left"></i></button>
+            <button type="button" class="mix-icon-button" data-mix-export aria-label="Tải ảnh bộ phối PNG" title="Tải ảnh PNG"><i class="fa-regular fa-image"></i></button>
             <button type="button" class="mix-icon-button" data-mix-share aria-label="Chia sẻ bộ phối" title="Chia sẻ"><i class="fa-solid fa-arrow-up-from-bracket"></i></button>
             <button type="button" class="mix-icon-button" data-mix-reset aria-label="Làm mới bộ phối" title="Làm mới"><i class="fa-solid fa-rotate-left"></i></button>
           </div>
           <button type="button" class="mix-button mix-button-buy" data-mix-buy><i class="fa-solid fa-bolt"></i> Mua cả bộ</button>
-          <div class="mix-saved-row"><label for="mix-saved-select">Bộ đã lưu</label><select id="mix-saved-select" data-mix-saved-select><option value="">Chọn bộ phối đã lưu</option></select><button class="mix-button mix-button-small" type="button" data-mix-load-saved disabled>Mở</button><button class="mix-button mix-button-small" type="button" data-mix-duplicate disabled>Nhân bản</button></div>
+          <div class="mix-saved-row"><label for="mix-saved-select">Bộ đã lưu</label><select id="mix-saved-select" data-mix-saved-select><option value="">Chọn bộ phối đã lưu</option></select><button class="mix-button mix-button-small" type="button" data-mix-load-saved disabled>Mở</button><button class="mix-button mix-button-small" type="button" data-mix-duplicate disabled>Nhân bản</button><button class="mix-button mix-button-small" type="button" data-mix-compare disabled>So sánh</button></div>
+          <div class="mix-compare-panel" data-mix-compare-panel hidden></div>
           <p class="mix-status" data-mix-status role="status"></p>
         </section>
 
@@ -161,6 +168,7 @@ function bindPage(state) {
   root.addEventListener("input", (event) => onInput(state, event), listenerOptions);
   root.addEventListener("change", (event) => onChange(state, event), listenerOptions);
   root.addEventListener("dragstart", (event) => onDragStart(state, event), listenerOptions);
+  root.addEventListener("dragend", () => clearDropTarget(state), listenerOptions);
   root.addEventListener("dragover", (event) => {
     const dropZone = event.target.closest("[data-mix-board], [data-mix-board-item]");
     if (dropZone) event.preventDefault();
@@ -168,11 +176,13 @@ function bindPage(state) {
     if (mannequin && event.dataTransfer) {
       event.preventDefault();
       mannequin.classList.add("is-drop-target");
+      const zone = slotToDropZone(state.dragSlot);
+      mannequin.dataset.dropZone = zone || "";
     }
   }, listenerOptions);
   root.addEventListener("dragleave", (event) => {
     const mannequin = event.target.closest("[data-mix-mannequin]");
-    if (mannequin && !mannequin.contains(event.relatedTarget)) mannequin.classList.remove("is-drop-target");
+    if (mannequin && !mannequin.contains(event.relatedTarget)) clearDropTarget(state);
   }, listenerOptions);
   root.addEventListener("drop", (event) => onDrop(state, event), listenerOptions);
   root.querySelector("[data-mix-color]")?.setAttribute("aria-pressed", "false");
@@ -194,17 +204,19 @@ function onClick(state, event) {
 
   const genderButton = event.target.closest("[data-mix-gender]");
   if (genderButton) {
+    if (state.gender !== genderButton.dataset.mixGender) pushUndoState(state);
     state.gender = genderButton.dataset.mixGender === "female" ? "female" : "male";
     return renderBoard(state);
   }
 
   const remove = event.target.closest("[data-mix-remove]");
-  if (remove) { state.items.splice(Number(remove.dataset.mixRemove), 1); state.sourceLook = null; state.replacingIndex = null; return renderBoard(state); }
+  if (remove) { pushUndoState(state); state.items.splice(Number(remove.dataset.mixRemove), 1); state.sourceLook = null; state.replacingIndex = null; return renderBoard(state); }
 
   const move = event.target.closest("[data-mix-move]");
   if (move) {
     const from = Number(move.dataset.mixMove);
     const to = from + Number(move.dataset.direction);
+    if (state.items[to]) pushUndoState(state);
     if (state.items[to]) [state.items[from], state.items[to]] = [state.items[to], state.items[from]];
     state.sourceLook = null;
     return renderBoard(state);
@@ -213,8 +225,13 @@ function onClick(state, event) {
   if (event.target.closest("[data-mix-save]")) return saveCurrentLook(state);
   if (event.target.closest("[data-mix-load-saved]")) return loadSavedLook(state);
   if (event.target.closest("[data-mix-duplicate]")) return duplicateCurrentLook(state);
+  if (event.target.closest("[data-mix-compare]")) return compareSavedLook(state);
+  if (event.target.closest("[data-mix-compare-close]")) { state.comparison = null; return renderComparison(state); }
+  if (event.target.closest("[data-mix-undo]")) return undoCurrentLook(state);
+  if (event.target.closest("[data-mix-export]")) return downloadOutfitPng(state);
   if (event.target.closest("[data-mix-share]")) return shareCurrentLook(state);
   if (event.target.closest("[data-mix-reset]")) {
+    if (state.items.length) pushUndoState(state);
     state.items = []; state.sourceLook = null; state.editingId = null; state.replacingIndex = null;
     state.root.querySelector("[data-mix-name]").value = "Bộ phối của tôi";
     return renderBoard(state);
@@ -223,6 +240,15 @@ function onClick(state, event) {
   if (event.target.closest("[data-mix-ai-use]")) return useAiLook(state);
   if (event.target.closest("[data-mix-cart]")) return addOutfitToCart(state);
   if (event.target.closest("[data-mix-buy]")) return buyOutfit(state);
+  const zoomButton = event.target.closest("[data-mix-zoom]");
+  if (zoomButton) {
+    state.zoom = Math.max(.8, Math.min(1.3, Math.round((state.zoom + Number(zoomButton.dataset.mixZoom) * .1) * 10) / 10));
+    const svg = state.root.querySelector("[data-mix-mannequin] .mix-mannequin-svg");
+    if (svg) svg.style.transform = `scale(${state.zoom})`;
+    const level = state.root.querySelector("[data-mix-zoom-level]");
+    if (level) level.textContent = `${Math.round(state.zoom * 100)}%`;
+    return;
+  }
   const color = event.target.closest("[data-mix-color]");
   if (color) {
     const selected = color.getAttribute("aria-pressed") === "true";
@@ -256,6 +282,7 @@ function onChange(state, event) {
       variantSelect.value = String(item.variantId || "");
       return setStatus(state, "Biến thể này đã có trong bộ phối.");
     }
+    pushUndoState(state);
     item.variantId = Number(variant.id);
     item.size = variant.size;
     item.color = variant.color;
@@ -271,18 +298,24 @@ function onChange(state, event) {
     const hasValue = Boolean(event.target.value);
     state.root.querySelector("[data-mix-load-saved]").disabled = !hasValue;
     state.root.querySelector("[data-mix-duplicate]").disabled = !hasValue;
+    state.root.querySelector("[data-mix-compare]").disabled = !hasValue;
+    state.comparison = null;
+    renderComparison(state);
   }
 }
 
 function onDragStart(state, event) {
   const productCard = event.target.closest("[data-mix-product]");
   if (productCard) {
+    const product = state.productMap.get(Number(productCard.dataset.productId));
+    state.dragSlot = classifyOutfitSlot(product);
     event.dataTransfer?.setData("text/plain", `product:${productCard.dataset.productId}`);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
     return;
   }
   const itemCard = event.target.closest("[data-mix-board-item]");
   if (itemCard && event.target.closest("[data-mix-drag-handle]")) {
+    state.dragSlot = "reorder";
     event.dataTransfer?.setData("text/plain", `item:${itemCard.dataset.index}`);
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
   }
@@ -293,7 +326,7 @@ function onDrop(state, event) {
   const mannequin = event.target.closest("[data-mix-mannequin]");
   const targetCard = event.target.closest("[data-mix-board-item]");
   if (!board && !mannequin && !targetCard) return;
-  mannequin?.classList.remove("is-drop-target");
+  clearDropTarget(state);
   event.preventDefault();
   const value = event.dataTransfer?.getData("text/plain") || "";
   if (value.startsWith("product:")) return addProductToBoard(state, Number(value.slice(8)));
@@ -301,10 +334,160 @@ function onDrop(state, event) {
   const from = Number(value.slice(5));
   const to = targetCard ? Number(targetCard.dataset.index) : state.items.length - 1;
   if (!state.items[from] || !Number.isInteger(to)) return;
+  if (from === to) return;
+  pushUndoState(state);
   const [item] = state.items.splice(from, 1);
   state.items.splice(Math.max(0, Math.min(to, state.items.length)), 0, item);
   state.sourceLook = null;
   renderBoard(state);
+}
+
+function clearDropTarget(state) {
+  const mannequin = state.root.querySelector("[data-mix-mannequin]");
+  mannequin?.classList.remove("is-drop-target");
+  if (mannequin) delete mannequin.dataset.dropZone;
+  state.dragSlot = null;
+}
+
+function slotToDropZone(slot) {
+  return ({ hat: "head", glasses: "head", top: "top", outer: "outer", bottom: "bottom", dress: "dress", shoes: "shoes", necklace: "neck", wrist: "wrist-left", bag: "bag", accessory: "accessory" })[slot] || "accessory";
+}
+
+function pushUndoState(state) {
+  state.history.push({
+    items: state.items.map((item) => ({ ...item })),
+    gender: state.gender,
+    name: state.root.querySelector("[data-mix-name]")?.value || "Bộ phối của tôi",
+    editingId: state.editingId,
+    sourceLook: state.sourceLook ? { ...state.sourceLook } : null
+  });
+  if (state.history.length > 20) state.history.shift();
+}
+
+function undoCurrentLook(state) {
+  const previous = state.history.pop();
+  if (!previous) return;
+  state.items = previous.items;
+  state.gender = previous.gender;
+  state.editingId = previous.editingId;
+  state.sourceLook = previous.sourceLook;
+  state.replacingIndex = null;
+  state.root.querySelector("[data-mix-name]").value = previous.name;
+  state.comparison = null;
+  renderBoard(state);
+  setStatus(state, "Đã hoàn tác thao tác gần nhất.");
+}
+
+async function compareSavedLook(state) {
+  const id = state.root.querySelector("[data-mix-saved-select]")?.value;
+  const saved = state.saved.find((entry) => entry.id === id);
+  if (!saved) return setStatus(state, "Chọn một bộ đã lưu để so sánh.");
+  const button = state.root.querySelector("[data-mix-compare]");
+  button.disabled = true;
+  button.textContent = "Đang tải";
+  try {
+    const items = [];
+    for (const selection of saved.items || []) {
+      const product = await getProduct(state, selection.productId);
+      const variant = selection.variantId
+        ? product?.variants?.find((option) => String(option.id) === String(selection.variantId)) || null
+        : null;
+      items.push(product ? { product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null } : { missing: true, productId: selection.productId });
+    }
+    state.comparison = { name: saved.name, items };
+    renderComparison(state);
+    state.root.querySelector("[data-mix-compare-panel]")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) { setStatus(error.message || "Không thể tải dữ liệu để so sánh."); }
+  finally { button.disabled = false; button.textContent = "So sánh"; }
+}
+
+function renderComparison(state) {
+  const panel = state.root.querySelector("[data-mix-compare-panel]");
+  if (!panel) return;
+  const comparison = state.comparison;
+  panel.hidden = !comparison;
+  if (!comparison) { panel.innerHTML = ""; return; }
+  const currentTotal = state.items.reduce((sum, item) => sum + itemPrice(item), 0);
+  const savedTotal = comparison.items.reduce((sum, item) => sum + (item.product ? itemPrice(item) : 0), 0);
+  const unavailable = comparison.items.filter((item) => !item.product || itemStock(item) <= 0).length;
+  const itemNames = (items) => items.length
+    ? items.map((item) => `<li>${item.product ? `${escapeHtml(item.product.name)}${item.size || item.color ? `<small>${escapeHtml([item.size, item.color].filter(Boolean).join(" · "))}</small>` : ""}` : "Sản phẩm không còn trong catalog"}</li>`).join("")
+    : "<li>Chưa có sản phẩm</li>";
+  panel.innerHTML = `<div class="mix-compare-heading"><div><span class="mix-match-eyebrow">SO SÁNH BỘ PHỐI</span><strong>Diện mạo hiện tại và bộ đã lưu</strong></div><button type="button" data-mix-compare-close aria-label="Đóng so sánh">×</button></div><div class="mix-compare-columns"><article><span>ĐANG PHỐI · ${state.items.length} MÓN</span><strong>${formatCurrency(currentTotal)}</strong><ul>${itemNames(state.items)}</ul></article><article><span>${escapeHtml(comparison.name)} · ${comparison.items.length} MÓN</span><strong>${formatCurrency(savedTotal)}</strong><ul>${itemNames(comparison.items)}</ul>${unavailable ? `<small class="mix-compare-warning">${unavailable} món hiện hết hàng hoặc đã ngừng bán.</small>` : `<small class="mix-compare-ready">Các món còn trong catalog.</small>`}</article></div>`;
+}
+
+async function downloadOutfitPng(state) {
+  if (!state.items.length) return setStatus(state, "Thêm món vào bộ phối trước khi tải ảnh.");
+  const layers = state.items.map((item, index) => ({ item, index, asset: findTryOnAsset(state, item) }))
+    .sort((a, b) => (a.asset?.zIndex ?? 0) - (b.asset?.zIndex ?? 0) || a.index - b.index);
+  const missing = layers.filter((layer) => !layer.asset);
+  if (missing.length) return setStatus(state, `Chưa thể xuất ảnh: ${missing.length} món chưa có ảnh thử đồ cho mẫu ${state.gender === "female" ? "nữ" : "nam"}.`);
+  const button = state.root.querySelector("[data-mix-export]");
+  button.disabled = true;
+  setStatus(state, "Đang dựng ảnh bộ phối độ phân giải cao…");
+  try {
+    const [model, ...garments] = await Promise.all([
+      loadCanvasImage(MANNEQUIN_SPRITE_URL),
+      ...layers.map(({ asset }) => loadCanvasImage(resolveMixImageUrl(asset.imageUrl)))
+    ]);
+    const scale = 3;
+    const canvas = document.createElement("canvas");
+    canvas.width = 320 * scale;
+    canvas.height = 620 * scale + 150;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Không thể tạo ảnh trên trình duyệt này.");
+    const backdrop = context.createLinearGradient(0, 0, canvas.width, canvas.height);
+    backdrop.addColorStop(0, "#f7f9ff"); backdrop.addColorStop(1, "#eeeaff");
+    context.fillStyle = backdrop; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#315fe8"; context.font = "700 25px Arial, sans-serif"; context.fillText("N&L STYLE LAB", 42, 54);
+    context.fillStyle = "#182744"; context.font = "700 35px Arial, sans-serif";
+    context.fillText(String(state.root.querySelector("[data-mix-name]")?.value || "Bộ phối của tôi").slice(0, 32), 42, 100);
+    context.fillStyle = "#fff"; context.fillRect(0, 130, canvas.width, canvas.height - 130);
+    context.save();
+    context.shadowColor = "rgba(33,54,94,.16)"; context.shadowBlur = 22; context.shadowOffsetY = 8;
+    const sourceX = state.gender === "female" ? model.width / 2 : 0;
+    context.drawImage(model, sourceX, 0, model.width / 2, model.height, 170, 130, 620, 1860);
+    context.restore();
+    for (const [index, { asset }] of layers.entries()) {
+      const image = garments[index];
+      const x = asset.x * scale * 3.2;
+      const y = 130 + asset.y * scale * 6.2;
+      const width = asset.width * scale * 3.2;
+      const height = asset.height * scale * 6.2;
+      context.save();
+      context.translate(x + width / 2, y + height / 2);
+      context.rotate(asset.rotation * Math.PI / 180);
+      context.drawImage(image, -width / 2, -height / 2, width, height);
+      context.restore();
+    }
+    context.fillStyle = "#182744"; context.font = "700 27px Arial, sans-serif";
+    context.fillText(formatCurrency(state.items.reduce((sum, item) => sum + itemPrice(item), 0)), 42, canvas.height - 38);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Không thể xuất ảnh PNG.");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${safeFileName(state.root.querySelector("[data-mix-name]")?.value || "bo-phoi")}.png`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    setStatus("Đã tải ảnh bộ phối PNG.");
+  } catch (error) {
+    const message = error?.name === "SecurityError" ? "Ảnh thử đồ chưa cho phép xuất từ trình duyệt. Hãy kiểm tra cấu hình CORS của kho ảnh." : error.message;
+    setStatus(message || "Không thể xuất ảnh bộ phối.");
+  } finally { button.disabled = false; }
+}
+
+function loadCanvasImage(source) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    if (!source.startsWith("data:") && !source.startsWith("blob:")) image.crossOrigin = "anonymous";
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Một ảnh thử đồ không tải được, hãy kiểm tra ảnh đã lưu trên kho."));
+    image.src = source;
+  });
+}
+
+function safeFileName(value) {
+  return String(value || "bo-phoi").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "bo-phoi";
 }
 
 async function loadProducts(state, search = "") {
@@ -397,7 +580,7 @@ function renderBoard(state) {
   board.innerHTML = `
     <div class="mix-look-visual">
       <section class="mix-mannequin-panel" aria-label="Khung th&#7917; &#273;&#7891;">
-        <div class="mix-mannequin-heading"><span>TH&#7916; &#272;&#7890; &#7842;O</span><i class="fa-solid fa-wand-magic-sparkles"></i></div>
+        <div class="mix-mannequin-heading"><span>TH&#7916; &#272;&#7890; &#7842;O</span><div class="mix-mannequin-tools"><button type="button" data-mix-zoom="-1" aria-label="Thu nhỏ mẫu">−</button><span data-mix-zoom-level>${Math.round(state.zoom * 100)}%</span><button type="button" data-mix-zoom="1" aria-label="Phóng to mẫu">+</button></div></div>
         <div class="mix-gender-switch" role="group" aria-label="Ch&#7885;n h&#236;nh th&#7875; mannequin">
           <button type="button" data-mix-gender="male" aria-pressed="${state.gender === "male"}"><i class="fa-solid fa-person"></i> Nam</button>
           <button type="button" data-mix-gender="female" aria-pressed="${state.gender === "female"}"><i class="fa-solid fa-person-dress"></i> N&#7919;</button>
@@ -413,6 +596,13 @@ function renderBoard(state) {
         ${state.items.length ? `<div class="mix-look-item-list">${itemMarkup}</div>` : '<div class="mix-board-empty"><div class="mix-empty-mark"><i class="fa-solid fa-plus"></i></div><strong>Ch&#7885;n m&#243;n &#273;&#7891; b&#7841;n y&#234;u th&#237;ch</strong><span>Ch&#7841;m d&#7845;u c&#7897;ng &#7903; danh m&#7909;c &#273;&#7875; b&#7855;t &#273;&#7847;u t&#7841;o b&#7897; ph&#7889;i.</span></div>'}
       </section>
     </div>`;
+  const mannequinSvg = board.querySelector(".mix-mannequin-svg");
+  if (mannequinSvg) mannequinSvg.style.transform = `scale(${state.zoom})`;
+  const undoButton = state.root.querySelector("[data-mix-undo]");
+  if (undoButton) undoButton.disabled = !state.history.length;
+  const compareButton = state.root.querySelector("[data-mix-compare]");
+  if (compareButton) compareButton.disabled = !state.root.querySelector("[data-mix-saved-select]")?.value;
+  renderComparison(state);
   globalThis.initializeProductImages?.(board);
 }
 
@@ -484,6 +674,7 @@ function addProductToBoard(state, productId, variantId = null) {
   const slotIndex = slot === "accessory" ? -1 : state.items.findIndex((entry) => classifyOutfitSlot(entry.product) === slot);
   const replaceIndex = requestedIndex ?? (slotIndex >= 0 ? slotIndex : null);
   if (replaceIndex == null && state.items.length >= 12) return setStatus(state, "Mỗi bộ phối có thể chứa tối đa 12 món.");
+  pushUndoState(state);
   if (replaceIndex == null) state.items.push(item);
   else state.items[replaceIndex] = item;
   state.replacingIndex = null;
@@ -567,6 +758,11 @@ function classifyOutfitSlot(product = {}) {
 }
 
 const TRYON_ZONES = new Set(["head", "neck", "top", "outer", "bottom", "dress", "wrist-left", "wrist-right", "shoes", "bag", "accessory"]);
+const DROP_ZONE_BOXES = Object.freeze({
+  head: [36, 1, 28, 13], neck: [39, 12, 22, 12], top: [22, 17, 56, 28], outer: [19, 15, 62, 34],
+  bottom: [28, 39, 44, 43], dress: [20, 17, 60, 67], "wrist-left": [8, 35, 15, 16],
+  "wrist-right": [77, 35, 15, 16], shoes: [27, 82, 46, 16], bag: [63, 25, 27, 50], accessory: [37, 15, 26, 35]
+});
 
 function normalizeTryOnAsset(row) {
   const content = row?.content && typeof row.content === "object" ? row.content : null;
@@ -602,6 +798,7 @@ function mannequinMarkup(gender, items = [], state = null) {
   const modelX = (320 - modelWidth) / 2;
   const spriteX = gender === "female" ? modelX - modelWidth : modelX;
   const clipId = `mix-mannequin-photo-clip-${gender}`;
+  const dropZones = Object.entries(DROP_ZONE_BOXES).map(([zone, [x, y, width, height]]) => `<rect class="mix-drop-zone" data-mix-zone="${zone}" x="${x * 3.2}" y="${y * 6.2}" width="${width * 3.2}" height="${height * 6.2}" rx="10"/>`).join("");
   const layers = items.map((item, index) => ({ item, index, asset: state ? findTryOnAsset(state, item) : null }))
     .filter((layer) => layer.asset)
     .sort((a, b) => a.asset.zIndex - b.asset.zIndex || a.index - b.index)
@@ -615,7 +812,7 @@ function mannequinMarkup(gender, items = [], state = null) {
     <defs><clipPath id="${clipId}" clipPathUnits="userSpaceOnUse"><rect x="${modelX}" y="0" width="${modelWidth}" height="620"/></clipPath></defs>
     <ellipse cx="160" cy="604" rx="72" ry="9" fill="#344666" opacity=".12"/>
     <g clip-path="url(#${clipId})"><image class="mix-mannequin-photo" href="${escapeAttr(MANNEQUIN_SPRITE_URL)}" x="${spriteX}" y="0" width="${modelWidth * 2}" height="620" preserveAspectRatio="none"/></g>
-    <g class="mix-outfit-layers">${layers}</g>
+    <g class="mix-drop-zones">${dropZones}</g><g class="mix-outfit-layers">${layers}</g>
   </svg>`;
 }
 
@@ -630,6 +827,7 @@ async function useAiLook(state) {
     if ((variants.length && !variant) || (!variants.length && product.stock <= 0)) continue;
     next.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
   }
+  pushUndoState(state);
   state.items = next;
   state.replacingIndex = null;
   state.sourceLook = null;
@@ -662,6 +860,7 @@ async function useCuratedLook(state, contentKey, lookKey) {
     next.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
   }
   if (!next.length) return setStatus(state, "Các sản phẩm trong bộ mẫu hiện không còn hàng.");
+  pushUndoState(state);
   state.items = next;
   state.replacingIndex = null;
   state.sourceLook = { contentKey, lookKey };
@@ -759,6 +958,9 @@ function saveCurrentLook(state) {
   state.root.querySelector("[data-mix-saved-select]").value = id;
   state.root.querySelector("[data-mix-load-saved]").disabled = false;
   state.root.querySelector("[data-mix-duplicate]").disabled = false;
+  state.root.querySelector("[data-mix-compare]").disabled = false;
+  state.comparison = null;
+  renderComparison(state);
   notifySuccess("Đã lưu bộ phối trên thiết bị này.");
 }
 
@@ -776,6 +978,7 @@ async function loadSavedLook(state) {
     if (product.variants.length && !variant) continue;
     items.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
   }
+  pushUndoState(state);
   state.items = items;
   state.replacingIndex = null;
   state.gender = saved.gender === "female" ? "female" : "male";
@@ -783,6 +986,7 @@ async function loadSavedLook(state) {
   state.sourceLook = null;
   state.root.querySelector("[data-mix-name]").value = saved.name;
   renderBoard(state);
+  setStatus(state, "Đã mở bộ phối đã lưu.");
 }
 
 function duplicateCurrentLook(state) {
@@ -831,6 +1035,7 @@ async function loadSharedOutfit(state) {
       if (!product || (selection.variantId && !variant) || (product.variants.length && !variant) || (!product.variants.length && product.stock <= 0)) continue;
       items.push({ product, variantId: variant?.id || null, size: variant?.size || null, color: variant?.color || null });
     }
+    pushUndoState(state);
     state.items = items;
     state.replacingIndex = null;
     state.gender = payload.gender === "female" ? "female" : "male";

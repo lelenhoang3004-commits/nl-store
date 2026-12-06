@@ -38,6 +38,12 @@ export function renderProductTryOnSection(product) {
           <div><strong data-tryon-upload-title>Chọn ảnh thử đồ đã tách nền</strong><small>PNG/WebP nền trong suốt · tự cắt viền và căn theo vùng · tối đa 5 MB</small></div>
           <button type="button" data-tryon-choose>Chọn ảnh</button>
         </div>
+        <section class="admin-tryon-batch" aria-label="Tải nhiều ảnh thử đồ">
+          <input type="file" accept="image/png,image/webp" multiple data-tryon-batch-file hidden>
+          <div class="admin-tryon-batch-heading"><div><strong>Tải nhiều ảnh cùng lúc</strong><small>Gán biến thể, mẫu người và vùng cơ thể cho từng ảnh trước khi lưu.</small></div><button type="button" data-tryon-batch-choose>Chọn nhiều ảnh</button></div>
+          <div class="admin-tryon-batch-list" data-tryon-batch-list></div>
+          <button type="button" class="admin-tryon-batch-save" data-tryon-batch-save disabled>Lưu các ảnh đã chọn</button>
+        </section>
         <div class="admin-tryon-size-grid">
           <label><span>Ngang (%)</span><input type="number" min="0" max="100" step="0.1" data-tryon-x></label>
           <label><span>Dọc (%)</span><input type="number" min="0" max="100" step="0.1" data-tryon-y></label>
@@ -47,6 +53,7 @@ export function renderProductTryOnSection(product) {
           <label><span>Lớp hiển thị</span><input type="number" min="-10" max="100" step="1" data-tryon-z-index></label>
         </div>
         <div class="admin-tryon-actions"><button type="button" class="admin-tryon-reset" data-tryon-defaults><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Tự căn theo vùng</button><button type="button" class="admin-tryon-delete" data-tryon-delete hidden><i class="fa-regular fa-trash-can" aria-hidden="true"></i> Gỡ ảnh</button><button type="button" class="admin-tryon-save" data-tryon-save disabled><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i> Lưu ảnh thử đồ</button></div>
+        <div class="admin-tryon-clone"><label><span>Nhân bản sang biến thể phù hợp</span><select data-tryon-clone-variant disabled><option value="">Chọn ảnh nguồn trước</option></select></label><button type="button" data-tryon-clone disabled><i class="fa-regular fa-copy" aria-hidden="true"></i> Nhân bản cấu hình</button></div>
         <p class="admin-tryon-status" data-tryon-status aria-live="polite">Chọn biến thể và ảnh PNG/WebP nền trong suốt để bắt đầu.</p>
       </div>
       <div class="admin-tryon-preview-card"><div class="admin-tryon-preview-heading"><div><strong>Xem trước trực tiếp</strong><small>Kéo ảnh trên mẫu để căn vị trí; dùng nút góc để chỉnh kích thước.</small></div><span data-tryon-preview-gender>Nam</span></div><div class="admin-tryon-canvas" data-tryon-canvas aria-label="Kéo ảnh thử đồ để căn vị trí"></div></div>
@@ -66,6 +73,11 @@ export function bindProductTryOnSection(modal, product) {
   const canvas = root.querySelector("[data-tryon-canvas]");
   const saveButton = root.querySelector("[data-tryon-save]");
   const deleteButton = root.querySelector("[data-tryon-delete]");
+  const cloneVariantSelect = root.querySelector("[data-tryon-clone-variant]");
+  const cloneButton = root.querySelector("[data-tryon-clone]");
+  const batchFileInput = root.querySelector("[data-tryon-batch-file]");
+  const batchList = root.querySelector("[data-tryon-batch-list]");
+  const batchSaveButton = root.querySelector("[data-tryon-batch-save]");
   let variants = [];
   let records = [];
   let variantsLoadFailed = false;
@@ -74,6 +86,7 @@ export function bindProductTryOnSection(modal, product) {
   let imageUrl = "";
   let imageAspect = null;
   let interaction = null;
+  let batchQueue = [];
 
   const getVariantId = () => controls.variant.value === "base" ? null : Number(controls.variant.value) || null;
   const getBox = () => Object.fromEntries(Object.entries(controls).filter(([key]) => ["x", "y", "width", "height", "rotation", "zIndex"].includes(key)).map(([key, input]) => [key, Number(input.value)]));
@@ -127,13 +140,39 @@ export function bindProductTryOnSection(modal, product) {
     root.querySelector("[data-tryon-count]").textContent = `${configured} ảnh đã cài`;
   }
 
+  function updateCloneTargets(currentVariantId = getVariantId()) {
+    cloneVariantSelect.innerHTML = variants.filter((variant) => Number(variant.id) !== Number(currentVariantId))
+      .map((variant) => `<option value="${Number(variant.id)}">${escape([variant.color, variant.size, variant.sku].filter(Boolean).join(" · ") || `Biến thể ${variant.id}`)}</option>`).join("");
+    if (!cloneVariantSelect.options.length) cloneVariantSelect.innerHTML = '<option value="">Không còn biến thể đích</option>';
+    cloneVariantSelect.disabled = !imageUrl || !cloneVariantSelect.options.length || !variants.length;
+    cloneButton.disabled = cloneVariantSelect.disabled || !cloneVariantSelect.value;
+  }
+
+  function renderBatchQueue() {
+    batchList.innerHTML = batchQueue.map((item, index) => `<div class="admin-tryon-batch-row" data-tryon-batch-row="${index}"><strong title="${escapeAttr(item.file.name)}">${escape(item.file.name)}</strong><select data-batch-field="variant" aria-label="Biến thể ảnh ${index + 1}">${variants.length ? `<option value="">Chọn màu / size</option>${variants.map((variant) => `<option value="${Number(variant.id)}" ${String(item.variantId) === String(variant.id) ? "selected" : ""}>${escape([variant.color, variant.size].filter(Boolean).join(" · "))}</option>`).join("")}` : '<option value="base">Sản phẩm không có biến thể</option>'}</select><select data-batch-field="gender" aria-label="Mẫu người ảnh ${index + 1}"><option value="male" ${item.gender === "male" ? "selected" : ""}>Nam</option><option value="female" ${item.gender === "female" ? "selected" : ""}>Nữ</option></select><select data-batch-field="zone" aria-label="Vùng cơ thể ảnh ${index + 1}">${Object.entries(ZONES).map(([key, zone]) => `<option value="${key}" ${item.zone === key ? "selected" : ""}>${zone.label}</option>`).join("")}</select><span class="${item.error ? "is-error" : item.done ? "is-done" : ""}">${escape(item.status || "Chờ lưu")}</span><button type="button" data-batch-remove="${index}" aria-label="Bỏ ảnh ${escapeAttr(item.file.name)}">×</button></div>`).join("");
+    batchSaveButton.disabled = !batchQueue.some((item) => !item.done && !item.busy && item.variantId);
+  }
+
+  function fitBoxForZone(zoneKey, aspectRatio) {
+    const zone = ZONES[zoneKey] || ZONES.accessory;
+    const [centerX, centerY, maxWidth, maxHeight] = zone.fit;
+    let width = maxWidth;
+    let height = width * 3.2 / (aspectRatio * 6.2);
+    if (height > maxHeight) { height = maxHeight; width = height * aspectRatio * 6.2 / 3.2; }
+    width = Math.min(width, centerX * 2, (100 - centerX) * 2);
+    height = Math.min(height, centerY * 2, (100 - centerY) * 2);
+    return { x: round(clamp(centerX - width / 2, 0, 100 - width)), y: round(clamp(centerY - height / 2, 0, 100 - height)), width: round(width), height: round(height), rotation: 0, zIndex: zone.box[4] };
+  }
+
   function loadCurrentRecord() {
     const key = getKey();
+    updateCloneTargets(key.variantId);
     if (variants.length && !key.variantId) {
       currentRecord = null;
       imageUrl = "";
       deleteButton.hidden = true;
       saveButton.disabled = true;
+      cloneButton.disabled = true;
       fillDefaults(inferZone(product));
       setStatus("Chọn đúng màu và size trước khi cấu hình ảnh thử đồ.", "warning");
       renderPreview();
@@ -163,17 +202,20 @@ export function bindProductTryOnSection(modal, product) {
       root.querySelector("[data-tryon-upload-title]").textContent = imageUrl ? "Ảnh thử đồ đã được tải lên" : "Chọn ảnh thử đồ đã tách nền";
       deleteButton.hidden = !currentRecord.id;
       saveButton.disabled = !imageUrl;
+      cloneButton.disabled = !imageUrl || !cloneVariantSelect.value;
       setStatus(imageUrl ? "Đã tìm thấy ảnh đúng biến thể. Bạn có thể kéo ảnh trên mẫu để căn lại." : "Bản ghi chưa có ảnh. Hãy tải ảnh PNG/WebP nền trong suốt.", imageUrl ? "success" : "warning");
     } else {
       imageUrl = "";
       imageAspect = null;
       deleteButton.hidden = true;
       saveButton.disabled = true;
+      cloneButton.disabled = true;
       root.querySelector("[data-tryon-upload-title]").textContent = "Chọn ảnh thử đồ đã tách nền";
       fillDefaults(inferZone(product));
       setStatus("Chưa có ảnh cho lựa chọn này. Tải ảnh riêng; ảnh quảng cáo không được dùng thay thế.", "warning");
     }
     renderPreview();
+    updateCloneTargets(getVariantId());
   }
 
   function setGeometryFromPointer(event) {
@@ -197,6 +239,31 @@ export function bindProductTryOnSection(modal, product) {
   }
 
   root.querySelector("[data-tryon-choose]").addEventListener("click", () => root.querySelector("[data-tryon-file]").click());
+  root.querySelector("[data-tryon-batch-choose]").addEventListener("click", () => batchFileInput.click());
+  batchFileInput.addEventListener("change", () => {
+    const files = [...(batchFileInput.files || [])];
+    if (files.length + batchQueue.length > 20) return setStatus("Mỗi lượt có thể xếp tối đa 20 ảnh thử đồ.", "warning");
+    for (const file of files) batchQueue.push({ file, variantId: variants.length ? "" : "base", gender: controls.gender.value, zone: inferZone(product), status: "Chờ lưu", done: false, busy: false });
+    renderBatchQueue();
+    batchFileInput.value = "";
+  });
+  batchList.addEventListener("change", (event) => {
+    const row = event.target.closest("[data-tryon-batch-row]");
+    const item = batchQueue[Number(row?.dataset.tryonBatchRow)];
+    const field = event.target.dataset.batchField;
+    if (!item || !["variant", "gender", "zone"].includes(field)) return;
+    item[field === "variant" && event.target.value !== "base" ? "variantId" : field] = event.target.value;
+    renderBatchQueue();
+  });
+  batchList.addEventListener("click", (event) => {
+    const remove = event.target.closest("[data-batch-remove]");
+    if (!remove) return;
+    batchQueue.splice(Number(remove.dataset.batchRemove), 1);
+    renderBatchQueue();
+  });
+  batchSaveButton.addEventListener("click", saveBatchQueue);
+  cloneVariantSelect.addEventListener("change", () => { cloneButton.disabled = !imageUrl || !cloneVariantSelect.value; });
+  cloneButton.addEventListener("click", cloneTryOnConfig);
   const fileInput = root.querySelector("[data-tryon-file]");
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
@@ -215,6 +282,8 @@ export function bindProductTryOnSection(modal, product) {
       fitImageToZone(controls.zone.value, imageAspect);
       root.querySelector("[data-tryon-upload-title]").textContent = file.name;
       saveButton.disabled = false;
+      updateCloneTargets(getVariantId());
+      cloneButton.disabled = !cloneVariantSelect.value;
       renderPreview();
       setStatus("Ảnh đã tải lên tạm thời, chưa hiển thị cho khách. Hãy nhấn Lưu ảnh thử đồ để lưu cấu hình.", "warning");
     } catch (error) { setStatus(error.message || "Không thể tải ảnh thử đồ.", "error"); notifyError(error.message || "Không thể tải ảnh thử đồ."); }
@@ -242,6 +311,67 @@ export function bindProductTryOnSection(modal, product) {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((name) => canvas.addEventListener(name, () => { interaction = null; }));
   root.querySelector("[data-tryon-save]").addEventListener("click", saveAsset);
   root.querySelector("[data-tryon-delete]").addEventListener("click", deleteAsset);
+
+  async function saveBatchQueue() {
+    if (assetsLoadFailed || variantsLoadFailed && !Array.isArray(product.variants)) return setStatus("Không tải được dữ liệu ảnh/biến thể; hãy mở lại form trước khi lưu.", "error");
+    batchSaveButton.disabled = true;
+    for (const item of batchQueue) {
+      if (item.done || item.busy) continue;
+      if (!item.variantId) { item.error = true; item.status = "Chọn biến thể"; continue; }
+      item.busy = true; item.error = false; item.status = "Đang tải và lưu…"; renderBatchQueue();
+      try {
+        if (!/^(?:image\/png|image\/webp)$/i.test(item.file.type)) throw new Error("Chỉ nhận PNG/WebP nền trong suốt.");
+        if (item.file.size > 5 * 1024 * 1024) throw new Error("Ảnh vượt quá 5 MB.");
+        const prepared = await trimTransparentPadding(item.file);
+        if (prepared.file.size > 5 * 1024 * 1024) throw new Error("Ảnh sau xử lý vượt quá 5 MB.");
+        const upload = await uploadService.uploadProductImage(prepared.file, { showLoading: false, showErrorToast: false });
+        const uploaded = upload.data?.url ? upload.data : upload.data?.files?.[0] || upload.data?.images?.[0] || upload.data?.image || upload.data?.file || upload.data?.items?.[0] || upload.data?.data?.files?.[0] || upload.data?.data?.image;
+        if (!uploaded?.url) throw new Error("Kho ảnh không trả về đường dẫn hợp lệ.");
+        const variantId = item.variantId === "base" ? null : Number(item.variantId);
+        const key = `tryon-p${Number(product.id)}-${variantId || "base"}-${item.gender}`;
+        const content = { productId: Number(product.id), variantId, gender: item.gender, zone: item.zone, imageAspect: prepared.aspectRatio, ...fitBoxForZone(item.zone, prepared.aspectRatio) };
+        const payload = { contentKey: key, type: "mix_match_tryon", title: `Ảnh thử đồ · ${product.name}`, status: "published", sortOrder: 0, imageUrl: uploaded.url, content };
+        const existing = records.find((record) => record?.type === "mix_match_tryon" && Number(record.content?.productId) === Number(product.id)
+          && (record.content?.variantId == null ? variantId == null : Number(record.content.variantId) === variantId) && record.content?.gender === item.gender);
+        const result = existing?.id
+          ? await productService.updateTryOnAsset(product.id, existing.id, payload, { showLoading: false, showErrorToast: false })
+          : await productService.createTryOnAsset(product.id, payload, { showLoading: false, showErrorToast: false });
+        const saved = result.data?.content || result.data?.item || result.data;
+        records = records.filter((record) => record.id !== saved.id && record.contentKey !== key);
+        records.push(saved);
+        item.done = true; item.status = "Đã lưu";
+      } catch (error) { item.error = true; item.status = error.message || "Lưu thất bại"; }
+      finally { item.busy = false; renderBatchQueue(); refreshCount(); }
+    }
+    const completed = batchQueue.filter((item) => item.done).length;
+    if (completed) notifySuccess(`Đã lưu ${completed} ảnh thử đồ vào đúng biến thể.`);
+    if (batchQueue.some((item) => item.error)) setStatus("Một số ảnh chưa lưu được. Sửa lựa chọn hoặc kiểm tra lỗi trên từng dòng rồi thử lại.", "warning");
+    else setStatus("Đã xử lý xong danh sách ảnh thử đồ.", "success");
+    updateCloneTargets(getVariantId());
+  }
+
+  async function cloneTryOnConfig() {
+    const variantId = Number(cloneVariantSelect.value);
+    if (!imageUrl || !variantId) return setStatus("Tải hoặc chọn ảnh nguồn và chọn biến thể đích trước.", "warning");
+    const existing = records.find((record) => record?.type === "mix_match_tryon" && Number(record.content?.productId) === Number(product.id)
+      && Number(record.content?.variantId) === variantId && record.content?.gender === controls.gender.value);
+    if (existing && !window.confirm("Biến thể này đã có ảnh thử đồ. Bạn muốn thay cấu hình hiện tại bằng bản sao không?")) return;
+    const key = `tryon-p${Number(product.id)}-${variantId}-${controls.gender.value}`;
+    const payload = { contentKey: key, type: "mix_match_tryon", title: `Ảnh thử đồ · ${product.name}`, status: "published", sortOrder: 0, imageUrl,
+      content: { productId: Number(product.id), variantId, gender: controls.gender.value, zone: controls.zone.value, ...(imageAspect ? { imageAspect } : {}), ...getBox() } };
+    cloneButton.disabled = true;
+    try {
+      const result = existing?.id
+        ? await productService.updateTryOnAsset(product.id, existing.id, payload, { showLoading: false, showErrorToast: false })
+        : await productService.createTryOnAsset(product.id, payload, { showLoading: false, showErrorToast: false });
+      const saved = result.data?.content || result.data?.item || result.data;
+      records = records.filter((record) => record.id !== saved.id && record.contentKey !== key);
+      records.push(saved); refreshCount();
+      setStatus("Đã nhân bản ảnh và căn chỉnh sang biến thể đã chọn.", "success");
+      notifySuccess("Đã nhân bản cấu hình ảnh thử đồ.");
+    } catch (error) { setStatus(error.message || "Không thể nhân bản cấu hình.", "error"); notifyError(error.message || "Không thể nhân bản cấu hình."); }
+    finally { cloneButton.disabled = !imageUrl || !cloneVariantSelect.value; }
+  }
 
   async function saveAsset() {
     if (assetsLoadFailed || (variantsLoadFailed && !Array.isArray(product.variants))) return setStatus("Không tải được danh sách biến thể/ảnh đã cài. Hãy đóng và mở lại form để tránh lưu sai liên kết.", "error");

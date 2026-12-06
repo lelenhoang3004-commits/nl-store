@@ -11,7 +11,7 @@ import { uploadService } from "../services/upload.service.js";
 import { syncProductVariantState } from "./variant-state.js";
 import { createProductPaginationModel } from "./pagination.js";
 import { formatProductStatus } from "../utils/payment-formatters.js";
-import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261205-save-guidance-v1";
+import { bindProductTryOnSection, renderProductTryOnSection } from "./try-on-assets.js?v=20261206-fitting-tools-v1";
 
 const OLD_UPLOAD_LOST_MESSAGE = "Ảnh cũ đã mất, vui lòng tải lại ảnh.";
 const PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100%25' height='100%25' fill='%23eef2f7'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' fill='%2364748b' font-size='12'%3EKhong co anh%3C/text%3E%3C/svg%3E";
@@ -52,6 +52,7 @@ export function initProductsPage(root, route) {
   renderCategoryFilter(root);
   renderRows(root);
   bindListEvents(root);
+  void loadTryOnCoverage(root);
   fetchCategories().then(() => {
     renderCategoryFilter(root);
     const categorySelect = activeModal?.querySelector('[name="category_id"]');
@@ -98,6 +99,22 @@ async function fetchProducts(canCorrectPage = true) {
 async function fetchCategories() {
   const response = await categoryService.getAll({ page: 1, limit: 100, status: "active", sortBy: "name", sortOrder: "asc" }, silent());
   state.categories = response.data?.categories || [];
+}
+
+async function loadTryOnCoverage(root) {
+  const target = root.querySelector("[data-product-tryon-stats]");
+  if (!target) return;
+  try {
+    const response = await productService.getTryOnStats(silent());
+    if (!target.isConnected) return;
+    const stats = response.data || response;
+    target.querySelector("[data-tryon-configured]").textContent = Number(stats.configuredProducts || 0).toLocaleString("vi-VN");
+    target.querySelector("[data-tryon-unconfigured]").textContent = Number(stats.unconfiguredProducts || 0).toLocaleString("vi-VN");
+    target.dataset.loaded = "true";
+    target.title = `${Number(stats.publishedAssets || 0).toLocaleString("vi-VN")} ảnh thử đồ đã xuất bản trên ${Number(stats.totalProducts || 0).toLocaleString("vi-VN")} sản phẩm đang bán.`;
+  } catch {
+    if (target.isConnected) target.querySelector("small").textContent = "Chưa tải được thống kê ảnh thử đồ.";
+  }
 }
 
 function bindListEvents(root) {
