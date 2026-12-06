@@ -187,3 +187,40 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
     await context.close();
   }
 });
+
+test("mobile newsletter offer stays compact and scrolls inside its own card", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.route("**/api/v1/**", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { products: [], categories: [], brands: [], items: [], pagination: { page: 1, limit: 20, totalItems: 0, totalPages: 0 } } })
+    }));
+    await page.goto(`${baseUrl}/customer/`, { waitUntil: "domcontentloaded" });
+    const popup = page.locator("[data-newsletter-popup].is-open");
+    await popup.waitFor({ state: "visible", timeout: 4_000 });
+    const mobileLayout = await popup.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        width: rect.width,
+        height: rect.height,
+        maxHeight: parseFloat(style.maxHeight),
+        overflowY: style.overflowY,
+        cardContentFits: element.scrollWidth <= element.clientWidth,
+        pageWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth
+      };
+    });
+    assert.ok(mobileLayout.height <= 300, `mobile offer card should stay compact: ${JSON.stringify(mobileLayout)}`);
+    assert.equal(mobileLayout.overflowY, "auto");
+    assert.ok(mobileLayout.cardContentFits, `offer content must not overflow its card: ${JSON.stringify(mobileLayout)}`);
+    assert.ok(mobileLayout.pageWidth <= mobileLayout.clientWidth + 1, `offer must not create page overflow: ${JSON.stringify(mobileLayout)}`);
+
+    await page.setViewportSize({ width: 320, height: 720 });
+    const narrowFits = await popup.evaluate((element) => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().width <= document.documentElement.clientWidth);
+    assert.ok(narrowFits, "newsletter offer should remain usable on a narrow phone");
+  } finally {
+    await page.close();
+  }
+});

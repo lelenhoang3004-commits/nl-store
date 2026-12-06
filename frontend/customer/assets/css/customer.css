@@ -2372,8 +2372,49 @@
     right: 12px;
     bottom: 12px;
     width: calc(100vw - 24px);
-    padding: 20px;
-    border-radius: 24px;
+    max-height: min(42dvh, 300px);
+    padding: 14px 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-radius: 20px;
+  }
+
+  .newsletter-popup-badge {
+    margin-bottom: 8px;
+    padding: 5px 9px;
+    font-size: 0.62rem;
+  }
+
+  .newsletter-popup h2 {
+    margin-bottom: 5px;
+    font-size: clamp(1.12rem, 5vw, 1.35rem);
+  }
+
+  .newsletter-popup p {
+    font-size: 0.84rem;
+    line-height: 1.42;
+  }
+
+  .newsletter-popup-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .newsletter-popup-form input,
+  .newsletter-popup-form .customer-button {
+    min-height: 44px;
+    border-radius: 13px;
+  }
+
+  .newsletter-popup-form .customer-button {
+    padding-inline: 13px;
+    white-space: nowrap;
+  }
+
+  .newsletter-popup-feedback {
+    margin-top: 7px !important;
+    font-size: 0.8rem;
   }
 
   .newsletter-popup-code {
