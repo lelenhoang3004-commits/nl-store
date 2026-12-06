@@ -7,7 +7,7 @@ const MODULES = [["all", "Tất cả phân hệ"], ["auth", "Đăng nhập"], ["
 const ACTIONS = ["login.success", "login.failure", "logout", "product.create", "product.update", "product.delete", "inventory.adjust", "order.status_change", "order.cancel", "shipping.assign", "shipping.status_change", "payment.cod_collection", "payment.cod_reconcile", "payment.status_change", "refund.complete", "promotion.change", "user.permission_change", "settings.change"];
 const LABEL = Object.freeze({ success: "Thành công", failure: "Thất bại", info: "Thông tin", warning: "Cảnh báo", critical: "Nghiêm trọng" });
 
-export async function createAuditLogPage() { return loadTemplate(new URL("./index.html?v=20261206-audit-ux-v2", import.meta.url)); }
+export async function createAuditLogPage() { return loadTemplate(new URL("./index.html?v=20261206-audit-ux-v3", import.meta.url)); }
 export function initAuditLogPage(root = document) {
   state.root = root; state.query = { page: 1, limit: 20, search: "", module: "all", action: "all", severity: "all", outcome: "all", actorId: "", dateFrom: "", dateTo: "" };
   fillFilters(root); bindEvents(root); renderRows(root); void loadAudit(root); void loadSummary(root);
