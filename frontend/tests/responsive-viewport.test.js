@@ -139,7 +139,7 @@ test("authenticated admin pages stay within the viewport from phone to desktop",
 
     const adminRoutes = [
       "dashboard", "categories", "products", "products/1", "users", "orders", "orders/1",
-      "brands", "cms", "promotions", "support", "inventory", "suppliers", "shipping", "returns",
+      "brands", "size-charts", "cms", "promotions", "support", "inventory", "suppliers", "shipping", "returns",
       "payments", "vouchers", "newsletter", "settings", "profile", "audit-log", "activity-timeline", "reports", "access-control"
     ];
     const adminWidths = [320, 360, 390, 430, 768, 1024, 1280, 1440];

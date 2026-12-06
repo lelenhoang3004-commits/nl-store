@@ -860,6 +860,9 @@ body.is-mix-match-route [data-newsletter-popup] { display:none !important; }
 .mix-look-item-list .mix-item-foot > div { gap: 3px; }
 .mix-look-item-list .mix-item-foot .mix-item-replace { padding: 0 6px; font-size: .54rem; }
 
+.mix-size-assist { display:inline-flex; align-items:center; gap:6px; margin-top:8px; padding:6px 9px; border:1px solid #d7e3ff; border-radius:9px; background:#f4f7ff; color:#315fce; font: 700 .62rem "Be Vietnam Pro", sans-serif; cursor:pointer; }
+.mix-size-assist:hover { border-color:#a9c1ff; background:#eaf0ff; }
+
 .mix-look-items .mix-board-empty {
   min-height: 220px;
   flex: 1;

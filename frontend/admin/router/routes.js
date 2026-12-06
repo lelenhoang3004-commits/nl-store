@@ -59,6 +59,7 @@ const pages = {
   payments: lazyRoute(() => import("../payments/payments.js"), "createPaymentsPage", "initPaymentsPage"),
   profile: lazyRoute(() => import("../profile/profile.js"), "createProfilePage", "initProfilePage"),
   products: lazyRoute(() => import("../products/products.js?v=20261205-product-tryon-v5"), "createProductsPage", "initProductsPage"),
+  sizeCharts: lazyRoute(() => import("../size-charts/size-charts.js?v=20261206-size-assistant-v1"), "createSizeChartsPage", "initSizeChartsPage"),
   reviews: lazyRoute(() => import("../reviews/reviews.js?v=20261203-rating-trim-v1"), "createReviewsPage", "initReviewsPage"),
   returns: lazyRoute(() => import("../returns/returns.js?v=20261205-return-refund-v1"), "createReturnsPage", "initReturnsPage"),
   users: lazyRoute(() => import("../users/users.js?v=20261204-permission-labels-vi-v1"), "createUsersPage", "initUsersPage"),
@@ -180,6 +181,16 @@ export const adminRoutes = [
     permissions: [PERMISSIONS.BRAND_VIEW],
     render: pages.brands.render,
     init: pages.brands.init
+  },
+  {
+    path: "size-charts",
+    title: "Bảng kích thước",
+    breadcrumb: "Bảng kích thước",
+    menuKey: "size-charts",
+    requiresAuth: true,
+    permissions: [PERMISSIONS.PRODUCT_VIEW],
+    render: pages.sizeCharts.render,
+    init: pages.sizeCharts.init
   },
   {
     path: "support",

@@ -2,6 +2,7 @@ import { customerApi, customerAuth } from "../assets/js/customer-auth.js?v=20261
 import { customerCart } from "../assets/js/customer-cart.js?v=20261206-mix-match-v1";
 import { getCachedPublicJson } from "../assets/js/public-catalog-cache.js";
 import { notifyError, notifySuccess } from "../../../assets/js/notify.js";
+import { openSizeAssistant } from "../size-assistant/size-assistant-modal.js?v=20261206-size-assistant-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -192,6 +193,29 @@ function bindPage(state) {
 function onClick(state, event) {
   const addButton = event.target.closest("[data-mix-add]");
   if (addButton) return addProductToBoard(state, Number(addButton.dataset.mixAdd));
+
+  const sizeButton = event.target.closest("[data-mix-size-assist]");
+  if (sizeButton) {
+    const index = Number(sizeButton.dataset.mixSizeAssist);
+    const item = state.items[index];
+    if (!item) return;
+    return openSizeAssistant({
+      product: item.product,
+      color: item.color || "",
+      onApply: (size, variants = []) => {
+        const variant = variants.find((candidate) => candidate.size === size && Number(candidate.stock) > 0)
+          || item.product.variants.find((candidate) => candidate.size === size && candidate.status === "active" && Number(candidate.stock) > 0 && (!item.color || candidate.color === item.color));
+        const select = state.root.querySelector(`[data-mix-variant][data-index="${index}"]`);
+        if (!variant || !select || ![...select.options].some((option) => option.value === String(variant.id))) {
+          setStatus(state, "Size được gợi ý hiện không còn hàng với màu đã chọn. Bộ phối chưa được thay đổi.");
+          return false;
+        }
+        select.value = String(variant.id);
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      }
+    });
+  }
 
   const replaceButton = event.target.closest("[data-mix-replace]");
   if (replaceButton) {
@@ -615,11 +639,13 @@ function boardItemMarkup(item, index, count, state) {
   const choices = product.variants.filter((option) => option.status === "active" && option.stock > 0);
   const image = variant?.imageUrl || product.thumbnailUrl || product.galleryUrls?.[0] || "";
   const tryOnReady = Boolean(findTryOnAsset(state, item));
+  const hasSizeChoices = choices.some((option) => String(option.size || "").trim());
   return `
     <article class="mix-board-item mix-tone-${index % 4}" data-mix-board-item data-index="${index}" draggable="true">
       <div class="mix-board-item-image">${productImageMarkup(image, product.name) || '<span><i class="fa-solid fa-shirt"></i></span>'}<button type="button" class="mix-item-remove" data-mix-remove="${index}" aria-label="B&#7887; ${escapeAttr(product.name)}"><i class="fa-solid fa-xmark"></i></button><span class="mix-item-number" data-mix-drag-handle title="K&#233;o &#273;&#7875; s&#7855;p x&#7871;p">${String(index + 1).padStart(2, "0")}</span></div>
       <div class="mix-board-item-copy"><div class="mix-item-labels"><small>${escapeHtml(product.categoryName || "Sản phẩm")}</small><span class="mix-slot-pill">${OUTFIT_SLOT_LABELS[slot]}</span></div><strong>${escapeHtml(product.name)}</strong><span class="mix-tryon-item-state ${tryOnReady ? "is-ready" : ""}">${tryOnReady ? "Ảnh thử đồ chuẩn" : "Chưa có ảnh thử đồ chuẩn"}</span>
         ${choices.length ? `<label class="mix-variant-picker"><span>Size / màu</span><select data-mix-variant data-index="${index}">${choices.map((option) => `<option value="${option.id}" ${String(option.id) === String(item.variantId) ? "selected" : ""}>${escapeHtml([option.size, option.color].filter(Boolean).join(" · ") || option.sku)} · ${formatCurrency(effectiveVariantPrice(option, product))} · còn ${option.stock}</option>`).join("")}</select></label>` : `<span class="mix-base-stock">${stock > 0 ? `${stock} sản phẩm còn hàng` : "Vừa hết hàng"}</span>`}
+        ${hasSizeChoices ? `<button type="button" class="mix-size-assist" data-mix-size-assist="${index}"><i class="fa-solid fa-ruler-combined" aria-hidden="true"></i> Tư vấn size theo hồ sơ</button>` : ""}
         <div class="mix-item-foot"><strong>${formatCurrency(price)}</strong><div><button type="button" class="mix-item-replace" data-mix-replace="${index}" aria-label="Thay ${escapeAttr(product.name)}"><i class="fa-solid fa-arrows-rotate"></i><span>Thay món</span></button><button type="button" data-mix-move="${index}" data-direction="-1" ${index === 0 ? "disabled" : ""} aria-label="Di chuyển lên"><i class="fa-solid fa-arrow-up"></i></button><button type="button" data-mix-move="${index}" data-direction="1" ${index === count - 1 ? "disabled" : ""} aria-label="Di chuyển xuống"><i class="fa-solid fa-arrow-down"></i></button></div></div>
       </div>
     </article>`;

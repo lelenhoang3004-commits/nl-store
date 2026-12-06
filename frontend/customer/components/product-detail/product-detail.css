@@ -205,6 +205,8 @@
   font-weight: var(--customer-font-bold);
 }
 
+.product-detail-size-heading > span { display: inline; margin: 0; }
+
 .product-detail-option-group p {
   font-size: 0.9rem;
 }

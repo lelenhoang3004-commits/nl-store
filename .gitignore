@@ -33,6 +33,7 @@ frontend/.env.*
 !database/migrations/20261205_return_refund_management.sql
 !database/migrations/20261204_supplier_management.sql
 !database/migrations/20261204_system_audit_log.sql
+!database/migrations/20261206_nl_size_assistant.sql
 n_l_shop.sql
 fashion_shop_backup.sql
 

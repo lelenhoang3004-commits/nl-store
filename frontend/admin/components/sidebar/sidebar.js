@@ -42,6 +42,7 @@ export const adminMenuGroups = [
     label: "Sản phẩm & kho hàng",
     items: [
       { page: "products", icon: "fa-shirt", label: "Quản lý sản phẩm", badgeKey: "products", permissions: [PERMISSIONS.PRODUCT_VIEW] },
+      { page: "size-charts", icon: "fa-ruler-combined", label: "B\u1ea3ng k\u00edch th\u01b0\u1edbc", permissions: [PERMISSIONS.PRODUCT_VIEW] },
       { page: "inventory", icon: "fa-boxes-stacked", label: "Quản lý kho hàng", permissions: [PERMISSIONS.INVENTORY_VIEW] },
       { page: "suppliers", icon: "fa-truck-field", label: "Quản lý nhà cung cấp", permissions: [PERMISSIONS.SUPPLIER_VIEW, PERMISSIONS.INVENTORY_VIEW], permissionMode: "any" },
       { page: "categories", icon: "fa-tags", label: "Quản lý danh mục", permissions: [PERMISSIONS.CATEGORY_VIEW] },

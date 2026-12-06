@@ -9,10 +9,12 @@ const sql = fs.readFileSync(path.join(root, "database", "repair_tidb_schema.sql"
 const executableSql = sql.replace(/^\s*--.*$/gm, "").toLowerCase();
 
 test("TiDB repair script creates the full baseline and migration table set", () => {
-  assert.equal((executableSql.match(/create table if not exists/g) || []).length, 23);
+  assert.equal((executableSql.match(/create table if not exists/g) || []).length, 25);
   assert.match(executableSql, /create table if not exists `users`/);
   assert.match(executableSql, /create table if not exists `notification_reads`/);
   assert.match(executableSql, /create table if not exists `password_reset_tokens`/);
+  assert.match(executableSql, /create table if not exists `customer_size_profiles`/);
+  assert.match(executableSql, /create table if not exists `product_size_charts`/);
   assert.match(executableSql, /create table if not exists `checkout_idempotency`/);
 });
 

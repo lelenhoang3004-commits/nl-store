@@ -45,6 +45,7 @@ import userRoutes from "./user.routes.js";
 import voucherRoutes from "./voucher.routes.js";
 import brandRoutes from "./brand.route.js";
 import wishlistRoutes from "./wishlist.routes.js";
+import sizeAssistantRoutes from "./size-assistant.routes.js";
 
 const router = Router();
 
@@ -81,6 +82,7 @@ router.use("/rewards", rewardsRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/returns", returnRoutes);
 router.use("/products", productRoutes);
+router.use("/size-assistant", sizeAssistantRoutes);
 router.use("/promotions", flashSaleRoutes);
 router.use("/support", supportRoutes);
 router.use("/reviews", productReviewRoutes);

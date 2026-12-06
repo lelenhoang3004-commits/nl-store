@@ -4,6 +4,7 @@ import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-rating-format-v1";
 import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { openSizeAssistant } from "../../size-assistant/size-assistant-modal.js?v=20261206-size-assistant-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -202,7 +203,7 @@ function createProductDetailMarkup(product, verified = false) {
             ${colors.length ? `<div class="product-detail-option-group"><span>Màu sắc</span><div class="product-detail-option-list" data-variant-colors>
               ${colors.map((color) => `<button class="product-detail-option is-color${isLightColorOption(color) ? " is-light-swatch" : ""}" type="button" data-variant-color="${escapeAttr(color.name)}"><i style="background:${escapeAttr(color.code || "#94a3b8")}"></i><span>${escapeHtml(color.name)}</span><span class="product-detail-option-check" aria-hidden="true">&#10003;</span></button>`).join("")}
             </div></div>` : ""}
-            ${hasVariantSizes ? `<div class="product-detail-option-group"><span>${escapeHtml(variantLabels.sizeLabel)}</span><div class="product-detail-option-list" data-variant-sizes>${colors.length ? `<small>${escapeHtml(variantLabels.waitingLabel)}</small>` : createVariantSizeButtons(selectableVariants)}</div></div>` : ""}
+            ${hasVariantSizes ? `<div class="product-detail-option-group"><div class="product-detail-size-heading"><span>${escapeHtml(variantLabels.sizeLabel)}</span><button type="button" data-size-assistant-open><i class="fa-solid fa-ruler-combined" aria-hidden="true"></i> Tìm size phù hợp</button></div><div class="product-detail-option-list" data-variant-sizes>${colors.length ? `<small>${escapeHtml(variantLabels.waitingLabel)}</small>` : createVariantSizeButtons(selectableVariants)}</div></div>` : ""}
           ` : variants.length
             ? `<div class="product-detail-option-group product-detail-no-variants" role="status"><p>Thông tin biến thể của sản phẩm chưa hợp lệ hoặc hiện không còn hàng.</p></div>`
             : `<div class="product-detail-option-group product-detail-no-variants"><p>Sản phẩm hiện chưa có biến thể.</p></div>`}
@@ -369,6 +370,28 @@ function initProductDetailInteractions(root, product, options = {}) {
     const unitPrice = Number(selectedVariant?.salePrice ?? selectedVariant?.price ?? product.salePrice ?? product.price ?? 0);
     void refreshProductRewardsEstimate(root, unitPrice, Math.max(1, quantity));
   };
+
+  root.querySelector("[data-size-assistant-open]")?.addEventListener("click", () => {
+    void openSizeAssistant({
+      product,
+      color: selectedColor || "",
+      onApply: (size, recommendedVariants = []) => {
+        const candidates = recommendedVariants.length ? recommendedVariants : activeVariants.filter((variant) => variant.size === size);
+        const variant = candidates.find((item) => item.size === size && Number(item.stock) > 0
+          && (!selectedColor || item.color === selectedColor))
+          || activeVariants.find((item) => item.size === size && Number(item.stock) > 0);
+        if (!variant) { notifyWarning("Size được gợi ý hiện không còn hàng. Vui lòng chọn size khác."); return false; }
+        if (requiresColor && variant.color !== selectedColor) {
+          const colorButton = [...root.querySelectorAll("[data-variant-color]")].find((button) => button.dataset.variantColor === variant.color);
+          colorButton?.click();
+        }
+        const sizeButton = [...root.querySelectorAll("[data-variant-size]")].find((button) => button.dataset.variantSize === variant.size);
+        if (!sizeButton || sizeButton.disabled) { notifyWarning("Không thể áp dụng biến thể này. Vui lòng chọn lại màu và size."); return false; }
+        sizeButton.click();
+        return true;
+      }
+    });
+  });
 
   function getCurrentMaxStock() {
     return Number(selectedVariant?.stock ?? product.stock ?? 0);

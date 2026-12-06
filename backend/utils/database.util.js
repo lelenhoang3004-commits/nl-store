@@ -14,7 +14,8 @@ const BASE_REQUIRED_SCHEMA_TABLES = Object.freeze([
   "payment_histories", "product_variants", "vouchers", "newsletter_subscribers", "phone_otps",
   "wishlist_items", "notifications", "notification_reads", "user_social_connections", "user_payment_methods",
   "password_reset_tokens", "product_reviews", "product_review_media", "inventory_movements",
-  "shipper_profiles", "shipments", "shipment_events", "shipment_cod_collections", "shipper_service_areas", "audit_logs"
+  "shipper_profiles", "shipments", "shipment_events", "shipment_cod_collections", "shipper_service_areas", "audit_logs",
+  "customer_size_profiles", "product_size_charts"
 ]);
 
 export class DatabaseClient {

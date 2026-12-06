@@ -3,6 +3,7 @@ import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
 import { AdminProductController } from "../controllers/admin-product.controller.js";
 import { AdminProductTryOnController } from "../controllers/admin-product-tryon.controller.js";
 import { ProductVariantController } from "../controllers/product-variant.controller.js";
+import { SizeAssistantController } from "../controllers/size-assistant.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
@@ -22,6 +23,7 @@ const router = Router();
 const controller = new AdminProductController();
 const variantController = new ProductVariantController();
 const tryOnController = new AdminProductTryOnController();
+const sizeAssistantController = new SizeAssistantController();
 const roles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
 const view = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_VIEW] });
 const create = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE, AUTH_PERMISSIONS.PRODUCT_CREATE], permissionMode: "any" });
@@ -30,6 +32,10 @@ const remove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE,
 const bulkRemove = authorize({ roles, permissions: [AUTH_PERMISSIONS.PRODUCT_MANAGE] });
 
 router.use(authenticate);
+router.get("/size-charts", view, sizeAssistantController.adminListCharts);
+router.post("/size-charts", update, sizeAssistantController.adminCreateChart);
+router.patch("/size-charts/:chartId/status", update, sizeAssistantController.adminUpdateChartStatus);
+router.patch("/size-charts/:chartId", update, sizeAssistantController.adminUpdateChart);
 router.get("/try-on-assets/stats", view, tryOnController.stats);
 router.get("/:productId/try-on-assets", view, validateRequest(validateProductTryOnAssetParams), tryOnController.list);
 router.post("/:productId/try-on-assets", update, validateRequest(validateProductTryOnAssetParams), validateRequest(validateCmsBody), tryOnController.create);
