@@ -63,12 +63,12 @@ export class SizeAssistantRepository extends BaseRepository {
   async findChartForProduct(productId, gender = "unisex") {
     const [rows] = await this.client.getPool().execute(
       `SELECT c.id, c.scope_type AS scopeType, c.scope_value AS scopeValue, c.gender, c.title,
-              c.measurement_type AS measurementType, c.unit, c.rows_json AS rows, c.updated_at AS updatedAt
+              c.measurement_type AS measurementType, c.unit, c.rows_json AS chartRows, c.updated_at AS updatedAt
        FROM products p
        JOIN product_size_charts c ON c.deleted_at IS NULL AND c.status = 'active' AND c.gender IN (?, 'unisex')
-        AND ((c.scope_type = 'product' AND c.scope_value = CAST(p.id AS CHAR))
-          OR (c.scope_type = 'category' AND c.scope_value = CAST(p.category_id AS CHAR))
-          OR (c.scope_type = 'brand' AND LOWER(TRIM(c.scope_value)) = LOWER(TRIM(p.brand))))
+        AND ((c.scope_type = 'product' AND CAST(c.scope_value AS UNSIGNED) = p.id)
+          OR (c.scope_type = 'category' AND CAST(c.scope_value AS UNSIGNED) = p.category_id)
+          OR (c.scope_type = 'brand' AND LOWER(TRIM(c.scope_value)) COLLATE utf8mb4_general_ci = LOWER(TRIM(p.brand)) COLLATE utf8mb4_general_ci))
        WHERE p.id = ? AND p.status = 'active' AND p.deleted_at IS NULL
        ORDER BY CASE c.scope_type WHEN 'product' THEN 1 WHEN 'category' THEN 2 ELSE 3 END,
                 CASE WHEN c.gender = ? THEN 0 ELSE 1 END, c.updated_at DESC, c.id DESC LIMIT 1`, [gender, productId, gender]
@@ -102,13 +102,13 @@ export class SizeAssistantRepository extends BaseRepository {
     );
     const [rows] = await pool.execute(
       `SELECT c.id, c.scope_type AS scopeType, c.scope_value AS scopeValue, c.gender, c.title,
-              c.measurement_type AS measurementType, c.unit, c.rows_json AS rows, c.status,
+              c.measurement_type AS measurementType, c.unit, c.rows_json AS chartRows, c.status,
               c.created_at AS createdAt, c.updated_at AS updatedAt,
               p.name AS productName, cat.name AS categoryName
        FROM product_size_charts c
        LEFT JOIN products p ON c.scope_type = 'product' AND p.id = CAST(c.scope_value AS UNSIGNED)
        LEFT JOIN categories cat ON c.scope_type = 'category' AND cat.id = CAST(c.scope_value AS UNSIGNED)
-       WHERE ${clauses.join(" AND ")} ORDER BY c.updated_at DESC, c.id DESC LIMIT ?`, [...params, limit]
+       WHERE ${clauses.join(" AND ")} ORDER BY c.updated_at DESC, c.id DESC LIMIT ${Math.floor(limit)}`, params
     );
     return { items: rows.map(normalizeChartRecord), total: Number(countRows[0]?.total || 0) };
   }
@@ -116,7 +116,7 @@ export class SizeAssistantRepository extends BaseRepository {
   async findChart(id) {
     const [rows] = await this.client.getPool().execute(
       `SELECT id, scope_type AS scopeType, scope_value AS scopeValue, gender, title,
-              measurement_type AS measurementType, unit, rows_json AS rows, status
+              measurement_type AS measurementType, unit, rows_json AS chartRows, status
        FROM product_size_charts WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [id]
     );
     return rows[0] ? normalizeChartRecord(rows[0]) : null;
@@ -169,9 +169,9 @@ export class SizeAssistantRepository extends BaseRepository {
     const [[productCounts]] = await this.client.getPool().execute(
       `SELECT COUNT(*) AS totalProducts,
        SUM(NOT EXISTS (SELECT 1 FROM product_size_charts c WHERE c.status = 'active' AND c.deleted_at IS NULL
-         AND ((c.scope_type = 'product' AND c.scope_value = CAST(p.id AS CHAR))
-           OR (c.scope_type = 'category' AND c.scope_value = CAST(p.category_id AS CHAR))
-           OR (c.scope_type = 'brand' AND LOWER(TRIM(c.scope_value)) = LOWER(TRIM(p.brand)))))) AS productsWithoutChart
+         AND ((c.scope_type = 'product' AND CAST(c.scope_value AS UNSIGNED) = p.id)
+           OR (c.scope_type = 'category' AND CAST(c.scope_value AS UNSIGNED) = p.category_id)
+           OR (c.scope_type = 'brand' AND LOWER(TRIM(c.scope_value)) COLLATE utf8mb4_general_ci = LOWER(TRIM(p.brand)) COLLATE utf8mb4_general_ci)))) AS productsWithoutChart
        FROM products p WHERE p.status = 'active' AND p.deleted_at IS NULL`
     );
     return {
@@ -184,7 +184,7 @@ export class SizeAssistantRepository extends BaseRepository {
 }
 
 function normalizeChartRecord(row) {
-  return { ...row, rows: parseJson(row.rows) };
+  return { ...row, rows: parseJson(row.chartRows ?? row.rows) };
 }
 
 function parseJson(value) {
