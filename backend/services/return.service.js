@@ -238,7 +238,7 @@ export class ReturnService {
       const [existingRows] = await connection.execute("SELECT * FROM return_logistics_tasks WHERE request_id = ? AND task_type = 'exchange_delivery' LIMIT 1 FOR UPDATE", [requestId]);
       const existingTask = existingRows[0];
       if (existingTask?.inventory_issued_at && existingTask.status !== "returned") throw new AppError("The previous replacement item must be received back by the store before another delivery can be assigned.", 409, "EXCHANGE_PREVIOUS_ITEM_OUTSTANDING");
-      if (existingTask && !["failed", "returned"].includes(existingTask.status)) throw new AppError("An exchange delivery task is already active or complete.", 409, "EXCHANGE_DELIVERY_ALREADY_ACTIVE");
+      if (existingTask && !["unassigned", "failed", "returned"].includes(existingTask.status)) throw new AppError("An exchange delivery task is already active or complete.", 409, "EXCHANGE_DELIVERY_ALREADY_ACTIVE");
       const taskId = await this.repository.createOrReassignTask(requestId, "exchange_delivery", shipperId, actor.id, connection);
       const task = await this.repository.lockTask(taskId, connection);
       if (task.inventory_issued_at) throw new AppError("The replacement item is already on a delivery task.", 409, "EXCHANGE_INVENTORY_ALREADY_ISSUED");
@@ -267,8 +267,13 @@ export class ReturnService {
         || Number(request.exchange_due_amount || 0) <= 0 || request.exchange_payment_status !== "pending") {
         throw new AppError("This exchange request has no additional payment awaiting confirmation.", 409, "EXCHANGE_PAYMENT_NOT_PENDING");
       }
+      const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
+      if (items.length !== 1 || Number(items[0].quantity_received || 0) <= 0) {
+        throw new AppError("The store must record the received exchange item before confirming payment.", 409, "EXCHANGE_QUANTITY_NOT_RECEIVED");
+      }
       await this.repository.confirmExchangePayment(requestId, { reference, actorId: actor.id }, connection);
       await this.repository.recordEvent({ requestId, actorId: actor.id, actorRole: actor.role || "ADMIN", type: "exchange_payment_confirmed", from: request.status, to: request.status, note: `Đã xác nhận thanh toán phần chênh lệch ${Number(request.exchange_due_amount).toLocaleString("vi-VN")}đ · ${reference}.`, metadata: { amount: Number(request.exchange_due_amount), reference } }, connection);
+      await this.queueExchangeDelivery(requestId, items, actor, connection);
       return { request: await this.getDetailInTransaction(requestId, connection) };
     });
   }
@@ -289,6 +294,20 @@ export class ReturnService {
     });
   }
 
+  async queueExchangeDelivery(requestId, items, actor, connection) {
+    const request = await this.repository.lockRequest(requestId, connection);
+    if (!request || request.request_type !== "exchange" || items.length !== 1 || Number(items[0].quantity_received || 0) <= 0) return null;
+    if (Number(request.exchange_due_amount || 0) > 0 && request.exchange_payment_status !== "paid") return null;
+    const task = await this.repository.ensureUnassignedExchangeDeliveryTask(requestId, actor?.id, connection);
+    if (task.created) {
+      const item = items[0];
+      const note = "Sản phẩm đổi đã sẵn sàng, đang chờ cửa hàng phân công shipper.";
+      await this.repository.insertTaskEvent({ taskId: task.taskId, requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "ready_for_assignment", from: null, to: "unassigned", note }, connection);
+      await this.repository.recordEvent({ requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "exchange_delivery_ready", from: request.status, to: request.status, note, metadata: { taskId: task.taskId, replacementProductId: Number(item.replacement_product_id), quantity: Number(item.quantity_received) } }, connection);
+    }
+    return task;
+  }
+
   async inspectReturn(requestIdValue, payload = {}, actor) {
     const requestId = positiveId(requestIdValue);
     const inspectedItems = normalizeInspection(payload.items);
@@ -297,18 +316,34 @@ export class ReturnService {
     return this.transactionRunner(async (connection) => {
       const request = await this.repository.lockRequest(requestId, connection);
       if (!request) throw notFound("Return request was not found.", "RETURN_REQUEST_NOT_FOUND");
-      if (request.status === "inspected") return { request: await this.getDetailInTransaction(requestId, connection), replayed: true };
-      if (request.status !== "awaiting_warehouse") throw new AppError("The return must be handed to the store before inspection.", 409, "RETURN_NOT_AT_WAREHOUSE");
       const tasks = await this.repository.listTasks(requestId, connection);
       const pickup = tasks.find((task) => task.taskType === "pickup");
       if (!pickup || pickup.status !== "delivered") throw new AppError("The pickup task has not been handed over to the store.", 409, "RETURN_PICKUP_NOT_HANDED_OVER");
       const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
+      const exchangeTask = tasks.find((task) => task.taskType === "exchange_delivery");
+      const canRepairEmptyExchangeInspection = request.request_type === "exchange"
+        && request.status === "inspected"
+        && !exchangeTask
+        && items.length === 1
+        && Number(items[0].quantity_received || 0) === 0;
+      if (request.status === "inspected" && !canRepairEmptyExchangeInspection) {
+        return { request: await this.getDetailInTransaction(requestId, connection), replayed: true };
+      }
+      if (request.status !== "awaiting_warehouse" && !canRepairEmptyExchangeInspection) {
+        throw new AppError("The return must be handed to the store before inspection.", 409, "RETURN_NOT_AT_WAREHOUSE");
+      }
       if (items.length !== inspectedItems.length) throw invalid("Inspection must include every requested product line.");
       const supplied = new Map(inspectedItems.map((item) => [item.returnItemId, item]));
+      if (request.request_type === "exchange" && items.reduce((total, item) => total + Number(supplied.get(Number(item.id))?.received || 0), 0) <= 0) {
+        throw new AppError("Enter the quantity actually received before confirming an exchange inspection.", 422, "EXCHANGE_RECEIVED_QUANTITY_REQUIRED");
+      }
+      let exchangeSettlement = null;
       for (const item of items) {
         const counts = supplied.get(Number(item.id));
         if (!counts || counts.received > Number(item.quantity_approved) || counts.restockable > counts.received) throw invalid("Received or restockable quantity is outside the approved amount.");
         await this.repository.updateInspection(item.id, counts.received, counts.restockable, connection);
+        item.quantity_received = counts.received;
+        item.quantity_restockable = counts.restockable;
         if (counts.restockable > 0) {
           await this.restoreReturnedStock(item, counts.restockable, requestId, actor.id, request.request_code, connection);
         }
@@ -316,14 +351,20 @@ export class ReturnService {
       if (request.request_type === "exchange") {
         const item = items[0];
         const received = supplied.get(Number(item.id))?.received || 0;
-        const settlement = calculateExchangeSettlement(request, { quantity: received }, { unitPrice: item.unit_price }, Number(item.replacement_unit_price_snapshot || 0));
+        exchangeSettlement = calculateExchangeSettlement(request, { quantity: received }, { unitPrice: item.unit_price }, Number(item.replacement_unit_price_snapshot || 0));
         await this.repository.updateExchangeSettlement(requestId, {
-          dueAmount: settlement.dueAmount, surplusAmount: settlement.surplusAmount,
-          paymentStatus: settlement.dueAmount > 0 ? "pending" : "not_required",
-          surplusStatus: settlement.surplusAmount > 0 ? "pending" : "not_required"
+          dueAmount: exchangeSettlement.dueAmount, surplusAmount: exchangeSettlement.surplusAmount,
+          paymentStatus: exchangeSettlement.dueAmount > 0 ? "pending" : "not_required",
+          surplusStatus: exchangeSettlement.surplusAmount > 0 ? "pending" : "not_required"
         }, connection);
       }
-      await this.repository.updateRequestStatus(requestId, request.status, "inspected", actor.id, note || "Return item inspection completed.", connection);
+      if (canRepairEmptyExchangeInspection) {
+        const received = items.reduce((total, item) => total + Number(supplied.get(Number(item.id))?.received || 0), 0);
+        await this.repository.recordEvent({ requestId, actorId: actor.id, actorRole: actor.role || "ADMIN", type: "exchange_inspection_corrected", from: "inspected", to: "inspected", note: note || `Cửa hàng cập nhật số lượng đã nhận là ${received}; hệ thống đã tính lại khoản chênh lệch.`, metadata: { receivedQuantity: received, dueAmount: exchangeSettlement?.dueAmount || 0, surplusAmount: exchangeSettlement?.surplusAmount || 0 } }, connection);
+      } else {
+        await this.repository.updateRequestStatus(requestId, request.status, "inspected", actor.id, note || "Return item inspection completed.", connection);
+      }
+      if (request.request_type === "exchange") await this.queueExchangeDelivery(requestId, items, actor, connection);
       return { request: await this.getDetailInTransaction(requestId, connection), replayed: false };
     });
   }

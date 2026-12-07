@@ -18,7 +18,7 @@ const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
   in_transit: ["delivered", "failed"], failed: ["in_transit"], delivered: [], returning: [], returned: []
 });
-const RETURN_TASK_STATUSES = new Set(["assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"]);
+const RETURN_TASK_STATUSES = new Set(["unassigned", "assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"]);
 
 export class ShippingService {
   constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null, rewardsService = null, storeCreditRepository = null) {

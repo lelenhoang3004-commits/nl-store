@@ -28,7 +28,7 @@ import { buildOrderTimeline } from "./order-timeline.js";
 import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-rating-trim-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
-import { mountCustomerReturnCenter } from "./return-center.js?v=20261207-exchange-wallet-v1";
+import { mountCustomerReturnCenter } from "./return-center.js?v=20261207-exchange-queue-v2";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 

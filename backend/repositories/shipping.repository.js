@@ -190,6 +190,10 @@ export class ShippingRepository extends BaseRepository {
          t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
          r.request_code, r.request_type, r.status AS request_status, r.reason_code,
          o.id AS order_id, o.order_code, o.customer_name, o.customer_phone, o.shipping_address,
+         (SELECT replacement_name_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_name,
+         (SELECT replacement_size_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_size,
+         (SELECT replacement_color_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_color,
+         (SELECT quantity_received FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_quantity,
          s.full_name AS shipper_name, s.phone AS shipper_phone
        ${joins} ${whereSql}
        ORDER BY COALESCE(t.updated_at, t.assigned_at) DESC, t.id DESC LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}`,
@@ -205,6 +209,10 @@ export class ShippingRepository extends BaseRepository {
          t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
          r.request_code, r.request_type, r.status AS request_status, r.reason_code,
          r.customer_note, o.id AS order_id, o.order_code, o.customer_name, o.customer_phone,
+         (SELECT replacement_name_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_name,
+         (SELECT replacement_size_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_size,
+         (SELECT replacement_color_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_color,
+         (SELECT quantity_received FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_quantity,
          o.shipping_address, s.full_name AS shipper_name, s.phone AS shipper_phone
        FROM return_logistics_tasks t JOIN return_requests r ON r.id = t.request_id
        JOIN orders o ON o.id = r.order_id LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'
@@ -640,6 +648,9 @@ function mapAdminReturnTask(row) {
     requestType: row.request_type, requestCode: row.request_code, requestStatus: row.request_status,
     reasonCode: row.reason_code, orderId: Number(row.order_id), orderCode: row.order_code,
     customerName: row.customer_name, customerPhone: row.customer_phone,
+    replacementName: row.replacement_name || null,
+    replacementVariant: [row.replacement_size, row.replacement_color].filter(Boolean).join(" · ") || null,
+    replacementQuantity: Number(row.replacement_quantity || 0),
     shippingAddress: parseJson(row.shipping_address), status: row.task_status,
     failureReason: row.failure_reason || null, proofImageUrl: row.proof_image_url || null,
     attemptCount: Number(row.attempt_count || 0), shipperId: row.shipper_id ? Number(row.shipper_id) : null,

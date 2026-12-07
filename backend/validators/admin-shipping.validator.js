@@ -10,7 +10,7 @@ export function validateShippingListRequest({ query = {} }) {
 export function validateReturnTaskListRequest({ query = {} }) {
   const errors = [];
   if (query.search !== undefined && String(query.search).length > 150) errors.push(error("search", "Search is too long.", "query"));
-  if (query.status && !["all", "assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"].includes(String(query.status))) errors.push(error("status", "Return task status is invalid.", "query"));
+  if (query.status && !["all", "unassigned", "assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"].includes(String(query.status))) errors.push(error("status", "Return task status is invalid.", "query"));
   return createValidationResult(errors);
 }
 

@@ -364,6 +364,18 @@ export class ReturnRepository {
     return Number(result.insertId);
   }
 
+  async ensureUnassignedExchangeDeliveryTask(requestId, createdBy, connection) {
+    const [existing] = await exec(
+      "SELECT id FROM return_logistics_tasks WHERE request_id = ? AND task_type = 'exchange_delivery' LIMIT 1 FOR UPDATE",
+      [requestId], connection
+    );
+    if (existing[0]) return { taskId: Number(existing[0].id), created: false };
+    const [result] = await exec(`INSERT INTO return_logistics_tasks
+      (request_id, task_type, shipper_id, status, attempt_count, assigned_by)
+      VALUES (?, 'exchange_delivery', NULL, 'unassigned', 0, ?)`, [requestId, createdBy || null], connection);
+    return { taskId: Number(result.insertId), created: true };
+  }
+
   async lockTask(taskId, connection) {
     const [rows] = await exec(`SELECT t.*, r.order_id, r.request_code, r.request_type, r.status AS request_status,
         o.order_code, o.customer_name, o.customer_phone, o.shipping_address, o.payment_method
