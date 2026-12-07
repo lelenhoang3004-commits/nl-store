@@ -1,4 +1,4 @@
-import { customerApi } from "../assets/js/customer-auth.js";
+import { customerApi } from "../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 const DEFAULT_STORE_ADDRESS="128 Đường 3/2, Phường Ninh Kiều, TP. Cần Thơ";
 const DEFAULT_STORE_PHONE_LABEL="+84 793 244 405";
 const DEFAULT_STORE_PHONE_HREF="tel:+84793244405";

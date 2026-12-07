@@ -3,7 +3,7 @@ import { createProductGrid, initProductGrid } from "../product-grid/product-grid
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-rating-format-v1";
-import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi, customerAuth } from "../../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 import { openSizeAssistant } from "../../size-assistant/size-assistant-modal.js?v=20261206-size-assistant-v1";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (

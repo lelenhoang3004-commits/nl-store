@@ -11,9 +11,12 @@ const USER_KEY = "fashion-customer-user";
 const REMEMBER_KEY = "fashion-customer-remember";
 const REMEMBERED_EMAIL_KEY = "fashion-customer-remembered-email";
 const AUTH_SYNC_KEY = "fashion-customer-auth-sync";
+const ACCESS_REFRESH_EARLY_MS = 2 * 60 * 1000;
+const ACCESS_REFRESH_RETRY_MS = 60 * 1000;
 
 let accessTokenMemory = readStoredAccessToken();
 let refreshPromise = null;
+let accessTokenRefreshTimer = null;
 let csrfTokenPromise = null;
 let lastRefreshFailureReason = null;  // Track why refresh last failed
 let authEpoch = 0;
@@ -32,8 +35,6 @@ function prepareCsrfToken() {
 // Fetch the safe bootstrap token before the customer reaches checkout or submits a form.
 void prepareCsrfToken().catch(() => {});
 
-// Concurrency guards
-let isRefreshing = false;
 let hasTriedInitialRefresh = false;
 
 // Initialization guard
@@ -201,11 +202,9 @@ export const customerAuth = {
   },
 
   async refresh() {
-    if (isRefreshing) return null;
-    isRefreshing = true;
+    if (refreshPromise) return refreshPromise;
     const refreshEpoch = authEpoch;
-
-    try {
+    const pendingRefresh = runWithCustomerRefreshLock(async () => {
       const csrfToken = await prepareCsrfToken();
       if (refreshEpoch !== authEpoch) return null;
       const headers = { ...jsonHeaders(), "X-Auth-Audience": "customer" };
@@ -236,8 +235,12 @@ export const customerAuth = {
       lastRefreshFailureReason = null;
       saveSession(payload.data, isRemembered());
       return payload.data.accessToken;
+    });
+    refreshPromise = pendingRefresh;
+    try {
+      return await pendingRefresh;
     } finally {
-      isRefreshing = false;
+      if (refreshPromise === pendingRefresh) refreshPromise = null;
     }
   },
 
@@ -532,10 +535,13 @@ function saveSession(payload = {}, remember) {
   } catch {
     // ignore
   }
+  scheduleCustomerTokenRefresh(accessToken);
   notifyAuthChanged("login");
 }
 
 function setGuestAuthState() {
+  window.clearTimeout(accessTokenRefreshTimer);
+  accessTokenRefreshTimer = null;
   if (accessTokenMemory || readStoredAccessToken()) invalidateCustomerRequests();
   accessTokenMemory = null;
   sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY);
@@ -548,6 +554,8 @@ function clearSession(reason, { broadcast = true, crossTab = false, accountId: s
   const previousUser = readJson(USER_KEY);
   const accountId = syncedAccountId ?? previousUser?.id ?? previousUser?.userId ?? previousUser?.user_id ?? null;
   invalidateCustomerRequests();
+  window.clearTimeout(accessTokenRefreshTimer);
+  accessTokenRefreshTimer = null;
   accessTokenMemory = null;
   try { sessionStorage.removeItem(ACCESS_TOKEN_SESSION_KEY); } catch {}
   try { localStorage.removeItem(ACCESS_TOKEN_KEY); } catch {}
@@ -583,6 +591,62 @@ function readStoredAccessToken() {
     sessionStorage.getItem(ACCESS_TOKEN_SESSION_KEY)
       || localStorage.getItem(ACCESS_TOKEN_KEY)
   );
+}
+
+function getAccessTokenExpiration(token) {
+  try {
+    const payload = String(token || "").split(".")[1];
+    if (!payload) return 0;
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const expiresAt = Number(JSON.parse(atob(padded)).exp) * 1000;
+    return Number.isFinite(expiresAt) ? expiresAt : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function runWithCustomerRefreshLock(callback) {
+  const lockManager = globalThis.navigator?.locks;
+  return typeof lockManager?.request === "function"
+    ? lockManager.request("fashion-customer-session-refresh", { mode: "exclusive" }, callback)
+    : callback();
+}
+
+function scheduleCustomerTokenRefresh(token, retryDelay = null) {
+  window.clearTimeout(accessTokenRefreshTimer);
+  accessTokenRefreshTimer = null;
+  const expiresAt = getAccessTokenExpiration(token);
+  if (!expiresAt) return;
+
+  const delay = retryDelay ?? Math.max(5000, expiresAt - Date.now() - ACCESS_REFRESH_EARLY_MS);
+  accessTokenRefreshTimer = window.setTimeout(async () => {
+    if (!customerAuth.isAuthenticated()) return;
+    try {
+      const refreshedToken = await customerAuth.refresh();
+      if (!refreshedToken && customerAuth.isAuthenticated()) {
+        scheduleCustomerTokenRefresh(customerAuth.getAccessToken(), ACCESS_REFRESH_RETRY_MS);
+      }
+    } catch {
+      if (customerAuth.isAuthenticated()) {
+        scheduleCustomerTokenRefresh(customerAuth.getAccessToken(), ACCESS_REFRESH_RETRY_MS);
+      }
+    }
+  }, delay);
+}
+
+async function refreshCustomerSessionWhenVisible() {
+  if (document.visibilityState === "hidden" || !customerAuth.isAuthenticated()) return;
+  const token = customerAuth.getAccessToken();
+  const expiresAt = getAccessTokenExpiration(token);
+  if (!expiresAt || expiresAt - Date.now() > ACCESS_REFRESH_EARLY_MS) return;
+  try {
+    await customerAuth.refresh();
+  } catch {
+    if (customerAuth.isAuthenticated()) {
+      scheduleCustomerTokenRefresh(customerAuth.getAccessToken(), ACCESS_REFRESH_RETRY_MS);
+    }
+  }
 }
 
 function isRemembered() {
@@ -624,3 +688,7 @@ window.addEventListener("storage", (event) => {
     });
   }
 });
+
+document.addEventListener("visibilitychange", () => void refreshCustomerSessionWhenVisible());
+window.addEventListener("focus", () => void refreshCustomerSessionWhenVisible());
+scheduleCustomerTokenRefresh(customerAuth.getAccessToken());

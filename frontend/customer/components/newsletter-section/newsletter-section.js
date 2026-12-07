@@ -1,4 +1,4 @@
-import { customerApi } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi } from "../../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 
 export function createNewsletterSection(options = {}) {
   const {

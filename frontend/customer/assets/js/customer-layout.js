@@ -5,7 +5,7 @@ import { createProductCard, initProductCard } from "../../components/product-car
 import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
 import { createHomePage, initHomePage } from "../../home/home.js?v=20261207-mobile-pagination-v1";
 import { renderFlashSalesPage } from "../../components/flash-sale/flash-sale.js?v=20261207-mobile-pagination-v1";
-import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261207-customer-session-v1";
 import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
 import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
@@ -1994,7 +1994,7 @@ function renderLoginPage() {
       <form data-login-form class="auth-form auth-login-form" novalidate><div data-auth-message hidden></div>${pendingCheckoutNotice}
         <label class="auth-field"><span>Email hoặc số điện thoại</span><div class="auth-input-shell"><i class="fa-regular fa-envelope" aria-hidden="true"></i><input name="email" required autocomplete="username" placeholder="email@example.com hoặc 0901234567"></div><small data-field-error="email"></small></label>
         <label class="auth-field"><span>Mật khẩu</span><div class="auth-input-shell"><i class="fa-solid fa-lock" aria-hidden="true"></i><input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu"></div><small data-field-error="password"></small></label>
-        <div class="auth-row"><label class="auth-check"><input type="checkbox" name="remember"><span>Ghi nhớ đăng nhập</span></label><a href="#forgot-password">Quên mật khẩu?</a></div>
+        <div class="auth-row"><label class="auth-check"><input type="checkbox" name="remember" checked><span>Ghi nhớ đăng nhập</span></label><a href="#forgot-password">Quên mật khẩu?</a></div>
         <button class="customer-button auth-primary" type="submit"><span>Đăng nhập</span></button>
         ${renderSocialButtons("tiếp tục", { includePhone: true })}
         <p class="auth-switch">Chưa có tài khoản? <a href="#register">Đăng ký</a></p>

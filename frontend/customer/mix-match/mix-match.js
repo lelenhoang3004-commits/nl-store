@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi, customerAuth } from "../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 import { customerCart } from "../assets/js/customer-cart.js?v=20261206-mix-match-v1";
 import { getCachedPublicJson } from "../assets/js/public-catalog-cache.js";
 import { notifyError, notifySuccess } from "../../../assets/js/notify.js";

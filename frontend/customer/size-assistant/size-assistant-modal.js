@@ -1,4 +1,4 @@
-import { customerApi, customerAuth } from "../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi, customerAuth } from "../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 
 const FIELDS = Object.freeze([
   ["height", "Chiều cao", "cm", 250], ["weight", "Cân nặng", "kg", 350], ["chest", "Vòng ngực", "cm", 250],

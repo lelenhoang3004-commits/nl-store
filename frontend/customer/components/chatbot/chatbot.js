@@ -1,4 +1,4 @@
-import { customerAuth } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerAuth } from "../../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 import { customerCart } from "../../assets/js/customer-cart.js?v=20261206-mix-match-v1";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";

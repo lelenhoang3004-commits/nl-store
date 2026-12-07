@@ -1,4 +1,4 @@
-import { customerApi } from "../../assets/js/customer-auth.js?v=20261205-logout-security-v1";
+import { customerApi } from "../../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 import { formatRating } from "../../../assets/js/rating-format.js?v=20261203-rating-format-v1";
 
 const API_BASE = globalThis.FASHION_API_BASE_URL || "https://nl-store.onrender.com/api/v1";

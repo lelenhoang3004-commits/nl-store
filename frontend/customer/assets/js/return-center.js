@@ -1,4 +1,4 @@
-import { customerApi } from "./customer-auth.js";
+import { customerApi } from "./customer-auth.js?v=20261207-customer-session-v1";
 import { notifyError, notifySuccess } from "../../../assets/js/notify.js";
 
 const REASONS = Object.freeze({ wrong_item: "Nhận sai sản phẩm", damaged: "Sản phẩm bị hư hỏng", not_as_described: "Không đúng mô tả", size: "Không vừa kích cỡ", quality: "Vấn đề chất lượng", other: "Lý do khác" });
