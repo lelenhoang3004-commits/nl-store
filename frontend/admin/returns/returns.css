@@ -235,3 +235,24 @@ body.theme-dark .returns-decision-panel { border-color: var(--feature-border); b
   .returns-events li { grid-template-columns: 14px minmax(0,1fr); }
   .returns-events time { grid-column: 2; text-align: left; }
 }
+
+.returns-shipper-suggestion { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:11px; flex-basis:100%; padding:11px 12px; border:1px solid #b9d2ff; border-radius:13px; background:radial-gradient(circle at 0 0,rgba(96,165,250,.16),transparent 45%),linear-gradient(110deg,#eff6ff,#f8fbff); }
+.returns-shipper-suggestion > span { display:grid; width:36px; height:36px; place-items:center; border-radius:11px; color:#2563eb; background:#dbeafe; }
+.returns-shipper-suggestion > div { display:grid; min-width:0; gap:3px; }
+.returns-shipper-suggestion small { color:#4271c8; font-size:8px; font-weight:850; letter-spacing:.1em; }
+.returns-shipper-suggestion strong { overflow:hidden; color:#203a65; font-size:11px; text-overflow:ellipsis; white-space:nowrap; }
+.returns-shipper-suggestion p { margin:0; color:#6c7e99; font-size:9px; line-height:1.45; }
+.returns-shipper-suggestion > b { display:inline-flex; align-items:center; gap:5px; padding:5px 8px; border-radius:999px; color:#08734e; background:#ddf8eb; font-size:8px; white-space:nowrap; }
+.returns-shipper-suggestion.is-unmatched { border-color:#e2e8f0; background:linear-gradient(110deg,#f8fafc,#fff); }
+.returns-shipper-suggestion.is-unmatched > span { color:#64748b; background:#e9eef5; }
+.returns-shipper-suggestion.is-unmatched small { color:#77869b; }
+.returns-shipper-suggestion.is-unmatched strong { color:#475569; }
+.returns-form > strong { flex-basis:100%; }
+.returns-form > label { flex:1 1 180px; }
+.returns-form > button { flex:0 0 auto; }
+@media (max-width: 620px) {
+  .returns-shipper-suggestion { grid-template-columns:auto minmax(0,1fr); }
+  .returns-shipper-suggestion > b { grid-column:2; justify-self:start; }
+  .returns-form > label, .returns-form > button { flex-basis:100%; }
+  .returns-form > button { width:100%; }
+}

@@ -6,18 +6,23 @@ import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { rankShippersByArea } from "./shipping-area-match.js";
 import { generateShipperPassword } from "./shipping-password.js";
 
-const state = { tab: "orders", orders: [], shippers: [], assignmentShippers: [], assignmentShippersLoaded: false, pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: false };
+const state = { tab: "orders", orders: [], returnTasks: [], shippers: [], assignmentShippers: [], assignmentShippersLoaded: false, pagination: null, query: { page: 1, limit: 20, status: "all", search: "" }, busy: { orders: false, returns: false } };
 let assignmentShippersPromise = null;
 const ORDER_SHIPPING_FILTERS = [
   ["all", "Tất cả trạng thái"], ["unassigned", "Chưa phân công"], ["assigned", "Đã phân công"],
   ["accepted", "Shipper đã nhận"], ["picked_up", "Đã lấy hàng"], ["in_transit", "Đang giao"],
   ["delivered", "Đã giao"], ["failed", "Giao thất bại"], ["returning", "Đang hoàn về cửa hàng"], ["returned", "Đã nhận hàng hoàn"]
 ];
+const RETURN_TASK_FILTERS = [
+  ["all", "Tất cả luồng đổi trả"], ["assigned", "Đã phân công"], ["accepted", "Shipper đã nhận"],
+  ["picked_up", "Đã lấy hàng"], ["delivered", "Đã bàn giao / giao xong"], ["failed", "Thất bại"],
+  ["returning", "Đang hoàn về cửa hàng"], ["returned_to_store", "Đã trả về cửa hàng"], ["returned", "Đã tiếp nhận"]
+];
 const SHIPPER_ACCOUNT_FILTERS = [["all", "Tất cả tài khoản"], ["active", "Đang hoạt động"], ["inactive", "Đã khóa"]];
 const canManage = () => hasPermission(PERMISSIONS.SHIPPING_MANAGE);
 const canManageShippers = () => hasPermission(PERMISSIONS.SHIPPER_MANAGE);
 
-export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261204-delivery-attempt-label-v1", import.meta.url)); }
+export async function createShippingPage() { return loadTemplate(new URL("./index.html?v=20261207-return-logistics-v1", import.meta.url)); }
 
 export function initShippingPage(root) {
   state.tab = "orders"; state.query = { page: 1, limit: 20, status: "all", search: "" };
@@ -32,14 +37,15 @@ function bindEvents(root) {
   root.querySelector("[data-shipping-filters]")?.addEventListener("submit", (event) => {
     event.preventDefault(); const data = new FormData(event.currentTarget);
     state.query = { ...state.query, page: 1, search: String(data.get("search") || "").trim(), status: String(data.get("status") || "all") };
-    if (state.tab === "orders") void loadOrders(root); else void loadShippers(root);
+    if (state.tab === "orders") void loadOrders(root); else if (state.tab === "returns") void loadReturnTasks(root); else void loadShippers(root);
   });
   root.querySelector("[data-shipping-pagination]")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-page]"); if (!button || button.disabled) return;
-    state.query.page = Number(button.dataset.page); if (state.tab === "orders") void loadOrders(root); else void loadShippers(root);
+    state.query.page = Number(button.dataset.page); if (state.tab === "orders") void loadOrders(root); else if (state.tab === "returns") void loadReturnTasks(root); else void loadShippers(root);
   });
   root.querySelector("[data-shipper-create]")?.addEventListener("click", () => canManageShippers() ? openShipperForm(root) : notifyError("Bạn chưa có quyền quản lý tài khoản shipper."));
   root.querySelector("[data-shipping-orders]")?.addEventListener("click", (event) => handleOrderAction(root, event));
+  root.querySelector("[data-shipping-return-tasks]")?.addEventListener("click", (event) => handleReturnTaskAction(root, event));
   root.querySelector("[data-shipping-shippers]")?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-shipper-edit]"); if (!button) return;
     const shipper = state.shippers.find((item) => String(item.id) === button.dataset.shipperEdit); if (shipper && canManageShippers()) openShipperForm(root, shipper);
@@ -100,20 +106,38 @@ async function loadAssignmentShippers(order = null, force = false) {
 }
 
 async function loadOrders(root) {
-  if (state.busy) return; state.busy = true;
+  if (state.busy.orders) return; state.busy.orders = true;
   try {
     const response = await apiClient.get("/admin/shipping/orders", { params: state.query, showLoading: false, showErrorToast: false });
     if (!root.isConnected) return;
     state.orders = response.data?.items || []; state.pagination = response.data?.pagination || response.meta?.pagination;
     renderOrders(root); renderPagination(root);
   } catch (error) { if (root.isConnected) root.querySelector("[data-shipping-orders]").innerHTML = `<tr><td colspan="7" class="shipping-admin-empty is-error">${escapeHtml(error.message || "Không thể tải đơn vận chuyển.")}</td></tr>`; }
-  finally { state.busy = false; }
+  finally { state.busy.orders = false; }
+}
+
+async function loadReturnTasks(root) {
+  if (state.busy.returns) return; state.busy.returns = true;
+  try {
+    const response = await apiClient.get("/admin/shipping/return-tasks", { params: state.query, showLoading: false, showErrorToast: false });
+    if (!root.isConnected) return;
+    state.returnTasks = response.data?.items || []; state.pagination = response.data?.pagination || response.meta?.pagination;
+    renderReturnTasks(root); renderPagination(root);
+  } catch (error) {
+    if (root.isConnected) root.querySelector("[data-shipping-return-tasks]").innerHTML = `<tr><td colspan="7" class="shipping-admin-empty is-error">${escapeHtml(error.message || "Không thể tải luồng vận chuyển đổi trả.")}</td></tr>`;
+  } finally { state.busy.returns = false; }
 }
 
 function renderOrders(root) {
   const target = root.querySelector("[data-shipping-orders]");
   if (!state.orders.length) { target.innerHTML = '<tr><td colspan="7" class="shipping-admin-empty">Không tìm thấy đơn vận chuyển.</td></tr>'; return; }
   target.innerHTML = state.orders.map((order) => `<tr><td><a class="shipping-order-code" href="#orders/${order.orderId}" data-page="orders/${order.orderId}">${escapeHtml(order.orderCode)}</a><strong>${escapeHtml(order.customerName || "Khách hàng")}</strong><small>${escapeHtml(order.customerPhone || "—")} · ${escapeHtml(order.orderStatus || "")}</small></td><td><span class="shipping-address-cell">${escapeHtml(addressText(order.shippingAddress))}</span></td><td>${order.shipperName ? `<strong>${escapeHtml(order.shipperName)}</strong><small>${escapeHtml(order.shipperPhone || "")}</small>` : '<span class="shipping-unassigned">Chưa phân công</span>'}</td><td>${shipmentBadge(order.status)}${shipmentMeta(order)}${order.failureReason ? `<small class="shipping-failure-reason">${escapeHtml(order.failureReason)}</small>` : ""}</td><td>${Number(order.codExpected) > 0 ? `<strong>${formatCurrency(order.codExpected)}</strong><small class="shipping-cod-status is-${escapeHtml(order.codStatus || "pending")}">${codLabel(order.codStatus)}</small>` : '<span class="shipping-no-cod">Không thu COD</span>'}</td><td>${formatDate(order.updatedAt || order.createdAt)}</td><td><div class="shipping-row-actions">${order.status === "unassigned" || order.status === "assigned" || order.status === "accepted" ? `<button type="button" data-assign-order="${order.orderId}">${order.shipperId ? "Đổi shipper" : "Phân công"}</button>` : ""}${order.shipmentId ? `<button type="button" class="is-quiet" data-shipment-detail="${order.shipmentId}">Chi tiết</button>` : ""}${order.codStatus === "collected" ? `<button type="button" class="is-green" data-cod-reconcile="${order.shipmentId}">Đối soát COD</button>` : ""}${order.status === "returning" ? `<button type="button" class="is-amber" data-receive-return="${order.shipmentId}">Nhận hàng hoàn</button>` : ""}</div></td></tr>`).join("");
+}
+
+function renderReturnTasks(root) {
+  const target = root.querySelector("[data-shipping-return-tasks]");
+  if (!state.returnTasks.length) { target.innerHTML = '<tr><td colspan="7" class="shipping-admin-empty">Chưa có chặng vận chuyển đổi trả nào được phân công.</td></tr>'; return; }
+  target.innerHTML = state.returnTasks.map((task) => `<tr class="shipping-return-task-row"><td><strong class="shipping-order-code">${escapeHtml(task.requestCode)}</strong><small>Đơn <a href="#orders/${task.orderId}" data-page="orders/${task.orderId}">${escapeHtml(task.orderCode)}</a></small><small>${task.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"}</small></td><td><strong>${escapeHtml(task.customerName || "Khách hàng")}</strong><small>${escapeHtml(task.customerPhone || "—")}</small><span class="shipping-address-cell">${escapeHtml(addressText(task.shippingAddress))}</span></td><td>${task.shipperName ? `<strong>${escapeHtml(task.shipperName)}</strong><small>${escapeHtml(task.shipperPhone || "")}</small>` : '<span class="shipping-unassigned">Chưa phân công</span>'}</td><td>${returnTaskBadge(task.status)}${Number(task.attemptCount) > 1 ? `<small>Lần phân công ${formatNumber(task.attemptCount)}</small>` : ""}${task.failureReason ? `<small class="shipping-failure-reason">${escapeHtml(task.failureReason)}</small>` : ""}</td><td><span class="shipping-return-task-type is-${task.taskType === "pickup" ? "pickup" : "exchange"}"><i class="fa-solid ${task.taskType === "pickup" ? "fa-box-open" : "fa-truck-fast"}" aria-hidden="true"></i>${task.taskType === "pickup" ? "Nhận hàng hoàn" : "Giao hàng đổi"}</span></td><td>${formatDate(task.updatedAt || task.assignedAt)}</td><td><div class="shipping-row-actions"><button type="button" class="is-quiet" data-return-task-detail="${task.taskId}">Theo dõi</button></div></td></tr>`).join("");
 }
 
 function renderShippers(root) {
@@ -134,7 +158,7 @@ function setTab(root, tab) {
   const statusFilter = root.querySelector("[data-shipment-filter]");
   const statusSelect = statusFilter?.querySelector('[name="status"]');
   const statusLabel = statusFilter?.querySelector("span");
-  const filterOptions = tab === "orders" ? ORDER_SHIPPING_FILTERS : SHIPPER_ACCOUNT_FILTERS;
+  const filterOptions = tab === "orders" ? ORDER_SHIPPING_FILTERS : tab === "returns" ? RETURN_TASK_FILTERS : SHIPPER_ACCOUNT_FILTERS;
   if (statusSelect) {
     statusSelect.replaceChildren(...filterOptions.map(([value, label]) => {
       const option = document.createElement("option");
@@ -143,15 +167,18 @@ function setTab(root, tab) {
       return option;
     }));
   }
-  if (statusLabel) statusLabel.textContent = tab === "orders" ? "Trạng thái giao" : "Trạng thái tài khoản";
+  if (statusLabel) statusLabel.textContent = tab === "orders" ? "Trạng thái giao" : tab === "returns" ? "Tiến trình đổi trả" : "Trạng thái tài khoản";
   const searchInput = root.querySelector('[name="search"]');
   if (searchInput) searchInput.value = "";
   root.querySelectorAll("[data-shipping-tab]").forEach((button) => { const active = button.dataset.shippingTab === tab; button.classList.toggle("is-active", active); button.setAttribute("aria-selected", String(active)); });
-  root.querySelector("[data-shipping-orders-panel]").hidden = tab !== "orders"; root.querySelector("[data-shipping-shippers-panel]").hidden = tab !== "shippers";
+  root.querySelector("[data-shipping-orders-panel]").hidden = tab !== "orders";
+  root.querySelector("[data-shipping-returns-panel]").hidden = tab !== "returns";
+  root.querySelector("[data-shipping-shippers-panel]").hidden = tab !== "shippers";
   root.querySelector("[data-shipper-create]").hidden = tab !== "shippers" || !canManageShippers();
-  root.querySelector("[data-shipping-list-title]").textContent = tab === "orders" ? "Danh sách đơn" : "Tài khoản shipper";
-  root.querySelector("[data-shipping-list-subtitle]").textContent = tab === "orders" ? "Phân công, theo dõi tiến trình, thu và đối soát COD." : "Tài khoản đăng nhập riêng, thông tin liên hệ và hiệu suất giao hàng."; root.querySelector("[name=search]").placeholder = tab === "orders" ? "Mã đơn, người nhận, số điện thoại..." : "Tên, email, điện thoại, biển số, khu vực...";
-  void (tab === "orders" ? loadOrders(root) : loadShippers(root));
+  root.querySelector("[data-shipping-list-title]").textContent = tab === "orders" ? "Danh sách đơn" : tab === "returns" ? "Luồng vận chuyển đổi trả" : "Tài khoản shipper";
+  root.querySelector("[data-shipping-list-subtitle]").textContent = tab === "orders" ? "Phân công, theo dõi tiến trình, thu và đối soát COD." : tab === "returns" ? "Theo dõi nhận hàng hoàn và giao sản phẩm đổi cùng đội shipper." : "Tài khoản đăng nhập riêng, thông tin liên hệ và hiệu suất giao hàng.";
+  root.querySelector("[name=search]").placeholder = tab === "orders" ? "Mã đơn, người nhận, số điện thoại..." : tab === "returns" ? "Mã yêu cầu, mã đơn, khách hàng, shipper..." : "Tên, email, điện thoại, biển số, khu vực...";
+  if (tab === "orders") void loadOrders(root); else if (tab === "returns") void loadReturnTasks(root); else void loadShippers(root);
 }
 
 async function handleOrderAction(root, event) {
@@ -169,6 +196,11 @@ async function handleOrderAction(root, event) {
   if (reconcile) { await mutateAdmin(root, `/admin/shipping/shipments/${reconcile.dataset.codReconcile}/reconcile-cod`, "Đã đối soát khoản COD."); return; }
   const receive = event.target.closest("[data-receive-return]");
   if (receive) { openReturnConfirm(root, Number(receive.dataset.receiveReturn)); }
+}
+
+async function handleReturnTaskAction(root, event) {
+  const detail = event.target.closest("[data-return-task-detail]");
+  if (detail) await openReturnTaskDetail(root, Number(detail.dataset.returnTaskDetail));
 }
 
 function openAssignModal(root, orderId, availableShippers = state.assignmentShippers) {
@@ -256,6 +288,18 @@ async function openShipmentDetail(root, shipmentId) {
   } catch (error) { notifyError(error.message || "Không thể tải tiến trình giao hàng."); }
 }
 
+async function openReturnTaskDetail(root, taskId) {
+  try {
+    const response = await apiClient.get(`/admin/shipping/return-tasks/${taskId}`, { showLoading: false, showErrorToast: false });
+    const task = response.data?.task;
+    if (!task) throw new Error("Không tìm thấy chặng vận chuyển đổi trả.");
+    const host = root.querySelector("[data-shipping-modal]");
+    const taskType = task.taskType === "pickup" ? "Nhận hàng hoàn" : "Giao sản phẩm đổi";
+    host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal shipping-return-task-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">RETURN LOGISTICS · ${escapeHtml(task.requestCode)}</p><h2>${taskType}</h2><small>Đơn ${escapeHtml(task.orderCode)} · ${escapeHtml(task.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền")}</small></div><button type="button" data-modal-close>×</button></header><div class="shipping-return-task-summary"><div><small>TIẾN TRÌNH</small>${returnTaskBadge(task.status)}</div><div><small>SHIPPER</small><strong>${escapeHtml(task.shipperName || "Chưa phân công")}</strong><span>${escapeHtml(task.shipperPhone || "")}</span></div><div><small>KHÁCH HÀNG</small><strong>${escapeHtml(task.customerName || "Khách hàng")}</strong><span>${escapeHtml(task.customerPhone || "")}</span></div><div class="shipping-return-task-summary__address"><small>ĐỊA CHỈ</small><strong>${escapeHtml(addressText(task.shippingAddress))}</strong></div></div>${task.failureReason ? `<p class="shipping-return-task-failure"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> ${escapeHtml(task.failureReason)}</p>` : ""}${task.customerNote ? `<p class="shipping-return-task-note">Ghi chú khách hàng: ${escapeHtml(task.customerNote)}</p>` : ""}${task.proofImageUrl ? `<a class="shipping-return-task-proof" href="${escapeHtml(task.proofImageUrl)}" target="_blank" rel="noopener"><i class="fa-regular fa-image" aria-hidden="true"></i> Xem ảnh bàn giao</a>` : ""}<section class="shipping-return-task-history"><h3><i class="fa-solid fa-route" aria-hidden="true"></i> Lịch sử chặng vận chuyển</h3><ol class="shipping-event-timeline">${(task.events || []).map((item) => `<li><i></i><div><strong>${escapeHtml(returnTaskEventLabel(item.type, item.status, task.taskType))}</strong><p>${escapeHtml(item.note || "Trạng thái được cập nhật.")}</p><small>${escapeHtml(item.actorName || "Hệ thống")} · ${formatDate(item.createdAt, true)}</small></div></li>`).join("") || "<li>Chưa có lịch sử vận chuyển.</li>"}</ol></section><footer><button type="button" class="shipping-admin-secondary" data-modal-close>Đóng</button></footer></section></div>`;
+    bindModalClose(root);
+  } catch (error) { notifyError(error.message || "Không thể tải tiến trình đổi trả."); }
+}
+
 function openReturnConfirm(root, shipmentId) {
   const host = root.querySelector("[data-shipping-modal]"); host.innerHTML = `<div class="shipping-modal-backdrop" data-modal-backdrop><section class="shipping-modal" role="dialog" aria-modal="true"><header><div><p class="shipping-eyebrow">WAREHOUSE RETURN</p><h2>Xác nhận đã nhận hàng hoàn?</h2></div><button type="button" data-modal-close>×</button></header><p class="shipping-return-warning"><i class="fa-solid fa-box-open"></i> Chỉ xác nhận sau khi kiện hàng đã được kiểm tra và thực sự về kho. Hệ thống sẽ cộng tồn đúng một lần.</p><p data-modal-error></p><footer><button class="shipping-admin-secondary" type="button" data-modal-close>Chưa nhận hàng</button><button class="shipping-admin-primary" type="button" data-return-confirm="${shipmentId}">Đã nhận đủ hàng</button></footer></section></div>`; bindModalClose(root);
   host.querySelector("[data-return-confirm]").addEventListener("click", async (event) => { const button = event.currentTarget; button.disabled = true; try { await apiClient.post(`/admin/shipping/shipments/${shipmentId}/receive-return`, {}, { showLoading: false, showErrorToast: false }); closeModal(root); notifySuccess("Đã nhận hàng hoàn và ghi biến động kho."); await Promise.all([loadOrders(root), loadDashboard(root)]); } catch (error) { host.querySelector("[data-modal-error]").textContent = error.message || "Không thể nhận hàng hoàn."; button.disabled = false; } });
@@ -273,9 +317,11 @@ function bindModalClose(root, { closeOnBackdrop = true } = {}) {
 }
 function closeModal(root) { const host = root?.querySelector("[data-shipping-modal]"); if (host) host.innerHTML = ""; }
 function shipmentBadge(status) { const map = { unassigned: ["Chưa phân công","neutral"], assigned: ["Đã phân công","blue"], accepted: ["Đã nhận đơn","blue"], picked_up: ["Đã lấy hàng","violet"], in_transit: ["Đang giao","cyan"], delivered: ["Đã giao","green"], failed: ["Giao thất bại","red"], returned: ["Đã nhận hàng hoàn","amber"] }; map.returning = ["Đang hoàn về cửa hàng","amber"]; const [label,tone] = map[status] || [status || "Chưa phân công","neutral"]; return `<span class="shipping-status-badge is-${tone}"><i></i>${label}</span>`; }
+function returnTaskBadge(status) { const map = { assigned: ["Đã phân công", "blue"], accepted: ["Shipper đã nhận", "blue"], picked_up: ["Đã lấy hàng", "violet"], delivered: ["Đã bàn giao / giao xong", "green"], failed: ["Chưa thành công", "red"], returning: ["Đang hoàn về cửa hàng", "amber"], returned_to_store: ["Đã về cửa hàng", "amber"], returned: ["Đã tiếp nhận", "green"] }; const [label, tone] = map[status] || [status || "Chưa có trạng thái", "neutral"]; return `<span class="shipping-status-badge is-${tone}"><i></i>${label}</span>`; }
 function shipmentMeta(order) { const eta = order.estimatedDeliveryDate ? `<small>Giao dự kiến ${formatDate(order.estimatedDeliveryDate)}</small>` : ""; const attempts = Number(order.failedAttempts) > 0 ? `<small>Đã giao ${Math.min(Number(order.failedAttempts), 3)}/3 lần</small>` : ""; return `${eta}${attempts}`; }
 function codLabel(status) { return ({ pending: "Chờ thu", collected: "Đã thu · chờ đối soát", reconciled: "Đã đối soát", void: "Không phát sinh", not_required: "Không cần thu" })[status] || "Chờ thu"; }
 function eventLabel(type, status) { return ({ assigned: "Đã phân công shipper", reassigned: "Đã đổi shipper", accepted: "Shipper nhận đơn", picked_up: "Đã lấy hàng", in_transit: "Đang giao", delivered: "Giao thành công", failed: "Giao thất bại", customer_cancelled: "Khách đã hủy trước khi lấy hàng", delivery_failed: "Đã quá hạn giao, đơn đang chờ kho nhận hoàn", cod_collected: "Đã xác nhận thu COD", cod_reconciled: "Đã đối soát COD", return_started: "Đơn bắt đầu hoàn về cửa hàng", return_received: "Kho xác nhận nhận hàng hoàn" })[type] || status || type; }
+function returnTaskEventLabel(type, status, taskType) { return ({ assigned: "Đã phân công shipper", accepted: "Shipper đã nhận nhiệm vụ", picked_up: "Shipper đã lấy hàng", delivered: taskType === "pickup" ? "Đã bàn giao hàng tại cửa hàng" : "Đã giao sản phẩm đổi cho khách", failed: "Chặng vận chuyển chưa thành công", returning: "Đang đưa sản phẩm đổi về cửa hàng", returned_to_store: "Đã bàn giao lại sản phẩm cho cửa hàng", returned: "Cửa hàng đã tiếp nhận sản phẩm đổi", proof_uploaded: "Shipper đã tải ảnh bàn giao", return_received: "Cửa hàng xác nhận nhận lại sản phẩm" })[type] || status || type; }
 function addressAreaText(value) { const address = typeof value === "string" ? safeJson(value) : value || {}; return [address.wardName || address.ward_name || address.ward, address.districtName || address.district_name || address.district, address.provinceName || address.province_name || address.province || address.city].filter(Boolean).join(", ") || "Chưa xác định"; }
 function serviceAreaSummary(shipper) {
   const areas = Array.isArray(shipper.serviceAreas) ? shipper.serviceAreas : [];

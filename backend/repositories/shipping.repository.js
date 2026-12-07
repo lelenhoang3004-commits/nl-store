@@ -166,6 +166,66 @@ export class ShippingRepository extends BaseRepository {
     return { items: rows.map(mapAdminShipment), totalItems: Number(countRows[0]?.total || 0), page: safePage, limit: safeLimit };
   }
 
+  async listAdminReturnTasks({ page = 1, limit = 20, search = "", status = "all" } = {}) {
+    const conditions = ["o.deleted_at IS NULL"];
+    const params = [];
+    if (search) {
+      conditions.push("(r.request_code LIKE ? OR o.order_code LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR s.full_name LIKE ?)");
+      const term = `%${search}%`;
+      params.push(term, term, term, term, term);
+    }
+    if (status !== "all") { conditions.push("t.status = ?"); params.push(status); }
+    const joins = `FROM return_logistics_tasks t
+      JOIN return_requests r ON r.id = t.request_id
+      JOIN orders o ON o.id = r.order_id
+      LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'`;
+    const whereSql = `WHERE ${conditions.join(" AND ")}`;
+    const [countRows] = await this.client.getPool().execute(`SELECT COUNT(*) AS total ${joins} ${whereSql}`, params);
+    const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const safePage = Math.max(Number(page) || 1, 1);
+    const [rows] = await this.client.getPool().execute(
+      `SELECT t.id AS task_id, t.request_id, t.task_type, t.shipper_id, t.status AS task_status,
+         t.failure_reason, t.proof_image_url, t.attempt_count, t.assigned_at, t.accepted_at,
+         t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
+         r.request_code, r.request_type, r.status AS request_status, r.reason_code,
+         o.id AS order_id, o.order_code, o.customer_name, o.customer_phone, o.shipping_address,
+         s.full_name AS shipper_name, s.phone AS shipper_phone
+       ${joins} ${whereSql}
+       ORDER BY COALESCE(t.updated_at, t.assigned_at) DESC, t.id DESC LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}`,
+      params
+    );
+    return { items: rows.map(mapAdminReturnTask), totalItems: Number(countRows[0]?.total || 0), page: safePage, limit: safeLimit };
+  }
+
+  async getAdminReturnTaskDetail(taskId) {
+    const [rows] = await this.client.getPool().execute(
+      `SELECT t.id AS task_id, t.request_id, t.task_type, t.shipper_id, t.status AS task_status,
+         t.failure_reason, t.proof_image_url, t.attempt_count, t.assigned_at, t.accepted_at,
+         t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
+         r.request_code, r.request_type, r.status AS request_status, r.reason_code,
+         r.customer_note, o.id AS order_id, o.order_code, o.customer_name, o.customer_phone,
+         o.shipping_address, s.full_name AS shipper_name, s.phone AS shipper_phone
+       FROM return_logistics_tasks t JOIN return_requests r ON r.id = t.request_id
+       JOIN orders o ON o.id = r.order_id LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'
+       WHERE t.id = ? AND o.deleted_at IS NULL LIMIT 1`, [taskId]
+    );
+    if (!rows[0]) return null;
+    const [events] = await this.client.getPool().execute(
+      `SELECT e.id, e.event_type, e.previous_status, e.next_status, e.note, e.created_at,
+         e.actor_role, COALESCE(u.full_name, u.email, 'Hệ thống') AS actor_name
+       FROM return_logistics_events e LEFT JOIN users u ON u.id = e.actor_id
+       WHERE e.task_id = ? ORDER BY e.created_at, e.id`, [taskId]
+    );
+    return {
+      ...mapAdminReturnTask(rows[0]), customerNote: rows[0].customer_note || null,
+      events: events.map((event) => ({
+        id: Number(event.id), type: event.event_type, previousStatus: event.previous_status,
+        status: event.next_status, note: event.note || null, actorRole: event.actor_role,
+        actorName: event.actor_name, createdAt: event.created_at
+      }))
+    };
+  }
+
   async findOrderForUpdate(orderId, connection) {
     const [rows] = await connection.execute(
       `SELECT id, order_code, customer_id, customer_name, customer_phone, shipping_address, status,
@@ -563,6 +623,21 @@ function mapShipperServiceArea(row) {
 
 function mapAdminShipment(row) {
   return { orderId: Number(row.order_id), orderCode: row.order_code, orderStatus: row.order_status, paymentStatus: row.payment_status, paymentMethod: row.payment_method, grandTotal: Number(row.grand_total || 0), customerName: row.customer_name, customerPhone: row.customer_phone, shippingAddress: parseJson(row.shipping_address), createdAt: row.created_at, shipmentId: row.shipment_id ? Number(row.shipment_id) : null, status: row.shipment_status, failureReason: row.failure_reason, assignedAt: row.assigned_at, updatedAt: row.shipment_updated_at, attemptCount: Number(row.attempt_count || 0), failedAttempts: Number(row.failed_attempts || 0), estimatedDeliveryDays: row.estimated_delivery_days === null || row.estimated_delivery_days === undefined ? null : Number(row.estimated_delivery_days), estimatedDeliveryDate: row.estimated_delivery_date || null, shipperId: row.shipper_id ? Number(row.shipper_id) : null, shipperName: row.shipper_name, shipperPhone: row.shipper_phone, codExpected: Number(row.cod_expected || 0), codCollected: Number(row.cod_collected || 0), codStatus: row.cod_status || null };
+}
+
+function mapAdminReturnTask(row) {
+  return {
+    taskId: Number(row.task_id), requestId: Number(row.request_id), taskType: row.task_type,
+    requestType: row.request_type, requestCode: row.request_code, requestStatus: row.request_status,
+    reasonCode: row.reason_code, orderId: Number(row.order_id), orderCode: row.order_code,
+    customerName: row.customer_name, customerPhone: row.customer_phone,
+    shippingAddress: parseJson(row.shipping_address), status: row.task_status,
+    failureReason: row.failure_reason || null, proofImageUrl: row.proof_image_url || null,
+    attemptCount: Number(row.attempt_count || 0), shipperId: row.shipper_id ? Number(row.shipper_id) : null,
+    shipperName: row.shipper_name || null, shipperPhone: row.shipper_phone || null,
+    assignedAt: row.assigned_at, acceptedAt: row.accepted_at, pickedUpAt: row.picked_up_at,
+    deliveredAt: row.delivered_at, returnedAt: row.returned_at, updatedAt: row.updated_at
+  };
 }
 
 function mapShipperShipment(row) {

@@ -221,7 +221,7 @@ export class ReturnRepository {
   }
 
   async getActiveShipper(shipperId, connection) {
-    const [rows] = await exec(`SELECT u.id, u.full_name, u.email, u.phone FROM users u
+    const [rows] = await exec(`SELECT u.id, u.full_name, u.email, u.phone, sp.service_area FROM users u
       JOIN shipper_profiles sp ON sp.user_id = u.id WHERE u.id = ? AND u.role = 'SHIPPER' AND u.status = 'active' AND sp.is_available = 1 LIMIT 1`, [shipperId], connection);
     return rows[0] || null;
   }
@@ -231,7 +231,21 @@ export class ReturnRepository {
     const [rows] = await exec(`SELECT u.id, u.full_name, u.email, u.phone FROM users u
       JOIN shipper_profiles sp ON sp.user_id = u.id WHERE u.role = 'SHIPPER' AND u.status = 'active' AND sp.is_available = 1
       ORDER BY u.full_name, u.id LIMIT ${safeLimit}`);
-    return rows.map((row) => ({ id: Number(row.id), name: row.full_name || row.email, email: row.email, phone: row.phone || null }));
+    if (!rows.length) return [];
+    const ids = rows.map((row) => Number(row.id));
+    const [areas] = await exec(`SELECT shipper_id, region_level, region_code, province_code, region_name, province_name
+      FROM shipper_service_areas WHERE shipper_id IN (${ids.map(() => "?").join(",")})
+      ORDER BY province_name, region_level, region_name`, ids);
+    const areasByShipper = new Map(ids.map((id) => [id, []]));
+    for (const area of areas) areasByShipper.get(Number(area.shipper_id))?.push({
+      regionLevel: area.region_level, regionCode: String(area.region_code), provinceCode: String(area.province_code),
+      regionName: area.region_name, provinceName: area.province_name
+    });
+    return rows.map((row) => ({
+      id: Number(row.id), name: row.full_name || row.email, fullName: row.full_name || row.email,
+      email: row.email, phone: row.phone || null, serviceArea: row.service_area || "",
+      serviceAreas: areasByShipper.get(Number(row.id)) || []
+    }));
   }
 
   async createOrReassignTask(requestId, type, shipperId, assignedBy, connection) {

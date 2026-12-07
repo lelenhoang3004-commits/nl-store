@@ -1,15 +1,20 @@
 import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
+import { rankShippersByArea } from "../shipping/shipping-area-match.js";
 
-const state = { root: null, rows: [], stats: {}, shippers: [], pagination: null, detail: null, rejectingRequestId: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
+const state = { root: null, rows: [], stats: {}, shippers: [], shippersLoaded: false, pagination: null, detail: null, rejectingRequestId: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
+let shippersPromise = null;
 const STATUS = Object.freeze({ requested: "Chờ tiếp nhận", approved: "Đã duyệt", rejected: "Từ chối", pickup_assigned: "Đã phân công nhận hàng", pickup_accepted: "Shipper đã nhận nhiệm vụ", pickup_in_progress: "Đang nhận hàng", pickup_failed: "Nhận hàng chưa thành công", awaiting_warehouse: "Đang chuyển về cửa hàng", inspected: "Đã kiểm tra", refund_prepared: "Chờ hoàn tiền", exchange_delivery_assigned: "Đã phân công giao hàng đổi", exchange_delivery_in_progress: "Đang giao hàng đổi", exchange_delivery_failed: "Giao hàng đổi chưa thành công", resolved: "Đã xử lý xong", cancelled: "Đã hủy yêu cầu" });
 const REASONS = Object.freeze({ wrong_item: "Nhận sai sản phẩm", damaged: "Sản phẩm hư hỏng", not_as_described: "Không đúng mô tả", size: "Không vừa kích cỡ", quality: "Vấn đề chất lượng", other: "Lý do khác" });
 
-export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261206-return-refund-v2", import.meta.url)); }
+export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261207-area-shipper-v1", import.meta.url)); }
 
 export function initReturnsPage(root) {
   state.root = root;
+  state.shippers = [];
+  state.shippersLoaded = false;
+  shippersPromise = null;
   state.query = { page: 1, limit: 20, status: "all", requestType: "all", search: "" };
   bindEvents(root);
   void loadDashboard(root);
@@ -73,8 +78,13 @@ function renderPagination(root) {
 }
 
 async function loadShippers() {
-  try { const response = await apiClient.get("/returns/admin/shippers", { ...silent(), params: { limit: 150 } }); state.shippers = response.data?.items || []; }
-  catch { state.shippers = []; }
+  if (state.shippersLoaded) return state.shippers;
+  if (shippersPromise) return shippersPromise;
+  shippersPromise = apiClient.get("/returns/admin/shippers", { ...silent(), params: { limit: 150 } })
+    .then((response) => { state.shippers = response.data?.items || []; return state.shippers; })
+    .catch(() => { state.shippers = []; return state.shippers; })
+    .finally(() => { state.shippersLoaded = true; shippersPromise = null; });
+  return shippersPromise;
 }
 
 async function handleClick(event, root) {
@@ -111,6 +121,8 @@ async function openDetail(root, requestId) {
   try {
     const response = await apiClient.get(`/returns/admin/${encodeURIComponent(requestId)}`, silent());
     state.detail = response.data?.request || null;
+    await loadShippers();
+    if (!host.isConnected) return;
     if (state.detail) renderDetail(host, state.detail);
     else host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không tìm thấy yêu cầu</strong><small>Danh sách có thể đã thay đổi. Hãy làm mới rồi thử lại.</small></div>`;
   } catch (error) { host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không thể tải hồ sơ</strong><small>${escape(error.message || "Đã xảy ra lỗi khi tải yêu cầu.")}</small></div>`; }
@@ -118,7 +130,14 @@ async function openDetail(root, requestId) {
 
 function renderDetail(host, request) {
   const address = addressText(request.shippingAddress);
-  const shipperOptions = state.shippers.map((shipper) => `<option value="${shipper.id}">${escape(shipper.name)}${shipper.phone ? ` · ${escape(shipper.phone)}` : ""}</option>`).join("");
+  const rankedShippers = rankShippersByArea(state.shippers, request.shippingAddress)
+    .sort((a, b) => b.score - a.score || Number(a.shipper.activeShipments || 0) - Number(b.shipper.activeShipments || 0) || a.index - b.index);
+  const recommended = rankedShippers.find((item) => item.score > 0);
+  const recommendedId = recommended?.shipper.id;
+  const shipperOptions = rankedShippers.map(({ shipper, score }) => `<option value="${shipper.id}" ${Number(shipper.id) === Number(recommendedId) ? "selected" : ""}>${escape(shipper.fullName || shipper.name)}${shipper.phone ? ` · ${escape(shipper.phone)}` : ""}${score ? " · Khớp khu vực" : ""}${shipper.activeShipments ? ` · ${number(shipper.activeShipments)} đơn đang xử lý` : ""}</option>`).join("");
+  const shipperSuggestion = recommended
+    ? `<div class="returns-shipper-suggestion"><span><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></span><div><small>GỢI Ý THEO KHU VỰC</small><strong>${escape(recommended.shipper.fullName || recommended.shipper.name)}</strong><p>${escape(recommended.matchedArea)} khớp với ${escape(recommended.matchedLocation)}${recommended.shipper.activeShipments ? ` · ${number(recommended.shipper.activeShipments)} đơn đang xử lý` : ""}</p></div><b><i class="fa-solid fa-check" aria-hidden="true"></i> Phù hợp</b></div>`
+    : `<div class="returns-shipper-suggestion is-unmatched"><span><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i></span><div><small>GỢI Ý ĐIỀU PHỐI</small><strong>Chưa có shipper khớp khu vực</strong><p>${state.shippers.length ? "Bạn vẫn có thể chọn shipper và điều phối thủ công." : "Chưa có shipper đang hoạt động để phân công."}</p></div></div>`;
   const itemRows = (request.items || []).map((item) => {
     const variant = [item.size, item.color].filter(Boolean).join(" · ");
     const image = item.imageUrl ? `<img src="${escape(item.imageUrl)}" alt="${escape(item.productName)}" loading="lazy">` : `<span class="returns-product-placeholder"><i class="fa-solid fa-shirt"></i></span>`;
@@ -132,10 +151,10 @@ function renderDetail(host, request) {
   const isRejecting = state.rejectingRequestId === String(request.id);
   const rejectForm = isRejecting ? `<form class="returns-reject-form" data-return-reject-form data-request-id="${request.id}"><label for="return-reject-note">Lý do từ chối <span>Bắt buộc · ít nhất 5 ký tự</span></label><textarea id="return-reject-note" name="note" minlength="5" maxlength="1000" required placeholder="Nêu rõ lý do để khách hàng hiểu quyết định…"></textarea><div><button class="returns-secondary" type="button" data-return-reject-cancel>Quay lại</button><button class="returns-danger" type="submit"><i class="fa-solid fa-xmark"></i> Xác nhận từ chối</button></div></form>` : "";
   const decision = request.status === "requested" ? `<section class="returns-decision-panel"><div><span class="returns-decision-icon"><i class="fa-solid fa-list-check"></i></span><div><strong>Yêu cầu đang chờ bạn xem xét</strong><small>Duyệt để bắt đầu quy trình nhận hàng; thao tác này chưa hoàn tiền và chưa cộng lại tồn kho.</small></div></div>${isRejecting ? rejectForm : `<div class="returns-action-row"><button class="returns-primary" type="button" data-return-decision="approve" data-request-id="${request.id}"><i class="fa-solid fa-check"></i> Duyệt yêu cầu</button><button class="returns-danger" type="button" data-return-decision="reject" data-request-id="${request.id}"><i class="fa-solid fa-xmark"></i> Từ chối</button></div>`}</section>` : "";
-  const pickup = ["approved", "pickup_failed"].includes(request.status) ? actionForm("pickup", "Phân công shipper nhận hàng", shipperOptions) : "";
+  const pickup = ["approved", "pickup_failed"].includes(request.status) ? actionForm("pickup", "Phân công shipper nhận hàng", shipperOptions, shipperSuggestion, !state.shippers.length) : "";
   const inspection = request.status === "awaiting_warehouse" ? `<form class="returns-form" data-return-action-form="inspection"><strong>Nhận và kiểm tra hàng trả</strong>${request.items.map((item) => `<label>${escape(item.productName)} · ${item.quantityApproved} được duyệt<input class="returns-inspection-input" type="number" min="0" max="${item.quantityApproved}" value="${item.quantityReceived}" data-inspection-received="${item.id}" aria-label="Số lượng đã nhận"><input class="returns-inspection-input" type="number" min="0" max="${item.quantityApproved}" value="${item.quantityRestockable}" data-inspection-restockable="${item.id}" aria-label="Số lượng nhập kho"></label>`).join("")}<label>Ghi chú kiểm hàng<input name="note" maxlength="1000" placeholder="Tình trạng sản phẩm"></label><button class="returns-primary" type="submit">Xác nhận nhận &amp; kiểm tra</button><small>Chỉ số lượng đủ điều kiện bán lại mới được cộng tồn kho.</small></form>` : "";
   const refundAction = request.status === "inspected" && request.requestType === "refund" ? `<form class="returns-form" data-return-action-form="prepare-refund"><strong>Chuẩn bị khoản hoàn</strong><label>Số tiền hoàn (₫)<input name="amount" type="number" min="1" step="1" required placeholder="Nhập số tiền đã duyệt"></label><label>Hình thức<select name="method"><option value="bank_transfer">Chuyển khoản ngân hàng</option></select></label><label>Ghi chú<input name="note" maxlength="500" placeholder="Tùy chọn"></label><button class="returns-primary" type="submit">Tạo phiếu hoàn tiền</button><small>Trạng thái mới chỉ là chuẩn bị. Hệ thống chỉ báo đã hoàn khi nhập mã giao dịch và tải chứng từ sau khi chuyển thật.</small></form>` : "";
-  const exchangeAction = ["inspected", "exchange_delivery_failed"].includes(request.status) && request.requestType === "exchange" ? actionForm("exchange-delivery", "Phân công shipper giao sản phẩm đổi", shipperOptions) : "";
+  const exchangeAction = ["inspected", "exchange_delivery_failed"].includes(request.status) && request.requestType === "exchange" ? actionForm("exchange-delivery", "Phân công shipper giao sản phẩm đổi", shipperOptions, shipperSuggestion, !state.shippers.length) : "";
   const refundRecords = (request.refunds || []).map((refund) => `<div class="returns-refund-record"><strong>${formatCurrency(refund.amount)} · ${escape(refundMethod(refund.method))} · ${escape(refund.status)}</strong>${refund.transactionReference ? `<small>Mã giao dịch: ${escape(refund.transactionReference)}</small>` : ""}${refund.proofUrl ? `<a href="${escape(refund.proofUrl)}" target="_blank" rel="noopener">Xem chứng từ chuyển tiền</a>` : ""}${refund.status === "prepared" ? `<form class="returns-form" data-return-action-form="complete-refund" data-refund-id="${refund.id}"><label>Mã giao dịch chuyển tiền<input name="transactionReference" minlength="4" maxlength="120" required></label><label>Ảnh chứng từ<input name="proof" type="file" accept="image/jpeg,image/png,image/webp" required></label><label>Ghi chú<input name="note" maxlength="500"></label><button class="returns-primary" type="submit">Xác nhận đã chuyển tiền</button></form>` : ""}</div>`).join("");
   const returnedExchangeTask = request.tasks?.find((task) => task.taskType === "exchange_delivery" && task.status === "returned_to_store");
   const receiveExchange = returnedExchangeTask ? `<div class="returns-action-row"><button class="returns-secondary" type="button" data-exchange-receive="${returnedExchangeTask.id}">Xác nhận nhận lại hàng đổi &amp; cộng kho</button></div>` : "";
@@ -146,8 +165,8 @@ function renderDetail(host, request) {
   modal.innerHTML = `<header class="returns-modal-header"><div class="returns-modal-title-group"><span class="returns-overline"><i class="fa-solid fa-arrow-rotate-left"></i> YÊU CẦU ${escape(request.requestCode)}</span><h2 id="returns-modal-title">Đổi trả từ đơn <span>${escape(request.orderCode)}</span></h2><div class="returns-header-tags"><span class="returns-status is-${escape(request.status)}">${escape(STATUS[request.status] || request.status)}</span><span class="returns-kind ${isExchange ? "is-exchange" : ""}">${requestTypeLabel}</span><span class="returns-reason-tag">${escape(REASONS[request.reasonCode] || request.reasonCode)}</span></div></div><button class="returns-modal-close" type="button" aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-detail-layout"><section class="returns-customer-banner"><span class="returns-customer-avatar">${escape(initials || "KH")}</span><div class="returns-customer-main"><span class="returns-section-kicker">KHÁCH HÀNG</span><strong>${escape(request.customerName || "Khách hàng")}</strong><div><a href="tel:${escape(request.customerPhone || "")}"><i class="fa-solid fa-phone"></i> ${escape(request.customerPhone || "Chưa có số điện thoại")}</a><a href="mailto:${escape(request.customerEmail || "")}"><i class="fa-regular fa-envelope"></i> ${escape(request.customerEmail || "Chưa có email")}</a></div><small><i class="fa-solid fa-location-dot"></i> ${escape(address)}</small></div><div class="returns-order-summary"><span>Giá trị đơn hàng</span><strong>${formatCurrency(request.grandTotal)}</strong><small>Đã thanh toán ${formatCurrency(request.paidAmount)}</small></div></section><div class="returns-detail-grid"><article class="returns-detail-card returns-note-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">LỜI NHẮN</span><h3>Nội dung yêu cầu</h3></div><span class="returns-note-icon"><i class="fa-regular fa-message"></i></span></div><p>${escape(request.customerNote || "Khách không để lại ghi chú.")}</p><div class="returns-when"><i class="fa-regular fa-clock"></i> Gửi lúc ${formatDate(request.requestedAt)}</div></article><article class="returns-detail-card returns-payment-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">ĐƠN HÀNG</span><h3>Thanh toán</h3></div><span class="returns-note-icon"><i class="fa-solid fa-shield-halved"></i></span></div><div class="returns-payment-line"><span>Phương thức</span><strong>${escape(request.paymentMethod || "—")}</strong></div><div class="returns-payment-line"><span>Trạng thái</span><strong>${escape(request.paymentStatus || "—")}</strong></div></article></div><section class="returns-detail-card returns-items-section"><div class="returns-section-heading"><div><span class="returns-section-kicker">CHI TIẾT SẢN PHẨM</span><h3>Sản phẩm trong yêu cầu</h3></div><span class="returns-item-count">${number(request.items?.length || 0)} sản phẩm</span></div><div class="returns-item-list">${itemRows}</div></section>${evidence ? `<section class="returns-detail-card returns-evidence-card"><div class="returns-section-heading"><div><span class="returns-section-kicker">TỆP ĐÍNH KÈM</span><h3>Minh chứng từ khách hàng</h3></div></div>${evidence}</section>` : ""}${decision}${pickup}${inspection}${refundAction}${exchangeAction}${receiveExchange}${refundHistory}${tasks}${timeline}</div></div>`;
 }
 
-function actionForm(kind, title, shipperOptions) {
-  return `<form class="returns-form" data-return-action-form="${kind}"><strong>${escape(title)}</strong><label>Nhân viên giao hàng<select name="shipperId" required><option value="">Chọn shipper</option>${shipperOptions}</select></label><button class="returns-primary" type="submit">Phân công</button></form>`;
+function actionForm(kind, title, shipperOptions, shipperSuggestion, noShippers) {
+  return `<form class="returns-form" data-return-action-form="${kind}"><strong>${escape(title)}</strong>${shipperSuggestion}<label>Nhân viên giao hàng<select name="shipperId" required><option value="">Chọn shipper</option>${shipperOptions}</select></label><button class="returns-primary" type="submit" ${noShippers ? "disabled" : ""}>Phân công vào vận chuyển</button></form>`;
 }
 
 async function rejectRequestFromForm(event, root) {

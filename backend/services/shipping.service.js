@@ -17,6 +17,7 @@ const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
   in_transit: ["delivered", "failed"], failed: ["in_transit"], delivered: [], returning: [], returned: []
 });
+const RETURN_TASK_STATUSES = new Set(["assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"]);
 
 export class ShippingService {
   constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null, rewardsService = null) {
@@ -89,6 +90,25 @@ export class ShippingService {
     const shipperId = positiveId(query.shipperId);
     const result = await this.repository.listAdminShipments({ ...page, search: searchTerm(query.search), status: normalizeAdminStatus(query.status), shipperId });
     return { items: result.items, pagination: createPaginationMeta(page, result.totalItems) };
+  }
+
+  async listAdminReturnTasks(query = {}) {
+    const page = parsePagination(query);
+    const requestedStatus = String(query.status || "all");
+    const result = await this.repository.listAdminReturnTasks({
+      ...page,
+      search: searchTerm(query.search),
+      status: requestedStatus === "all" || RETURN_TASK_STATUSES.has(requestedStatus) ? requestedStatus : "all"
+    });
+    return { items: result.items, pagination: createPaginationMeta(page, result.totalItems) };
+  }
+
+  async getAdminReturnTaskDetail(taskIdValue) {
+    const taskId = positiveId(taskIdValue);
+    if (!taskId) throw new AppError("Yêu cầu đổi trả không hợp lệ.", 422, "INVALID_RETURN_TASK_ID");
+    const task = await this.repository.getAdminReturnTaskDetail(taskId);
+    if (!task) throw new AppError("Không tìm thấy chặng vận chuyển đổi trả.", 404, "RETURN_TASK_NOT_FOUND");
+    return { task };
   }
 
   async getShipmentAdminDetail(shipmentId) {

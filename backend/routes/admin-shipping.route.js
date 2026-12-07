@@ -5,7 +5,7 @@ import { authenticate } from "../middleware/authentication.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
 import { authorizeRoles } from "../middleware/role.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
-import { validateAssignShipmentRequest, validateCreateShipperRequest, validateShipmentIdRequest, validateShippingListRequest, validateShipperListRequest, validateUpdateShipperRequest } from "../validators/admin-shipping.validator.js";
+import { validateAssignShipmentRequest, validateCreateShipperRequest, validateReturnTaskListRequest, validateShipmentIdRequest, validateShippingListRequest, validateShipperListRequest, validateUpdateShipperRequest } from "../validators/admin-shipping.validator.js";
 
 const router = Router(); const controller = new AdminShippingController();
 const staffRoles = [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF];
@@ -19,6 +19,8 @@ router.get("/shippers", view, validateRequest(validateShipperListRequest), contr
 router.post("/shippers", authorize({ roles: [AUTH_ROLES.ADMIN], permissions: [AUTH_PERMISSIONS.SHIPPER_MANAGE] }), validateRequest(validateCreateShipperRequest), controller.createShipper);
 router.patch("/shippers/:id", authorize({ roles: [AUTH_ROLES.ADMIN], permissions: [AUTH_PERMISSIONS.SHIPPER_MANAGE] }), validateRequest(validateUpdateShipperRequest), controller.updateShipper);
 router.get("/orders", view, validateRequest(validateShippingListRequest), controller.orders);
+router.get("/return-tasks", view, validateRequest(validateReturnTaskListRequest), controller.returnTasks);
+router.get("/return-tasks/:id", view, validateRequest(validateShipmentIdRequest), controller.returnTask);
 router.get("/shipments/:id", view, validateRequest(validateShipmentIdRequest), controller.shipment);
 router.post("/orders/:orderId/assign", manage, validateRequest(validateAssignShipmentRequest), controller.assign);
 router.post("/shipments/:id/reconcile-cod", admin, manage, validateRequest(validateShipmentIdRequest), controller.reconcileCod);
