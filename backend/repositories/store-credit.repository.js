@@ -1,9 +1,28 @@
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
+import { hasDatabaseColumn } from "../utils/schema-capability.util.js";
 
 const exec = (sql, params = [], connection = null) => (connection || databaseClient.getPool()).execute(sql, params);
 
 export class StoreCreditRepository {
+  async isSchemaAvailable(connection = null) {
+    const [rows] = await exec(
+      `SELECT table_name
+       FROM information_schema.tables
+       WHERE table_schema = DATABASE() AND table_name IN (?, ?)`,
+      ["customer_store_credit_wallets", "customer_store_credit_ledger"],
+      connection
+    );
+    const tableNames = new Set(rows.map((row) => String(row.table_name).toLowerCase()));
+    if (!tableNames.has("customer_store_credit_wallets") || !tableNames.has("customer_store_credit_ledger")) return false;
+
+    return hasDatabaseColumn(
+      (sql, params) => exec(sql, params, connection),
+      "orders",
+      "store_credit_applied_amount"
+    );
+  }
+
   async getBalance(userId, connection = null) {
     const [rows] = await exec("SELECT balance FROM customer_store_credit_wallets WHERE user_id = ? LIMIT 1", [userId], connection);
     return Number(rows[0]?.balance || 0);

@@ -385,6 +385,16 @@ export class CartService extends BaseService {
       const shippingFee = totals.shippingFee;
       const taxTotal = totals.taxTotal;
       const grandTotal = totals.grandTotal;
+      if (normalizedPayload.storeCreditAmount > 0 && this.storeCreditRepository?.isSchemaAvailable) {
+        const storeCreditReady = await this.storeCreditRepository.isSchemaAvailable(connection);
+        if (!storeCreditReady) {
+          throw new AppError(
+            "Thanh toán bằng số dư N&L tạm thời chưa khả dụng vì cơ sở dữ liệu cần được cập nhật.",
+            503,
+            "STORE_CREDIT_SCHEMA_UNAVAILABLE"
+          );
+        }
+      }
       const walletBalance = normalizedPayload.storeCreditAmount > 0
         ? await this.storeCreditRepository.lockBalance(userId, connection)
         : 0;

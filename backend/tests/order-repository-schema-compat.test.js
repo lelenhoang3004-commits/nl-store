@@ -3,6 +3,7 @@ import test from "node:test";
 import { OrderRepository } from "../repositories/order.repository.js";
 import { AdminOrderRepository } from "../repositories/admin-order.repository.js";
 import { CartRepository } from "../repositories/cart.repository.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 function createOrderClient({ hasStoreCreditColumn, order }) {
   const queries = [];
@@ -112,4 +113,27 @@ test("checkout rejects wallet payment clearly when its database column is unavai
     (error) => error.statusCode === 503 && error.code === "STORE_CREDIT_SCHEMA_UNAVAILABLE"
   );
   assert.equal(statements.length, 1);
+});
+
+test("wallet checkout readiness requires its tables and the order settlement column", async () => {
+  const repository = new StoreCreditRepository();
+  let includeTables = false;
+  let includeColumn = false;
+  const connection = {
+    async execute(sql) {
+      if (sql.includes("information_schema.tables")) {
+        return [includeTables ? [
+          { table_name: "customer_store_credit_wallets" },
+          { table_name: "customer_store_credit_ledger" }
+        ] : [], []];
+      }
+      return [includeColumn ? [{ exists: 1 }] : [], []];
+    }
+  };
+
+  assert.equal(await repository.isSchemaAvailable(connection), false);
+  includeTables = true;
+  assert.equal(await repository.isSchemaAvailable(connection), false);
+  includeColumn = true;
+  assert.equal(await repository.isSchemaAvailable(connection), true);
 });
