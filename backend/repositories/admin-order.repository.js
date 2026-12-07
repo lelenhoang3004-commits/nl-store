@@ -19,7 +19,7 @@ const SORT_COLUMNS = Object.freeze({
 const ORDER_COLUMNS = `
   id, order_code, customer_id, customer_name, customer_email, customer_phone,
   shipping_address, status, payment_status, payment_method, subtotal,
-  discount_total, shipping_fee, tax_total, grand_total, paid_amount, note,
+  discount_total, shipping_fee, tax_total, grand_total, paid_amount, store_credit_applied_amount, note,
   created_at, updated_at
 `;
 

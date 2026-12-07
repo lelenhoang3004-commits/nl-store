@@ -36,6 +36,7 @@ const ORDER_COLUMNS = `
   tax_total,
   grand_total,
   paid_amount,
+  store_credit_applied_amount,
   note,
   created_at,
   updated_at
@@ -257,15 +258,15 @@ export class OrderRepository extends BaseRepository {
   }
 
 
-  async cancelOrder(orderId, { paymentStatus = "failed" } = {}, connection = null) {
+  async cancelOrder(orderId, { paymentStatus = "failed", forcePaymentStatus = false } = {}, connection = null) {
     const startedAt = Date.now();
     const [result] = await this.execute(
       `UPDATE orders
       SET status = ?,
-        payment_status = CASE WHEN payment_status IN ('paid', 'refunded') THEN payment_status ELSE ? END,
+        payment_status = CASE WHEN ? = 1 THEN ? WHEN payment_status IN ('paid', 'refunded') THEN payment_status ELSE ? END,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL AND status <> 'cancelled'`,
-      [ORDER_STATUS_CANCELLED, paymentStatus, orderId],
+      [ORDER_STATUS_CANCELLED, forcePaymentStatus ? 1 : 0, paymentStatus, paymentStatus, orderId],
       connection
     );
 

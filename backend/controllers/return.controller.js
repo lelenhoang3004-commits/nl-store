@@ -7,6 +7,7 @@ export class ReturnController extends BaseController {
   eligibility = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerEligibility(req.params.orderId, req.user.id), "Return eligibility loaded."));
   customerList = asyncHandler(async (req, res) => this.sendSuccess(res, { requests: await this.service.customerList(req.params.orderId, req.user.id) }, "Return requests loaded."));
   customerRequests = asyncHandler(async (req, res) => this.sendSuccess(res, { requests: await this.service.customerRequests(req.user.id) }, "Return requests loaded."));
+  customerStoreCredit = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerStoreCredit(req.user.id), "Store credit loaded."));
   customerDetail = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.customerDetail(req.params.requestId, req.user.id) }, "Return request loaded."));
   catalog = asyncHandler(async (req, res) => this.sendSuccess(res, { items: await this.service.exchangeCatalog(req.query) }, "Exchange catalog loaded."));
   create = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.createRequest(req.user.id, req.body, req.files || []) }, "Return request submitted.", 201));
@@ -20,6 +21,7 @@ export class ReturnController extends BaseController {
   decide = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.decide(req.params.requestId, req.body, req.user), "Return request reviewed."));
   assignPickup = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.assignPickup(req.params.requestId, req.body, req.user), "Return pickup assigned."));
   inspect = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.inspectReturn(req.params.requestId, req.body, req.user), "Returned items inspected."));
+  confirmExchangePayment = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.confirmExchangePayment(req.params.requestId, req.body, req.user), "Exchange difference payment confirmed."));
   prepareRefund = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.prepareRefund(req.params.requestId, req.body, req.user), "Refund prepared; payment is not yet confirmed.", 201));
   completeRefund = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.completeRefund(req.params.refundId, req.body, req.user, req.file), "Refund payment confirmed."));
   assignExchangeDelivery = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.assignExchangeDelivery(req.params.requestId, req.body, req.user), "Replacement delivery assigned."));

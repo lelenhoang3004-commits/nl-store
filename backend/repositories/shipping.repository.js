@@ -229,7 +229,7 @@ export class ShippingRepository extends BaseRepository {
   async findOrderForUpdate(orderId, connection) {
     const [rows] = await connection.execute(
       `SELECT id, order_code, customer_id, customer_name, customer_phone, shipping_address, status,
-        payment_status, payment_method, grand_total, paid_amount FROM orders WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, [orderId]
+        payment_status, payment_method, grand_total, paid_amount, store_credit_applied_amount FROM orders WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE`, [orderId]
     );
     return rows[0] || null;
   }
@@ -328,7 +328,7 @@ export class ShippingRepository extends BaseRepository {
     const [rows] = await connection.execute(
       `SELECT sh.*, o.order_code, o.customer_id, o.customer_name, o.customer_phone, o.customer_email,
         o.shipping_address, o.status AS order_status, o.payment_status, o.payment_method,
-        o.grand_total, o.paid_amount
+        o.grand_total, o.paid_amount, o.store_credit_applied_amount
        FROM shipments sh JOIN orders o ON o.id = sh.order_id
        WHERE sh.id = ? AND o.deleted_at IS NULL LIMIT 1 FOR UPDATE`, [shipmentId]
     );

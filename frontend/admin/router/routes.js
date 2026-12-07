@@ -61,7 +61,7 @@ const pages = {
   products: lazyRoute(() => import("../products/products.js?v=20261205-product-tryon-v5"), "createProductsPage", "initProductsPage"),
   sizeCharts: lazyRoute(() => import("../size-charts/size-charts.js?v=20261206-size-assistant-v1"), "createSizeChartsPage", "initSizeChartsPage"),
   reviews: lazyRoute(() => import("../reviews/reviews.js?v=20261203-rating-trim-v1"), "createReviewsPage", "initReviewsPage"),
-  returns: lazyRoute(() => import("../returns/returns.js?v=20261207-area-shipper-v1"), "createReturnsPage", "initReturnsPage"),
+  returns: lazyRoute(() => import("../returns/returns.js?v=20261207-exchange-settlement-v1"), "createReturnsPage", "initReturnsPage"),
   users: lazyRoute(() => import("../users/users.js?v=20261204-permission-labels-vi-v1"), "createUsersPage", "initUsersPage"),
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),

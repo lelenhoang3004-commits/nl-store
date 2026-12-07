@@ -35,6 +35,13 @@ export function validateReturnInspection({ body = {} }) {
   return createValidationResult(errors);
 }
 
+export function validateExchangePaymentConfirmation({ body = {} }) {
+  const errors = [];
+  const reference = String(body.reference || "").trim();
+  if (reference.length < 4 || reference.length > 120) errors.push(error("reference", "A payment reference between 4 and 120 characters is required."));
+  return createValidationResult(errors);
+}
+
 export function validateRefundPrepare({ body = {} }) {
   const errors = [];
   if (!Number.isFinite(Number(body.amount)) || Number(body.amount) <= 0) errors.push(error("amount", "Refund amount must be greater than zero."));

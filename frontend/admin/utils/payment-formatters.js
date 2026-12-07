@@ -10,6 +10,7 @@ export const PAYMENT_METHOD_LABELS = Object.freeze({
   momo_personal_qr: "Ví điện tử MoMo",
   credit_card: "Thẻ tín dụng",
   credit_card_demo: "Thẻ tín dụng (mô phỏng)",
+  store_credit: "Số dư N&L Store",
   vnpay: "Thanh toán qua VNPAY"
 });
 
@@ -96,6 +97,7 @@ const PAYMENT_PROVIDER_LABELS = Object.freeze({
   momo: "Ví điện tử MoMo",
   momo_personal_qr: "Ví điện tử MoMo",
   credit_card: "Thẻ tín dụng",
+  store_credit: "Số dư N&L Store",
   vnpay: "VNPAY",
   paypal: "PayPal",
   stripe: "Stripe"

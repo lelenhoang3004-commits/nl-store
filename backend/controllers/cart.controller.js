@@ -24,6 +24,10 @@ export class CartController extends BaseController {
     }, "Cart retrieved successfully.");
   });
 
+  storeCredit = asyncHandler(async (request, response) => {
+    return this.sendSuccess(response, await this.service.getStoreCreditBalance(request.user.id), "Store credit balance loaded.");
+  });
+
   addItem = asyncHandler(async (request, response) => {
     const cart = await this.service.addItem(request.user.id, request.body);
 

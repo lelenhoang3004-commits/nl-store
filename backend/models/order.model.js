@@ -23,6 +23,7 @@ export class Order extends BaseModel {
     this.taxTotal = Number(attributes.taxTotal || attributes.tax_total || 0);
     this.grandTotal = Number(attributes.grandTotal || attributes.grand_total || 0);
     this.paidAmount = Number(attributes.paidAmount || attributes.paid_amount || 0);
+    this.storeCreditAppliedAmount = Number(attributes.storeCreditAppliedAmount || attributes.store_credit_applied_amount || 0);
     this.note = attributes.note || "";
     this.items = attributes.items || [];
     this.history = attributes.history || [];
@@ -49,6 +50,7 @@ export class Order extends BaseModel {
       taxTotal: this.taxTotal,
       grandTotal: this.grandTotal,
       paidAmount: this.paidAmount,
+      storeCreditAppliedAmount: this.storeCreditAppliedAmount,
       note: this.note,
       items: this.items,
       history: this.history,

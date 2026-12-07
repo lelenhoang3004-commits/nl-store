@@ -17,6 +17,11 @@ export class ReturnRepository {
     return rows[0] || null;
   }
 
+  async getCustomerStoreCreditBalance(customerId) {
+    const [rows] = await exec("SELECT balance FROM customer_store_credit_wallets WHERE user_id = ? LIMIT 1", [customerId]);
+    return Number(rows[0]?.balance || 0);
+  }
+
   async listCustomerOrderItems(orderId, customerId, connection = null) {
     const [rows] = await exec(`SELECT od.id AS order_detail_id, od.product_id, od.product_name, od.product_sku,
         od.product_image_url, od.variant_id, od.size, od.color, od.quantity, od.unit_price, od.total_price,
@@ -37,23 +42,23 @@ export class ReturnRepository {
 
   async listExchangeCatalog(search, limit = 30) {
     const term = `%${search}%`;
-    const [products] = await exec(`SELECT p.id, p.name, p.sku, p.thumbnail_url, p.stock,
+    const [products] = await exec(`SELECT p.id, p.name, p.sku, p.thumbnail_url, p.stock, p.price, p.sale_price,
         EXISTS(SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id AND pv.deleted_at IS NULL) AS has_variants
       FROM products p WHERE p.deleted_at IS NULL AND p.status = 'active' AND p.name LIKE ?
       ORDER BY p.name ASC LIMIT ${Math.min(Math.max(Number(limit) || 30, 1), 50)}`, [term]);
     const results = [];
     for (const product of products) {
       if (Number(product.has_variants)) {
-        const [variants] = await exec(`SELECT id, sku, size, color, stock FROM product_variants
+        const [variants] = await exec(`SELECT id, sku, size, color, stock, price, sale_price FROM product_variants
           WHERE product_id = ? AND deleted_at IS NULL AND status = 'active' AND stock > 0 ORDER BY size, color, id LIMIT 100`, [product.id]);
         for (const variant of variants) results.push({
           productId: Number(product.id), productName: product.name, productSku: variant.sku || product.sku,
           productImageUrl: product.thumbnail_url || null, variantId: Number(variant.id), size: variant.size || null,
-          color: variant.color || null, stock: Number(variant.stock || 0)
+          color: variant.color || null, stock: Number(variant.stock || 0), price: effectivePrice(variant, product)
         });
       } else if (Number(product.stock) > 0) results.push({
         productId: Number(product.id), productName: product.name, productSku: product.sku,
-        productImageUrl: product.thumbnail_url || null, variantId: null, size: null, color: null, stock: Number(product.stock || 0)
+        productImageUrl: product.thumbnail_url || null, variantId: null, size: null, color: null, stock: Number(product.stock || 0), price: effectivePrice(product)
       });
     }
     return results.slice(0, 60);
@@ -66,9 +71,14 @@ export class ReturnRepository {
 
   async insertRequest(payload, connection) {
     const [result] = await exec(`INSERT INTO return_requests
-      (request_code, order_id, customer_id, request_type, status, reason_code, customer_note, customer_request_key)
-      VALUES (?, ?, ?, ?, 'requested', ?, ?, ?)`,
-    [payload.requestCode, payload.orderId, payload.customerId, payload.requestType, payload.reasonCode, payload.customerNote, payload.requestKey], connection);
+      (request_code, order_id, customer_id, request_type, status, reason_code, customer_note, customer_request_key,
+       exchange_due_amount, exchange_surplus_amount, exchange_payment_status, exchange_payment_method,
+       exchange_surplus_method, exchange_surplus_details, exchange_surplus_status)
+      VALUES (?, ?, ?, ?, 'requested', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [payload.requestCode, payload.orderId, payload.customerId, payload.requestType, payload.reasonCode, payload.customerNote, payload.requestKey,
+      payload.exchangeDueAmount || 0, payload.exchangeSurplusAmount || 0, payload.exchangePaymentStatus || "not_required",
+      payload.exchangePaymentMethod || null, payload.exchangeSurplusMethod || null,
+      payload.exchangeSurplusDetails ? JSON.stringify(payload.exchangeSurplusDetails) : null, payload.exchangeSurplusStatus || "not_required"], connection);
     return Number(result.insertId);
   }
 
@@ -76,12 +86,12 @@ export class ReturnRepository {
     const [result] = await exec(`INSERT INTO return_request_items
       (request_id, order_detail_id, product_id, product_name_snapshot, sku_snapshot, size_snapshot, color_snapshot,
        quantity_requested, replacement_product_id, replacement_variant_id, replacement_name_snapshot,
-       replacement_sku_snapshot, replacement_size_snapshot, replacement_color_snapshot)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       replacement_sku_snapshot, replacement_size_snapshot, replacement_color_snapshot, replacement_unit_price_snapshot)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [requestId, item.orderDetailId, item.productId, item.productName, item.productSku, item.size, item.color,
       item.quantity, item.replacement?.productId || null, item.replacement?.variantId || null,
       item.replacement?.productName || null, item.replacement?.productSku || null,
-      item.replacement?.size || null, item.replacement?.color || null], connection);
+      item.replacement?.size || null, item.replacement?.color || null, item.replacement?.unitPrice || null], connection);
     return Number(result.insertId);
   }
 
@@ -151,21 +161,23 @@ export class ReturnRepository {
 
   async getCustomerRequestList(orderId, customerId) {
     const [rows] = await exec(`SELECT r.id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
-        r.received_at, r.inspected_at, r.resolved_at,
+        r.received_at, r.inspected_at, r.resolved_at, r.exchange_due_amount, r.exchange_surplus_amount,
+        r.exchange_payment_status, r.exchange_surplus_method, r.exchange_surplus_status,
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
       WHERE r.order_id = ? AND r.customer_id = ? AND o.customer_id = ? ORDER BY r.created_at DESC, r.id DESC`, [orderId, customerId, customerId]);
-    return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0) }));
+    return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
   }
 
   async getCustomerRequests(customerId) {
     const [rows] = await exec(`SELECT r.id, r.order_id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
-        r.received_at, r.inspected_at, r.resolved_at,
+        r.received_at, r.inspected_at, r.resolved_at, r.exchange_due_amount, r.exchange_surplus_amount,
+        r.exchange_payment_status, r.exchange_surplus_method, r.exchange_surplus_status,
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
       WHERE r.customer_id = ? AND o.customer_id = ? AND o.deleted_at IS NULL
       ORDER BY r.created_at DESC, r.id DESC`, [customerId, customerId]);
-    return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0) }));
+    return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
   }
 
   async listAdmin({ page, limit, search, status, requestType }) {
@@ -218,6 +230,22 @@ export class ReturnRepository {
 
   async updateInspection(itemId, received, restockable, connection) {
     await exec("UPDATE return_request_items SET quantity_received = ?, quantity_restockable = ? WHERE id = ?", [received, restockable, itemId], connection);
+  }
+
+  async updateExchangeSettlement(requestId, { dueAmount, surplusAmount, paymentStatus, surplusStatus }, connection) {
+    await exec(`UPDATE return_requests SET exchange_due_amount = ?, exchange_surplus_amount = ?,
+      exchange_payment_status = ?, exchange_surplus_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    [dueAmount, surplusAmount, paymentStatus, surplusStatus, requestId], connection);
+  }
+
+  async confirmExchangePayment(requestId, { reference, actorId }, connection) {
+    await exec(`UPDATE return_requests SET exchange_payment_status = 'paid', exchange_payment_reference = ?,
+      exchange_payment_confirmed_by = ?, exchange_payment_confirmed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?`, [reference, actorId, requestId], connection);
+  }
+
+  async updateExchangeSurplusStatus(requestId, status, connection) {
+    await exec("UPDATE return_requests SET exchange_surplus_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [status, requestId], connection);
   }
 
   async getActiveShipper(shipperId, connection) {
@@ -306,7 +334,8 @@ export class ReturnRepository {
   }
 
   async getRequestItemsForUpdate(requestId, connection) {
-    const [rows] = await exec(`SELECT ri.*, od.order_id, od.variant_id AS original_variant_id, od.size, od.color
+    const [rows] = await exec(`SELECT ri.*, od.order_id, od.unit_price, od.total_price, od.quantity AS order_quantity,
+        od.variant_id AS original_variant_id, od.size, od.color
       FROM return_request_items ri JOIN order_details od ON od.id = ri.order_detail_id
       WHERE ri.request_id = ? ORDER BY ri.id FOR UPDATE`, [requestId], connection);
     return rows;
@@ -331,7 +360,8 @@ export class ReturnRepository {
   }
 
   async findRefundForUpdate(refundId, connection) {
-    const [rows] = await exec(`SELECT rf.*, r.order_id, r.status AS request_status, o.payment_status, o.paid_amount
+    const [rows] = await exec(`SELECT rf.*, r.order_id, r.status AS request_status, r.request_type, r.exchange_surplus_status,
+        o.payment_status, o.paid_amount
       FROM return_refunds rf JOIN return_requests r ON r.id = rf.request_id JOIN orders o ON o.id = r.order_id
       WHERE rf.id = ? LIMIT 1 FOR UPDATE`, [refundId], connection);
     return rows[0] || null;
@@ -384,6 +414,7 @@ function mapRequestItem(row) {
     replacementVariantId: row.replacement_variant_id ? Number(row.replacement_variant_id) : null,
     replacementName: row.replacement_name_snapshot || null, replacementSku: row.replacement_sku_snapshot || null,
     replacementSize: row.replacement_size_snapshot || null, replacementColor: row.replacement_color_snapshot || null,
+    replacementUnitPrice: Number(row.replacement_unit_price_snapshot || 0),
     originalVariantId: row.original_variant_id || null, imageUrl: row.original_image || null
   };
 }
@@ -401,3 +432,11 @@ function mapRefund(row) {
 }
 
 function parseJson(value) { if (!value) return null; if (typeof value === "object") return value; try { return JSON.parse(value); } catch { return null; } }
+
+function effectivePrice(row, product = null) {
+  const sale = Number(row?.sale_price || 0);
+  const price = Number(row?.price || 0);
+  const productSale = Number(product?.sale_price || 0);
+  const productPrice = Number(product?.price || 0);
+  return sale > 0 ? sale : price > 0 ? price : productSale > 0 ? productSale : productPrice;
+}

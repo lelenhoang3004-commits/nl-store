@@ -17,6 +17,7 @@ import { normalizeOptionalString } from "../utils/string.util.js";
 import { createIdempotencyRequestHash, isCheckoutIdempotencyEnabled, isDuplicateKeyError, requireIdempotencyKey } from "../utils/idempotency.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
 import { RewardsService } from "./rewards.service.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 const ORDER_STATUS = Object.freeze({
   PENDING: "pending",
@@ -59,7 +60,7 @@ const STATUS_TRANSITIONS = Object.freeze({
 });
 
 export class OrderService extends BaseService {
-  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null) {
+  constructor(repository = new OrderRepository(), transactionRunner = withTransaction, idempotencyRepository = new IdempotencyRepository(), idempotencyEnabled = isCheckoutIdempotencyEnabled(), inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null, storeCreditRepository = null) {
     super(repository);
     this.transactionRunner = transactionRunner;
     this.idempotencyRepository = idempotencyRepository;
@@ -68,6 +69,7 @@ export class OrderService extends BaseService {
     this.shippingRepository = shippingRepository || (repository instanceof OrderRepository ? new ShippingRepository() : null);
     this.flashSaleService = flashSaleService || (repository instanceof OrderRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
     this.rewardsService = rewardsService || (repository instanceof OrderRepository ? new RewardsService() : null);
+    this.storeCreditRepository = storeCreditRepository || (repository instanceof OrderRepository ? new StoreCreditRepository() : null);
     this.auditRepository = repository instanceof OrderRepository ? auditLogRepository : null;
   }
 
@@ -270,7 +272,9 @@ export class OrderService extends BaseService {
         const isPaid = ["paid", "success", "completed", "succeeded", "thanh toán thành công", "đã thanh toán"].includes(normalizedPaymentStatus);
         const transactions = await this.repository.findTransactionsByOrderId(id, connection);
         const hasSuccessfulPayment = transactions.some((transaction) => ["paid", "success", "completed", "succeeded"].includes(String(transaction.status || "").toLowerCase()));
-        if (isPaid || hasSuccessfulPayment) {
+        const paidEntirelyWithStoreCredit = String(order.paymentMethod || "").toLowerCase() === "store_credit"
+          && Number(order.storeCreditAppliedAmount || 0) >= Number(order.grandTotal || 0) - 0.009;
+        if (!paidEntirelyWithStoreCredit && (isPaid || hasSuccessfulPayment)) {
           throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
         }
 
@@ -312,11 +316,23 @@ export class OrderService extends BaseService {
           await this.inventoryRepository?.recordCancellationMovements?.(items, customerId, connection);
         }
 
-        const cancelled = await this.repository.cancelOrder(id, { paymentStatus: PAYMENT_STATUS.FAILED }, connection);
+        const cancelled = await this.repository.cancelOrder(id, {
+          paymentStatus: PAYMENT_STATUS.FAILED,
+          forcePaymentStatus: paidEntirelyWithStoreCredit
+        }, connection);
         if (!cancelled) {
           throw new AppError("This order can no longer be cancelled.", 409, "ORDER_CANNOT_BE_CANCELLED", {
             currentStatus: order.status
           });
+        }
+
+        if (Number(order.storeCreditAppliedAmount || 0) > 0) {
+          await this.storeCreditRepository?.applyDelta({
+            userId: Number(order.customerId), amountDelta: Number(order.storeCreditAppliedAmount),
+            sourceType: "order_cancellation", sourceId: Number(order.id),
+            idempotencyKey: `order:${order.id}:store-credit-reversal`,
+            note: `Hoàn số dư N&L đã dùng cho đơn ${order.orderCode || order.id} bị hủy.`, actorId: customerId
+          }, connection);
         }
 
         try {

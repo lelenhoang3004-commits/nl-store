@@ -35,7 +35,7 @@ async function loadPanel(order, panel) {
     const requests = listResponse?.data?.requests || [];
     panel.__eligibility = eligibility;
     const available = eligibility.items?.some((item) => Number(item.eligibleQuantity) > 0);
-    content.innerHTML = `${eligibility.eligible && available ? '<button type="button" class="customer-return-start" data-return-start><i class="fa-solid fa-arrow-rotate-left"></i> Tạo yêu cầu đổi trả</button>' : `<p class="customer-return-muted">${!eligibility.eligible ? "Đơn đã hết thời hạn đổi trả 7 ngày hoặc chưa đủ điều kiện." : "Các sản phẩm trong đơn đã được gửi yêu cầu đổi trả."}</p>`}${requests.length ? `<div class="customer-return-request-list">${requests.map((request) => `<article><div><strong>${escapeHtml(request.requestCode)}</strong><span class="customer-return-status is-${escapeHtml(request.status)}">${escapeHtml(STATUS[request.status] || request.status)}</span></div><small>${request.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"} · ${escapeHtml(REASONS[request.reasonCode] || request.reasonCode)}${Number(request.refundedAmount) > 0 ? ` · Đã hoàn ${formatCurrency(request.refundedAmount)}` : ""}</small><button type="button" data-return-track="${request.id}">Theo dõi tiến trình <i class="fa-solid fa-chevron-right"></i></button></article>`).join("")}</div>` : ""}`;
+  content.innerHTML = `${eligibility.eligible && available ? '<button type="button" class="customer-return-start" data-return-start><i class="fa-solid fa-arrow-rotate-left"></i> Tạo yêu cầu đổi trả</button>' : `<p class="customer-return-muted">${!eligibility.eligible ? "Đơn đã hết thời hạn đổi trả 7 ngày hoặc chưa đủ điều kiện." : "Các sản phẩm trong đơn đã được gửi yêu cầu đổi trả."}</p>`}${requests.length ? `<div class="customer-return-request-list">${requests.map((request) => `<article><div><strong>${escapeHtml(request.requestCode)}</strong><span class="customer-return-status is-${escapeHtml(request.status)}">${escapeHtml(STATUS[request.status] || request.status)}</span></div><small>${request.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"} · ${escapeHtml(REASONS[request.reasonCode] || request.reasonCode)}${Number(request.refundedAmount) > 0 ? ` · Đã hoàn ${formatCurrency(request.refundedAmount)}` : ""}${Number(request.exchangeDueAmount) > 0 ? ` · Cần trả thêm ${formatCurrency(request.exchangeDueAmount)}` : ""}${Number(request.exchangeSurplusAmount) > 0 ? ` · Dư ${formatCurrency(request.exchangeSurplusAmount)} (${escapeHtml(exchangeSurplusStatusLabel(request.exchangeSurplusStatus))})` : ""}</small><button type="button" data-return-track="${request.id}">Theo dõi tiến trình <i class="fa-solid fa-chevron-right"></i></button></article>`).join("")}</div>` : ""}`;
   } catch (error) {
     if (!panel.isConnected) return;
     content.innerHTML = `<p class="customer-return-error">${escapeHtml(error.message || "Chưa thể tải thông tin đổi trả.")}</p>`;
@@ -55,15 +55,106 @@ async function openCreateModal(orderId, eligibility = {}, panel) {
   overlay.querySelectorAll("[data-return-close]").forEach((button) => button.addEventListener("click", closeModal));
   const form = overlay.querySelector("[data-return-create-form]");
   const typeSelect = form.elements.requestType;
-  typeSelect.addEventListener("change", () => { overlay.querySelector("[data-return-exchange]").hidden = typeSelect.value !== "exchange"; });
+  attachExchangeSettlementControls(overlay, eligibility);
+  typeSelect.addEventListener("change", () => {
+    overlay.querySelector("[data-return-exchange]").hidden = typeSelect.value !== "exchange";
+    updateExchangeSettlementPreview(overlay, eligibility);
+  });
   form.querySelectorAll("[data-return-item]").forEach((checkbox) => checkbox.addEventListener("change", () => {
     const quantity = form.querySelector(`[data-return-quantity="${checkbox.dataset.returnItem}"]`);
     quantity.disabled = !checkbox.checked;
     if (typeSelect.value === "exchange" && checkbox.checked) form.querySelectorAll("[data-return-item]").forEach((other) => { if (other !== checkbox) { other.checked = false; form.querySelector(`[data-return-quantity="${other.dataset.returnItem}"]`).disabled = true; } });
+    updateExchangeSettlementPreview(overlay, eligibility);
   }));
+  form.querySelectorAll("[data-return-quantity]").forEach((input) => input.addEventListener("input", () => updateExchangeSettlementPreview(overlay, eligibility)));
+  form.elements.replacementOption.addEventListener("change", () => updateExchangeSettlementPreview(overlay, eligibility));
+  form.elements.exchangeSurplusMethod.addEventListener("change", () => syncExchangeSurplusDetails(overlay));
   overlay.querySelector("[data-return-catalog-load]").addEventListener("click", () => void searchCatalog(overlay));
   overlay.querySelector("[data-return-catalog-search]").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); void searchCatalog(overlay); } });
   form.addEventListener("submit", (event) => void submitReturnRequest(event, orderId, eligibility, panel));
+}
+
+function attachExchangeSettlementControls(overlay, eligibility) {
+  const exchange = overlay.querySelector("[data-return-exchange]");
+  exchange.insertAdjacentHTML("beforeend", `<section class="customer-return-settlement" data-exchange-settlement>
+    <div class="customer-return-settlement-heading"><span><i class="fa-solid fa-scale-balanced"></i></span><div><strong>Đối chiếu giá trị đổi</strong><small>Hệ thống tự tính theo giá đơn hàng và sản phẩm thay thế.</small></div></div>
+    <div class="customer-return-settlement-result" data-exchange-settlement-result><span>Chọn sản phẩm và mẫu muốn đổi để xem chênh lệch.</span></div>
+    <div class="customer-return-settlement-choice" data-exchange-due-row hidden><label class="customer-return-field">Cách thanh toán thêm<select name="exchangePaymentMethod" disabled><option value="">Chọn phương thức</option><option value="bank_transfer">Chuyển khoản ngân hàng</option><option value="momo">MoMo</option></select></label><small>Đơn hàng đổi chỉ được giao sau khi cửa hàng xác nhận khoản chênh lệch.</small></div>
+    <div class="customer-return-settlement-choice" data-exchange-surplus-row hidden><label class="customer-return-field">Nhận lại phần tiền thừa<select name="exchangeSurplusMethod" disabled><option value="">Chọn cách nhận</option><option value="bank_transfer">Chuyển khoản ngân hàng</option><option value="momo">MoMo</option>${isCreditCardPayment(eligibility.paymentMethod) ? '<option value="credit_card">Hoàn về thẻ tín dụng đã thanh toán</option>' : ""}<option value="store_credit">Số dư N&amp;L · dùng cho đơn sau</option></select></label>
+      <div class="customer-return-payout-details" data-surplus-bank hidden><label class="customer-return-field">Tên chủ tài khoản<input type="text" maxlength="120" data-payout-account-name placeholder="Nguyễn Văn A" disabled></label><label class="customer-return-field">Ngân hàng<input type="text" maxlength="120" data-payout-bank-name placeholder="Tên ngân hàng" disabled></label><label class="customer-return-field">Số tài khoản<input type="text" inputmode="numeric" maxlength="40" data-payout-account-number placeholder="Số tài khoản nhận tiền" disabled></label></div>
+      <div class="customer-return-payout-details" data-surplus-momo hidden><label class="customer-return-field">Số điện thoại MoMo<input type="tel" inputmode="tel" maxlength="20" data-payout-momo-phone placeholder="09xx xxx xxx" disabled></label></div>
+      <p class="customer-return-payout-note" data-surplus-wallet hidden><i class="fa-solid fa-wallet"></i> Tiền thừa sẽ được cộng vào số dư N&amp;L sau khi giao hàng đổi thành công; số dư này dùng trực tiếp khi thanh toán đơn tiếp theo.</p>
+      <p class="customer-return-payout-note" data-surplus-card hidden><i class="fa-solid fa-credit-card"></i> Cửa hàng sẽ hoàn khoản chênh lệch về phương thức thẻ đã dùng cho đơn gốc.</p>
+    </div>
+  </section>`);
+  updateExchangeSettlementPreview(overlay, eligibility);
+}
+
+function updateExchangeSettlementPreview(overlay, eligibility) {
+  const form = overlay.querySelector("[data-return-create-form]");
+  const active = form?.elements.requestType.value === "exchange";
+  const checked = form?.querySelector("[data-return-item]:checked");
+  const replacement = form?.elements.replacementOption;
+  const option = replacement?.selectedOptions?.[0];
+  const result = overlay.querySelector("[data-exchange-settlement-result]");
+  const dueRow = overlay.querySelector("[data-exchange-due-row]");
+  const surplusRow = overlay.querySelector("[data-exchange-surplus-row]");
+  const dueSelect = form?.elements.exchangePaymentMethod;
+  const surplusSelect = form?.elements.exchangeSurplusMethod;
+  if (!active || !checked || !option?.dataset.price) {
+    result.innerHTML = '<span>Chọn sản phẩm và mẫu muốn đổi để xem chênh lệch.</span>';
+    dueRow.hidden = true; surplusRow.hidden = true;
+    dueSelect.disabled = true; dueSelect.required = false;
+    surplusSelect.disabled = true; surplusSelect.required = false;
+    syncExchangeSurplusDetails(overlay);
+    return;
+  }
+  const original = eligibility.items.find((item) => Number(item.orderDetailId) === Number(checked.dataset.returnItem));
+  const quantity = Math.max(1, Number(form.querySelector(`[data-return-quantity="${checked.dataset.returnItem}"]`).value) || 1);
+  const subtotal = Number(eligibility.subtotal || 0);
+  const factor = subtotal > 0 ? Math.max(0, (Number(eligibility.grandTotal || 0) - Number(eligibility.shippingFee || 0)) / subtotal) : 1;
+  const originalAmount = Math.round(Number(original?.unitPrice || 0) * quantity * factor);
+  const replacementAmount = Math.round(Number(option.dataset.price || 0) * quantity);
+  const difference = replacementAmount - originalAmount;
+  result.innerHTML = `<div><span>Giá trị sản phẩm cũ</span><strong>${formatCurrency(originalAmount)}</strong></div><i class="fa-solid fa-arrow-right-long" aria-hidden="true"></i><div><span>Giá trị sản phẩm đổi</span><strong>${formatCurrency(replacementAmount)}</strong></div><b class="${difference > 0 ? "is-due" : difference < 0 ? "is-surplus" : "is-even"}">${difference > 0 ? `Cần thanh toán thêm ${formatCurrency(difference)}` : difference < 0 ? `Bạn được nhận lại ${formatCurrency(Math.abs(difference))}` : "Hai sản phẩm có giá trị tương đương"}</b>`;
+  dueRow.hidden = difference <= 0;
+  surplusRow.hidden = difference >= 0;
+  dueSelect.disabled = difference <= 0;
+  dueSelect.required = difference > 0;
+  surplusSelect.disabled = difference >= 0;
+  surplusSelect.required = difference < 0;
+  if (difference <= 0) dueSelect.value = "";
+  if (difference >= 0) surplusSelect.value = "";
+  syncExchangeSurplusDetails(overlay);
+}
+
+function syncExchangeSurplusDetails(overlay) {
+  const method = overlay.querySelector("[name='exchangeSurplusMethod']")?.value || "";
+  const panels = [
+    ["[data-surplus-bank]", method === "bank_transfer", ["[data-payout-account-name]", "[data-payout-bank-name]", "[data-payout-account-number]"]],
+    ["[data-surplus-momo]", method === "momo", ["[data-payout-momo-phone]"]],
+    ["[data-surplus-wallet]", method === "store_credit", []],
+    ["[data-surplus-card]", method === "credit_card", []]
+  ];
+  for (const [selector, visible, fields] of panels) {
+    const panel = overlay.querySelector(selector);
+    if (!panel) continue;
+    panel.hidden = !visible;
+    for (const fieldSelector of fields) {
+      const field = panel.querySelector(fieldSelector);
+      if (field) { field.disabled = !visible; field.required = visible; }
+    }
+  }
+}
+
+function bodyPayoutDetails(form, body) {
+  if (form.elements.exchangeSurplusMethod?.disabled) return;
+  const method = form.elements.exchangeSurplusMethod?.value;
+  if (!method) return;
+  const details = method === "bank_transfer"
+    ? { accountName: form.querySelector("[data-payout-account-name]")?.value || "", bankName: form.querySelector("[data-payout-bank-name]")?.value || "", accountNumber: form.querySelector("[data-payout-account-number]")?.value || "" }
+    : method === "momo" ? { momoPhone: form.querySelector("[data-payout-momo-phone]")?.value || "" } : {};
+  body.set("exchangeSurplusDetails", JSON.stringify(details));
 }
 
 async function searchCatalog(overlay) {
@@ -76,7 +167,7 @@ async function searchCatalog(overlay) {
   try {
     const response = await customerApi(`/returns/catalog?search=${encodeURIComponent(term)}`, { routeScoped: false });
     const items = response?.data?.items || [];
-    select.innerHTML = `<option value="">${items.length ? "Chọn sản phẩm, size, màu" : "Không có sản phẩm phù hợp"}</option>${items.map((item, index) => `<option value="${index}" data-product-id="${item.productId}" data-variant-id="${item.variantId || ""}">${escapeHtml([item.productName, item.size, item.color].filter(Boolean).join(" · "))} · Còn ${Number(item.stock)}</option>`).join("")}`;
+    select.innerHTML = `<option value="">${items.length ? "Chọn sản phẩm, size, màu" : "Không có sản phẩm phù hợp"}</option>${items.map((item, index) => `<option value="${index}" data-product-id="${item.productId}" data-variant-id="${item.variantId || ""}" data-price="${Number(item.price || 0)}">${escapeHtml([item.productName, item.size, item.color].filter(Boolean).join(" · "))} · ${formatCurrency(item.price)} · Còn ${Number(item.stock)}</option>`).join("")}`;
     select.disabled = !items.length;
     select._returnOptions = items;
     message.textContent = items.length ? `${items.length} lựa chọn đang còn hàng.` : "Thử từ khóa khác hoặc sản phẩm khác.";
@@ -107,6 +198,7 @@ async function submitReturnRequest(event, orderId, eligibility, panel) {
   }
   if (!form.elements.reasonCode.value) { errorNode.textContent = "Chọn lý do đổi trả."; return; }
   const body = new FormData(form);
+  bodyPayoutDetails(form, body);
   body.set("orderId", String(orderId)); body.set("requestType", type); body.set("items", JSON.stringify(items));
   body.set("requestKey", globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   button.disabled = true; button.setAttribute("aria-busy", "true");
@@ -128,11 +220,43 @@ async function openRequestDetail(requestId) {
     const response = await customerApi(`/returns/${encodeURIComponent(requestId)}`, { routeScoped: false });
     const request = response?.data?.request;
     if (!request || !overlay.isConnected) return;
-    overlay.querySelector("[data-return-detail-content]").innerHTML = `<div class="customer-return-detail-code"><strong>${escapeHtml(request.requestCode)}</strong><span class="customer-return-status is-${escapeHtml(request.status)}">${escapeHtml(STATUS[request.status] || request.status)}</span></div><p class="customer-return-detail-subtitle">${request.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"} · ${escapeHtml(REASONS[request.reasonCode] || request.reasonCode)}</p>${request.refunds?.length ? `<div class="customer-return-refund-result"><strong>Kết quả hoàn tiền</strong>${request.refunds.map((refund) => `<span>${formatCurrency(refund.amount)} · ${refund.status === "completed" ? "Đã chuyển" : refund.status === "prepared" ? "Chưa chuyển" : "Đang xử lý"}${refund.transactionReference ? ` · Mã ${escapeHtml(refund.transactionReference)}` : ""}</span>`).join("")}</div>` : ""}<ol class="customer-return-timeline">${(request.events || []).map((item) => `<li><span></span><div><strong>${escapeHtml(returnEventLabel(item.type, item.to))}</strong><time>${escapeHtml(formatDate(item.createdAt))}</time>${item.note ? `<p>${escapeHtml(item.note)}</p>` : ""}</div></li>`).join("")}</ol>${request.media?.length ? `<div class="customer-return-media">${request.media.map((media) => media.mediaType === "video" ? `<a href="${escapeHtml(media.url)}" target="_blank" rel="noopener">Xem video minh chứng</a>` : `<a href="${escapeHtml(media.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(media.url)}" alt="Ảnh minh chứng" loading="lazy"></a>`).join("")}</div>` : ""}`;
+    const settlementCard = request.requestType === "exchange" ? renderExchangeSettlementDetail(request) : "";
+    const paymentGuide = request.requestType === "exchange" ? renderExchangePaymentGuide(request) : "";
+    overlay.querySelector("[data-return-detail-content]").innerHTML = `<div class="customer-return-detail-code"><strong>${escapeHtml(request.requestCode)}</strong><span class="customer-return-status is-${escapeHtml(request.status)}">${escapeHtml(STATUS[request.status] || request.status)}</span></div><p class="customer-return-detail-subtitle">${request.requestType === "exchange" ? "Đổi sản phẩm" : "Trả hàng / hoàn tiền"} · ${escapeHtml(REASONS[request.reasonCode] || request.reasonCode)}</p>${settlementCard}${paymentGuide}${request.refunds?.length ? `<div class="customer-return-refund-result"><strong>Kết quả hoàn tiền</strong>${request.refunds.map((refund) => `<span>${formatCurrency(refund.amount)} · ${refund.status === "completed" ? "Đã chuyển" : refund.status === "prepared" ? "Chưa chuyển" : "Đang xử lý"}${refund.transactionReference ? ` · Mã ${escapeHtml(refund.transactionReference)}` : ""}</span>`).join("")}</div>` : ""}<ol class="customer-return-timeline">${(request.events || []).map((item) => `<li><span></span><div><strong>${escapeHtml(returnEventLabel(item.type, item.to))}</strong><time>${escapeHtml(formatDate(item.createdAt))}</time>${item.note ? `<p>${escapeHtml(item.note)}</p>` : ""}</div></li>`).join("")}</ol>${request.media?.length ? `<div class="customer-return-media">${request.media.map((media) => media.mediaType === "video" ? `<a href="${escapeHtml(media.url)}" target="_blank" rel="noopener">Xem video minh chứng</a>` : `<a href="${escapeHtml(media.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(media.url)}" alt="Ảnh minh chứng" loading="lazy"></a>`).join("")}</div>` : ""}`;
+    overlay.querySelectorAll("[data-return-copy]").forEach((button) => button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.returnCopy || "");
+        const label = button.textContent;
+        button.textContent = "Đã sao chép";
+        window.setTimeout(() => { if (button.isConnected) button.textContent = label; }, 1400);
+      } catch { notifyError("Không thể sao chép nội dung chuyển khoản."); }
+    }));
   } catch (error) { if (overlay.isConnected) overlay.querySelector("[data-return-detail-content]").innerHTML = `<p class="customer-return-error">${escapeHtml(error.message || "Chưa thể tải tiến trình.")}</p>`; }
 }
 
-function returnEventLabel(type, status) { return ({ requested: "Đã gửi yêu cầu", approved: "Yêu cầu được duyệt", rejected: "Yêu cầu bị từ chối", pickup_assigned: "Đã phân công shipper nhận hàng", accepted: "Shipper đã nhận nhiệm vụ", picked_up: "Shipper đã nhận hàng", delivered: "Đã bàn giao hàng", awaiting_warehouse: "Hàng đang chuyển về cửa hàng", inspected: "Cửa hàng đã kiểm tra", refund_prepared: "Đang chuẩn bị chuyển khoản hoàn tiền", refund_completed: "Đã xác nhận chuyển khoản hoàn tiền", exchange_accepted: "Shipper nhận giao sản phẩm đổi", exchange_picked_up: "Shipper đã nhận sản phẩm đổi", exchange_delivered: "Đã giao sản phẩm đổi", failed: "Giao nhận chưa thành công", returning: "Đang mang hàng về cửa hàng", returned_to_store: "Đã bàn giao lại hàng cho cửa hàng", return_received: "Cửa hàng đã nhận lại sản phẩm đổi", resolved: "Yêu cầu đã hoàn tất" })[type] || STATUS[status] || status || type; }
+function renderExchangeSettlementDetail(request) {
+  const due = Number(request.exchangeDueAmount || 0);
+  const surplus = Number(request.exchangeSurplusAmount || 0);
+  const rows = [];
+  if (due > 0) rows.push(`<div><span>Thanh toán thêm</span><strong>${formatCurrency(due)}</strong><small>${request.exchangePaymentStatus === "paid" ? `Đã xác nhận${request.exchangePaymentReference ? ` · mã ${escapeHtml(request.exchangePaymentReference)}` : ""}` : "Đang chờ cửa hàng xác nhận; sản phẩm đổi sẽ được giao sau bước này."}</small></div>`);
+  if (surplus > 0) rows.push(`<div><span>Tiền thừa</span><strong>${formatCurrency(surplus)}</strong><small>${escapeHtml(exchangeSurplusMethodLabel(request.exchangeSurplusMethod))} · ${escapeHtml(exchangeSurplusStatusLabel(request.exchangeSurplusStatus))}</small></div>`);
+  if (!rows.length) rows.push(`<div><span>Chênh lệch</span><strong>Không phát sinh</strong><small>Hai sản phẩm có giá trị tương đương theo kết quả kiểm hàng.</small></div>`);
+  return `<section class="customer-return-settlement-detail"><div class="customer-return-settlement-heading"><span><i class="fa-solid fa-scale-balanced"></i></span><div><strong>Đối chiếu đổi hàng</strong><small>Khoản chênh lệch được chốt sau khi cửa hàng kiểm tra sản phẩm.</small></div></div>${rows.join("")}</section>`;
+}
+function renderExchangePaymentGuide(request) {
+  if (Number(request.exchangeDueAmount || 0) <= 0 || request.exchangePaymentStatus !== "pending" || request.status !== "inspected") return "";
+  const method = request.exchangePaymentMethod;
+  const qr = method === "momo"
+    ? "./assets/images/payments/momo-personal-qr-crop.75ab63ae843c37c2.png"
+    : method === "bank_transfer" ? "./assets/images/payments/bank-personal-qr.652d95dcd1730fad.png" : "";
+  if (!qr) return "";
+  const transferContent = `NL ${String(request.requestCode || "").replace(/[^a-zA-Z0-9]/g, "").slice(-18).toUpperCase()}`;
+  return `<section class="customer-return-exchange-payment"><img src="${qr}" alt="QR ${method === "momo" ? "MoMo" : "chuyển khoản ngân hàng"}" loading="lazy"><div><span class="customer-return-payment-kicker">THANH TOÁN PHẦN CHÊNH LỆCH</span><strong>${formatCurrency(request.exchangeDueAmount)}</strong><p>Quét QR, nhập đúng số tiền và nội dung chuyển khoản bên dưới. Cửa hàng sẽ xác nhận sau khi đối soát.</p><div class="customer-return-payment-reference"><span>${escapeHtml(transferContent)}</span><button type="button" data-return-copy="${escapeHtml(transferContent)}" aria-label="Sao chép nội dung chuyển khoản"><i class="fa-regular fa-copy"></i> Sao chép</button></div><small>Phương thức: ${escapeHtml(exchangeSurplusMethodLabel(method))}</small></div></section>`;
+}
+function exchangeSurplusMethodLabel(value) { return ({ bank_transfer: "Chuyển khoản ngân hàng", momo: "MoMo", credit_card: "Hoàn về thẻ tín dụng", store_credit: "Số dư N&L" })[value] || "Phương thức nhận tiền"; }
+function exchangeSurplusStatusLabel(value) { return ({ not_required: "không phát sinh", pending: "đang chờ xử lý", credited: "đã cộng vào số dư N&L", paid: "đã hoàn" })[value] || "đang cập nhật"; }
+function isCreditCardPayment(value) { return String(value || "").toLowerCase().includes("credit_card"); }
+function returnEventLabel(type, status) { return ({ requested: "Đã gửi yêu cầu", approved: "Yêu cầu được duyệt", rejected: "Yêu cầu bị từ chối", pickup_assigned: "Đã phân công shipper nhận hàng", accepted: "Shipper đã nhận nhiệm vụ", picked_up: "Shipper đã nhận hàng", delivered: "Đã bàn giao hàng", awaiting_warehouse: "Hàng đang chuyển về cửa hàng", inspected: "Cửa hàng đã kiểm tra", refund_prepared: "Đang chuẩn bị chuyển khoản hoàn tiền", refund_completed: "Đã xác nhận chuyển khoản hoàn tiền", exchange_accepted: "Shipper nhận giao sản phẩm đổi", exchange_picked_up: "Shipper đã nhận sản phẩm đổi", exchange_delivered: "Đã giao sản phẩm đổi", exchange_payment_confirmed: "Cửa hàng xác nhận đã nhận khoản thanh toán thêm", exchange_surplus_pending: "Tiền thừa đang chờ hoàn", exchange_surplus_refunded: "Đã hoàn tiền thừa", exchange_surplus_credited: "Đã cộng tiền vào số dư N&L", failed: "Giao nhận chưa thành công", returning: "Đang mang hàng về cửa hàng", returned_to_store: "Đã bàn giao lại hàng cho cửa hàng", return_received: "Cửa hàng đã nhận lại sản phẩm đổi", resolved: "Yêu cầu đã hoàn tất" })[type] || STATUS[status] || status || type; }
 function closeModal() { document.querySelectorAll(".customer-return-backdrop").forEach((node) => node.remove()); document.body.classList.remove("modal-open", "customer-modal-open"); document.body.style.overflow = ""; }
 function formatCurrency(value) { return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(Number(value || 0)); }
 function formatDate(value) { const date = new Date(value); return Number.isNaN(date.valueOf()) ? "—" : new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "short", year: "numeric" }).format(date); }

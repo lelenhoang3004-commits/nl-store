@@ -8,7 +8,7 @@ import { authorizeRoles } from "../middleware/role.middleware.js";
 import { uploadRateLimiter } from "../middleware/rate-limit.middleware.js";
 import { handleUploadError } from "../middleware/upload.middleware.js";
 import { validateRequest } from "../middleware/validate-request.middleware.js";
-import { validateExchangeCatalog, validateRefundCompletion, validateRefundPrepare, validateReturnAssignment, validateReturnDecision, validateReturnInspection, validateReturnList, validateReturnOrderId, validateReturnRefundId, validateReturnRequestId, validateReturnTaskId } from "../validators/return.validator.js";
+import { validateExchangeCatalog, validateExchangePaymentConfirmation, validateRefundCompletion, validateRefundPrepare, validateReturnAssignment, validateReturnDecision, validateReturnInspection, validateReturnList, validateReturnOrderId, validateReturnRefundId, validateReturnRequestId, validateReturnTaskId } from "../validators/return.validator.js";
 
 const router = Router();
 const controller = new ReturnController();
@@ -22,6 +22,7 @@ const manage = authorize({ roles: staffRoles, permissions: [AUTH_PERMISSIONS.RET
 
 router.get("/catalog", ...customer, validateRequest(validateExchangeCatalog), controller.catalog);
 router.get("/my", ...customer, controller.customerRequests);
+router.get("/store-credit", ...customer, controller.customerStoreCredit);
 router.get("/order/:orderId/eligibility", ...customer, validateRequest(validateReturnOrderId), controller.eligibility);
 router.get("/order/:orderId", ...customer, validateRequest(validateReturnOrderId), controller.customerList);
 router.post("/", ...customer, uploadRateLimiter, receiveMedia, controller.create);
@@ -32,6 +33,7 @@ router.get("/admin/:requestId", authenticate, view, validateRequest(validateRetu
 router.post("/admin/:requestId/decision", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnDecision), controller.decide);
 router.post("/admin/:requestId/assign-pickup", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnAssignment), controller.assignPickup);
 router.post("/admin/:requestId/inspect", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnInspection), controller.inspect);
+router.post("/admin/:requestId/exchange-payment", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateExchangePaymentConfirmation), controller.confirmExchangePayment);
 router.post("/admin/:requestId/refunds", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRequestId), validateRequest(validateRefundPrepare), controller.prepareRefund);
 router.post("/admin/refunds/:refundId/complete", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRefundId), validateRequest(validateRefundCompletion), uploadRateLimiter, receiveRefundProof, controller.completeRefund);
 router.post("/admin/:requestId/assign-exchange-delivery", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnAssignment), controller.assignExchangeDelivery);

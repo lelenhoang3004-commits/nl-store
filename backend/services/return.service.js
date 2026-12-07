@@ -6,6 +6,7 @@ import { UploadService } from "./upload.service.js";
 import { databaseClient } from "../utils/database.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { RewardsService } from "./rewards.service.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 const RETURN_WINDOW_DAYS = 7;
 const ACTIVE_REQUEST_STATUSES = new Set(["requested", "approved", "pickup_assigned", "pickup_accepted", "pickup_in_progress", "awaiting_warehouse", "inspected", "refund_prepared", "exchange_delivery_assigned", "exchange_delivery_in_progress", "exchange_delivery_failed"]);
@@ -19,6 +20,7 @@ export class ReturnService {
     this.transactionRunner = transactionRunner;
     this.rewardsService = rewardsService || (repository instanceof ReturnRepository ? new RewardsService() : null);
     this.auditRepository = repository instanceof ReturnRepository ? auditLogRepository : null;
+    this.storeCreditRepository = repository instanceof ReturnRepository ? new StoreCreditRepository() : null;
   }
 
   async customerEligibility(orderIdValue, customerIdValue) {
@@ -33,6 +35,8 @@ export class ReturnService {
     const eligible = String(order.status).toLowerCase() === "completed" && deadline && deadline.getTime() >= Date.now();
     return {
       orderId: Number(order.id), orderCode: order.order_code, orderStatus: order.status,
+      grandTotal: Number(order.grand_total || 0), paidAmount: Number(order.paid_amount || 0),
+      subtotal: Number(order.subtotal || 0), shippingFee: Number(order.shipping_fee || 0), paymentMethod: order.payment_method,
       eligible: Boolean(eligible), returnWindowDays: RETURN_WINDOW_DAYS, receivedAt,
       deadlineAt: deadline && !Number.isNaN(deadline.getTime()) ? deadline.toISOString() : null,
       items: items.map((item) => ({ ...item, eligibleQuantity: eligible ? item.availableQuantity : 0 }))
@@ -49,6 +53,12 @@ export class ReturnService {
     const customerId = positiveId(customerIdValue);
     if (!customerId) throw invalid("Customer session is invalid.");
     return this.repository.getCustomerRequests(customerId);
+  }
+
+  async customerStoreCredit(customerIdValue) {
+    const customerId = positiveId(customerIdValue);
+    if (!customerId) throw invalid("Customer session is invalid.");
+    return { balance: await this.repository.getCustomerStoreCreditBalance(customerId) };
   }
 
   async customerDetail(requestIdValue, customerIdValue) {
@@ -79,6 +89,9 @@ export class ReturnService {
     const requestKey = String(payload.requestKey || "").trim();
     if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) throw invalid("Request key is invalid.");
     const items = normalizeRequestItems(payload.items, requestType);
+    const exchangePaymentMethod = normalizeExchangePaymentMethod(payload.exchangePaymentMethod);
+    const exchangeSurplusMethod = normalizeExchangeSurplusMethod(payload.exchangeSurplusMethod);
+    const exchangeSurplusDetails = normalizeExchangeSurplusDetails(payload.exchangeSurplusDetails);
     const media = await this.uploadFiles(files, false);
     let uploaded = media;
 
@@ -108,8 +121,28 @@ export class ReturnService {
             item.replacement = replacements.get(item.orderDetailId) || null;
           }
 
+          const settlement = requestType === "exchange"
+            ? calculateExchangeSettlement(order, items[0], byId.get(items[0].orderDetailId))
+            : { dueAmount: 0, surplusAmount: 0 };
+          if (settlement.dueAmount > 0 && !exchangePaymentMethod) throw invalid("Chọn cách thanh toán phần chênh lệch cần trả thêm.");
+          if (settlement.surplusAmount > 0 && !exchangeSurplusMethod) throw invalid("Chọn cách nhận lại phần tiền thừa.");
+          if (settlement.surplusAmount > 0 && exchangeSurplusMethod === "credit_card" && !isCreditCardPayment(order.payment_method)) {
+            throw invalid("Chỉ có thể hoàn về thẻ tín dụng khi đơn gốc đã thanh toán bằng thẻ.");
+          }
+          if (settlement.surplusAmount > 0 && ["bank_transfer", "momo"].includes(exchangeSurplusMethod)) {
+            validateSurplusPayoutDetails(exchangeSurplusMethod, exchangeSurplusDetails);
+          }
+
           const code = createReturnCode();
-          const id = await this.repository.insertRequest({ requestCode: code, orderId, customerId, requestType, reasonCode, customerNote: note || null, requestKey }, connection);
+          const id = await this.repository.insertRequest({
+            requestCode: code, orderId, customerId, requestType, reasonCode, customerNote: note || null, requestKey,
+            exchangeDueAmount: settlement.dueAmount, exchangeSurplusAmount: settlement.surplusAmount,
+            exchangePaymentStatus: settlement.dueAmount > 0 ? "pending" : "not_required",
+            exchangePaymentMethod: settlement.dueAmount > 0 ? exchangePaymentMethod : null,
+            exchangeSurplusMethod: settlement.surplusAmount > 0 ? exchangeSurplusMethod : null,
+            exchangeSurplusDetails: settlement.surplusAmount > 0 ? exchangeSurplusDetails : null,
+            exchangeSurplusStatus: settlement.surplusAmount > 0 ? "pending" : "not_required"
+          }, connection);
           inserted = true;
           for (const item of items) await this.repository.insertRequestItem(id, item, connection);
           if (uploaded.length) await this.repository.insertMedia(id, uploaded, connection);
@@ -188,6 +221,9 @@ export class ReturnService {
       const request = await this.repository.lockRequest(requestId, connection);
       if (!request) throw notFound("Return request was not found.", "RETURN_REQUEST_NOT_FOUND");
       if (request.request_type !== "exchange" || !["inspected", "exchange_delivery_failed"].includes(request.status)) throw new AppError("Only inspected or retryable exchange requests can be dispatched.", 409, "EXCHANGE_NOT_READY");
+      if (Number(request.exchange_due_amount || 0) > 0 && request.exchange_payment_status !== "paid") {
+        throw new AppError("Confirm the additional exchange payment before assigning delivery.", 409, "EXCHANGE_PAYMENT_REQUIRED", { amountDue: Number(request.exchange_due_amount) });
+      }
       const shipper = await this.repository.getActiveShipper(shipperId, connection);
       if (!shipper) throw notFound("Active shipper was not found.", "RETURN_SHIPPER_NOT_FOUND");
       const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
@@ -210,6 +246,23 @@ export class ReturnService {
       await this.repository.markInventoryIssued(taskId, connection);
       await this.repository.updateRequestStatus(requestId, request.status, "exchange_delivery_assigned", actor.id, "Replacement delivery assigned to shipper.", connection);
       await this.repository.recordTaskAssignment(requestId, taskId, actor.id, actor.role, "Replacement delivery assigned.", connection);
+      return { request: await this.getDetailInTransaction(requestId, connection) };
+    });
+  }
+
+  async confirmExchangePayment(requestIdValue, payload = {}, actor) {
+    const requestId = positiveId(requestIdValue);
+    const reference = String(payload.reference || "").trim();
+    if (!requestId || reference.length < 4 || reference.length > 120) throw invalid("Nhập mã giao dịch xác nhận khoản thanh toán thêm.");
+    return this.transactionRunner(async (connection) => {
+      const request = await this.repository.lockRequest(requestId, connection);
+      if (!request) throw notFound("Return request was not found.", "RETURN_REQUEST_NOT_FOUND");
+      if (request.request_type !== "exchange" || !["inspected", "exchange_delivery_failed"].includes(request.status)
+        || Number(request.exchange_due_amount || 0) <= 0 || request.exchange_payment_status !== "pending") {
+        throw new AppError("This exchange request has no additional payment awaiting confirmation.", 409, "EXCHANGE_PAYMENT_NOT_PENDING");
+      }
+      await this.repository.confirmExchangePayment(requestId, { reference, actorId: actor.id }, connection);
+      await this.repository.recordEvent({ requestId, actorId: actor.id, actorRole: actor.role || "ADMIN", type: "exchange_payment_confirmed", from: request.status, to: request.status, note: `Đã xác nhận thanh toán phần chênh lệch ${Number(request.exchange_due_amount).toLocaleString("vi-VN")}đ · ${reference}.`, metadata: { amount: Number(request.exchange_due_amount), reference } }, connection);
       return { request: await this.getDetailInTransaction(requestId, connection) };
     });
   }
@@ -253,6 +306,16 @@ export class ReturnService {
         if (counts.restockable > 0) {
           await this.restoreReturnedStock(item, counts.restockable, requestId, actor.id, request.request_code, connection);
         }
+      }
+      if (request.request_type === "exchange") {
+        const item = items[0];
+        const received = supplied.get(Number(item.id))?.received || 0;
+        const settlement = calculateExchangeSettlement(request, { quantity: received }, { unitPrice: item.unit_price }, Number(item.replacement_unit_price_snapshot || 0));
+        await this.repository.updateExchangeSettlement(requestId, {
+          dueAmount: settlement.dueAmount, surplusAmount: settlement.surplusAmount,
+          paymentStatus: settlement.dueAmount > 0 ? "pending" : "not_required",
+          surplusStatus: settlement.surplusAmount > 0 ? "pending" : "not_required"
+        }, connection);
       }
       await this.repository.updateRequestStatus(requestId, request.status, "inspected", actor.id, note || "Return item inspection completed.", connection);
       return { request: await this.getDetailInTransaction(requestId, connection), replayed: false };
@@ -305,11 +368,17 @@ export class ReturnService {
           return { replayed: true, requestId: Number(refund.request_id), refundId };
         }
         if (refund.status !== "prepared") throw new AppError("Only a prepared refund can be confirmed.", 409, "RETURN_REFUND_NOT_PREPARED");
+        const proof = uploaded[0];
+        await this.repository.updateRefundCompleted(refundId, { reference, proofUrl: proof.url, proofObjectKey: proof.objectKey, actorId: actor.id }, connection);
+        if (request.request_type === "exchange") {
+          await this.repository.updateExchangeSurplusStatus(refund.request_id, "paid", connection);
+          await this.repository.recordEvent({ requestId: refund.request_id, actorId: actor.id, actorRole: "ADMIN", type: "exchange_surplus_refunded", from: request.status, to: request.status, note: `Đã hoàn phần tiền thừa ${Number(refund.amount).toLocaleString("vi-VN")}đ · ${reference}.`, metadata: { refundId, amount: Number(refund.amount), method: refund.method, transactionReference: reference, proofUrl: proof.url } }, connection);
+          await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role || "ADMIN", module: "payment", action: "exchange.surplus.complete", entityType: "refund", entityId: refundId, entityLabel: request.request_code || String(refund.request_id), summary: "Đã xác nhận hoàn phần chênh lệch của yêu cầu đổi hàng.", changes: { status: "prepared -> completed" } }, connection);
+          return { replayed: false, requestId: Number(refund.request_id), refundId };
+        }
         const paid = Math.max(0, Number(request.paid_amount || 0));
         const completed = await this.repository.sumCompletedRefunds(request.order_id, connection);
         if (Number(refund.amount) > paid - completed) throw new AppError("The order has insufficient remaining paid balance for this refund.", 409, "RETURN_REFUND_AMOUNT_EXCEEDED");
-        const proof = uploaded[0];
-        await this.repository.updateRefundCompleted(refundId, { reference, proofUrl: proof.url, proofObjectKey: proof.objectKey, actorId: actor.id }, connection);
         const fullyRefunded = completed + Number(refund.amount) >= paid - 0.009;
         await this.repository.updateRefundOrderPayment(request.order_id, fullyRefunded ? "refunded" : request.payment_status, actor.id, `Refund ${reference} confirmed for ${Number(refund.amount).toFixed(2)}. ${note}`.slice(0, 500), connection);
         await this.repository.updateRequestStatus(refund.request_id, request.status, "resolved", actor.id, note || `Refund confirmed with transaction ${reference}.`, connection);
@@ -378,6 +447,24 @@ export class ReturnService {
       } else if (status === "delivered") {
         await this.repository.updateRequestStatus(requestId, request.status, "resolved", shipper.id, "Replacement item delivered to customer.", connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: "exchange_delivered", from: request.status, to: "resolved", note: "Replacement item delivered to customer." }, connection);
+        if (Number(request.exchange_surplus_amount || 0) > 0) {
+          if (request.exchange_surplus_method === "store_credit") {
+            await this.storeCreditRepository.applyDelta({
+              userId: Number(request.customer_id), amountDelta: Number(request.exchange_surplus_amount),
+              sourceType: "exchange_surplus", sourceId: requestId, idempotencyKey: `exchange-surplus:${requestId}:store-credit`,
+              note: `Hoàn tiền thừa từ yêu cầu đổi ${request.request_code}.`, actorId: shipper.id
+            }, connection);
+            await this.repository.updateExchangeSurplusStatus(requestId, "credited", connection);
+            await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SYSTEM", type: "exchange_surplus_credited", from: request.status, to: "resolved", note: `Đã cộng ${Number(request.exchange_surplus_amount).toLocaleString("vi-VN")}đ vào số dư N&L để dùng cho đơn sau.` }, connection);
+          } else if (["bank_transfer", "momo", "credit_card"].includes(request.exchange_surplus_method)) {
+            await this.repository.createRefund({
+              requestId, amount: Number(request.exchange_surplus_amount), method: request.exchange_surplus_method,
+              note: "Hoàn phần tiền thừa sau khi giao sản phẩm đổi.", idempotencyKey: `exchange-surplus-${requestId}`, actorId: shipper.id
+            }, connection);
+            await this.repository.updateExchangeSurplusStatus(requestId, "pending", connection);
+            await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SYSTEM", type: "exchange_surplus_pending", from: request.status, to: "resolved", note: "Sản phẩm đổi đã giao; phần tiền thừa đang chờ cửa hàng hoàn theo phương thức đã chọn." }, connection);
+          }
+        }
       } else if (status === "accepted" || status === "picked_up") {
         const nextRequestStatus = status === "picked_up" ? "exchange_delivery_in_progress" : "exchange_delivery_assigned";
         await this.repository.updateRequestStatusForShipper(requestId, nextRequestStatus, connection);
@@ -424,21 +511,23 @@ export class ReturnService {
     const productId = positiveId(item.replacementProductId);
     const variantId = item.replacementVariantId == null ? null : positiveId(item.replacementVariantId);
     if (!productId || (item.replacementVariantId != null && !variantId)) throw invalid("Select a replacement product and its size/color.");
-    const [products] = await connection.execute(`SELECT p.id, p.name, p.sku, p.stock, p.thumbnail_url,
+    const [products] = await connection.execute(`SELECT p.id, p.name, p.sku, p.stock, p.thumbnail_url, p.price, p.sale_price,
         (SELECT COUNT(*) FROM product_variants pv WHERE pv.product_id = p.id AND pv.deleted_at IS NULL) AS variant_count
       FROM products p WHERE p.id = ? AND p.deleted_at IS NULL AND p.status = 'active' LIMIT 1`, [productId]);
     const product = products[0];
     if (!product) throw new AppError("Replacement product is no longer available.", 409, "EXCHANGE_PRODUCT_UNAVAILABLE");
     let variant = null;
     if (variantId) {
-      const [variants] = await connection.execute(`SELECT id, sku, size, color, stock FROM product_variants
+      const [variants] = await connection.execute(`SELECT id, sku, size, color, stock, price, sale_price FROM product_variants
         WHERE id = ? AND product_id = ? AND deleted_at IS NULL AND status = 'active' AND stock > 0 LIMIT 1`, [variantId, productId]);
       variant = variants[0];
       if (!variant) throw new AppError("Replacement size/color is no longer available.", 409, "EXCHANGE_VARIANT_UNAVAILABLE");
     } else if (Number(product.variant_count) > 0) {
       throw invalid("Choose an available size and color for the replacement product.");
     } else if (Number(product.stock) <= 0) throw new AppError("Replacement product is out of stock.", 409, "EXCHANGE_PRODUCT_OUT_OF_STOCK");
-    return new Map([[item.orderDetailId, { productId, variantId, productName: product.name, productSku: variant?.sku || product.sku, size: variant?.size || null, color: variant?.color || null }]]);
+    const unitPrice = effectivePrice(variant, product);
+    if (!(unitPrice > 0)) throw new AppError("Replacement product has no valid selling price.", 409, "EXCHANGE_PRICE_UNAVAILABLE");
+    return new Map([[item.orderDetailId, { productId, variantId, productName: product.name, productSku: variant?.sku || product.sku, size: variant?.size || null, color: variant?.color || null, unitPrice }]]);
   }
 
   async restoreReturnedStock(item, quantity, requestId, actorId, requestCode, connection) {
@@ -493,10 +582,14 @@ export class ReturnService {
       customerNote: request.customer_note, adminNote: request.admin_note,
       paymentStatus: request.payment_status, paymentMethod: request.payment_method,
       paidAmount: Number(request.paid_amount || 0), grandTotal: Number(request.grand_total || 0),
+      exchangeDueAmount: Number(request.exchange_due_amount || 0), exchangeSurplusAmount: Number(request.exchange_surplus_amount || 0),
+      exchangePaymentStatus: request.exchange_payment_status || "not_required", exchangePaymentMethod: request.exchange_payment_method || null,
+      exchangePaymentReference: request.exchange_payment_reference || null, exchangeSurplusMethod: request.exchange_surplus_method || null,
+      exchangeSurplusStatus: request.exchange_surplus_status || "not_required",
       requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at,
       inspectedAt: request.inspected_at, resolvedAt: request.resolved_at,
       items, media, events, tasks, refunds,
-      ...(includePrivate ? { shippingAddress: parseJson(request.shipping_address) } : {})
+      ...(includePrivate ? { shippingAddress: parseJson(request.shipping_address), exchangeSurplusDetails: parseJson(request.exchange_surplus_details) } : {})
     };
   }
 
@@ -508,7 +601,7 @@ export class ReturnService {
       this.repository.listEvents(requestId, connection), this.repository.listTasks(requestId, connection),
       this.repository.listRefunds(requestId, connection)
     ]);
-    return { id: Number(request.id), requestCode: request.request_code, orderId: Number(request.order_id), orderCode: request.order_code, customerId: Number(request.customer_id), customerName: request.customer_name || request.customer_full_name, customerPhone: request.customer_phone, requestType: request.request_type, status: request.status, reasonCode: request.reason_code, customerNote: request.customer_note, adminNote: request.admin_note, paymentStatus: request.payment_status, paymentMethod: request.payment_method, paidAmount: Number(request.paid_amount || 0), grandTotal: Number(request.grand_total || 0), requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at, inspectedAt: request.inspected_at, resolvedAt: request.resolved_at, items, media, events, tasks, refunds, shippingAddress: parseJson(request.shipping_address) };
+    return { id: Number(request.id), requestCode: request.request_code, orderId: Number(request.order_id), orderCode: request.order_code, customerId: Number(request.customer_id), customerName: request.customer_name || request.customer_full_name, customerPhone: request.customer_phone, requestType: request.request_type, status: request.status, reasonCode: request.reason_code, customerNote: request.customer_note, adminNote: request.admin_note, paymentStatus: request.payment_status, paymentMethod: request.payment_method, paidAmount: Number(request.paid_amount || 0), grandTotal: Number(request.grand_total || 0), exchangeDueAmount: Number(request.exchange_due_amount || 0), exchangeSurplusAmount: Number(request.exchange_surplus_amount || 0), exchangePaymentStatus: request.exchange_payment_status || "not_required", exchangePaymentMethod: request.exchange_payment_method || null, exchangePaymentReference: request.exchange_payment_reference || null, exchangeSurplusMethod: request.exchange_surplus_method || null, exchangeSurplusStatus: request.exchange_surplus_status || "not_required", exchangeSurplusDetails: parseJson(request.exchange_surplus_details), requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at, inspectedAt: request.inspected_at, resolvedAt: request.resolved_at, items, media, events, tasks, refunds, shippingAddress: parseJson(request.shipping_address) };
   }
 
   async getTaskRequestId(taskId, connection) {
@@ -608,6 +701,52 @@ function normalizeStatus(value) {
 function positiveId(value) { const number = Number(value); return Number.isSafeInteger(number) && number > 0 ? number : null; }
 function boundedInt(value, min, max, fallback) { const number = Number.parseInt(value, 10); return Number.isInteger(number) ? Math.min(max, Math.max(min, number)) : fallback; }
 function money(value) { const amount = Number(value); return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0; }
+function effectivePrice(row, product = null) {
+  const sale = Number(row?.sale_price || 0);
+  const price = Number(row?.price || 0);
+  const productSale = Number(product?.sale_price || 0);
+  const productPrice = Number(product?.price || 0);
+  return sale > 0 ? sale : price > 0 ? price : productSale > 0 ? productSale : productPrice;
+}
+function calculateExchangeSettlement(order, item, orderItem, replacementUnitPrice = null) {
+  const quantity = Math.max(0, Number(item?.quantity || 0));
+  const subtotal = Number(order?.subtotal || 0);
+  const factor = subtotal > 0 ? Math.max(0, (Number(order?.grand_total || 0) - Number(order?.shipping_fee || 0)) / subtotal) : 1;
+  const originalValue = Number(orderItem?.unitPrice ?? orderItem?.unit_price ?? 0) * quantity * factor;
+  const replacementPrice = Number(replacementUnitPrice ?? item?.replacement?.unitPrice ?? 0);
+  const replacementValue = replacementPrice * quantity;
+  const difference = Math.round(replacementValue - originalValue);
+  return { dueAmount: Math.max(0, difference), surplusAmount: Math.max(0, -difference) };
+}
+function normalizeExchangePaymentMethod(value) {
+  const method = String(value || "").trim().toLowerCase();
+  return ["bank_transfer", "momo"].includes(method) ? method : null;
+}
+function normalizeExchangeSurplusMethod(value) {
+  const method = String(value || "").trim().toLowerCase();
+  if (!method) return null;
+  if (!["bank_transfer", "momo", "credit_card", "store_credit"].includes(method)) throw invalid("Phương thức nhận tiền thừa không hợp lệ.");
+  return method;
+}
+function normalizeExchangeSurplusDetails(value) {
+  let details = value;
+  if (typeof details === "string") { try { details = JSON.parse(details); } catch { details = null; } }
+  if (!details || typeof details !== "object" || Array.isArray(details)) return {};
+  return {
+    accountName: String(details.accountName || "").trim().slice(0, 120),
+    bankName: String(details.bankName || "").trim().slice(0, 120),
+    accountNumber: String(details.accountNumber || "").replace(/\s+/g, "").slice(0, 40),
+    momoPhone: String(details.momoPhone || "").replace(/[^+\d]/g, "").slice(0, 20)
+  };
+}
+function validateSurplusPayoutDetails(method, details) {
+  if (method === "bank_transfer") {
+    if (!details.accountName || !details.bankName || !/^\d{6,32}$/.test(details.accountNumber)) throw invalid("Nhập tên chủ tài khoản, ngân hàng và số tài khoản hợp lệ để nhận tiền.");
+  } else if (method === "momo" && !/^\+?\d{9,15}$/.test(details.momoPhone)) {
+    throw invalid("Nhập số điện thoại MoMo hợp lệ để nhận tiền.");
+  }
+}
+function isCreditCardPayment(value) { return String(value || "").toLowerCase().includes("credit_card"); }
 function createReturnCode() { return `RT${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString("hex").toUpperCase()}`; }
 function parseJson(value) { if (!value) return null; if (typeof value === "object") return value; try { return JSON.parse(value); } catch { return null; } }
 function isDuplicate(error) { return error?.code === "ER_DUP_ENTRY" || error?.errno === 1062; }

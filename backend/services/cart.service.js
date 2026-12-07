@@ -20,9 +20,10 @@ import { InventoryRepository } from "../repositories/inventory.repository.js";
 import { FlashSaleService } from "./flash-sale.service.js";
 import { auditLogRepository } from "../repositories/audit-log.repository.js";
 import { RewardsService } from "./rewards.service.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 export class CartService extends BaseService {
-  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null, rewardsService = null) {
+  constructor(repository = new CartRepository(), variantRepository = new ProductVariantRepository(), voucherService = new VoucherService(), notificationService = new NotificationService(), idempotencyRepository = new IdempotencyRepository(), transactionRunner = withTransaction, idempotencyEnabled = isCheckoutIdempotencyEnabled(), addressService = null, inventoryRepository = new InventoryRepository(), flashSaleService = null, rewardsService = null, storeCreditRepository = new StoreCreditRepository()) {
     super(repository);
     this.variantRepository = variantRepository;
     this.voucherService = voucherService;
@@ -34,6 +35,11 @@ export class CartService extends BaseService {
     this.inventoryRepository = inventoryRepository;
     this.flashSaleService = flashSaleService || (repository instanceof CartRepository ? new FlashSaleService() : { applyPrices: async () => [], attachReservations: async () => {} });
     this.rewardsService = rewardsService || (repository instanceof CartRepository ? new RewardsService() : null);
+    this.storeCreditRepository = storeCreditRepository;
+  }
+
+  async getStoreCreditBalance(userId) {
+    return { balance: await this.storeCreditRepository.getBalance(userId) };
   }
 
   async getCart(userId) {
@@ -379,10 +385,15 @@ export class CartService extends BaseService {
       const shippingFee = totals.shippingFee;
       const taxTotal = totals.taxTotal;
       const grandTotal = totals.grandTotal;
-      const paymentMethod = normalizedPayload.paymentMethod;
+      const walletBalance = normalizedPayload.storeCreditAmount > 0
+        ? await this.storeCreditRepository.lockBalance(userId, connection)
+        : 0;
+      const storeCreditAppliedAmount = Math.min(normalizedPayload.storeCreditAmount, walletBalance, grandTotal);
+      const amountToCollect = Math.max(0, grandTotal - storeCreditAppliedAmount);
+      const isPaid = amountToCollect <= 0;
+      const paymentMethod = isPaid ? "store_credit" : normalizedPayload.paymentMethod;
       // Checkout never trusts a client-provided paid flag. Gateway placeholders and COD
       // always start pending and can only be paid through the payment status API.
-      const isPaid = false;
       const orderCode = checkoutAttemptId
         ? createCheckoutAttemptOrderCode(actorScope, checkoutAttemptId)
         : createOrderCode();
@@ -402,7 +413,8 @@ export class CartService extends BaseService {
         shippingFee,
         taxTotal,
         grandTotal,
-        paidAmount: isPaid ? grandTotal : 0,
+        paidAmount: storeCreditAppliedAmount,
+        storeCreditAppliedAmount,
         loyaltyPointsRedeemed: loyalty.requestedPoints,
         loyaltyPointsEarned: loyalty.earnedPoints,
         loyaltyDiscountAmount: loyalty.discountAmount,
@@ -410,6 +422,13 @@ export class CartService extends BaseService {
         loyaltyPolicySnapshot: loyalty.policySnapshot,
         note: normalizedPayload.note
       }, connection);
+
+      if (storeCreditAppliedAmount > 0) {
+        await this.storeCreditRepository.applyDelta({
+          userId, amountDelta: -storeCreditAppliedAmount, sourceType: "order", sourceId: createdOrderId,
+          idempotencyKey: `order:${createdOrderId}:store-credit`, note: `Thanh toán đơn ${orderCode} bằng số dư N&L.`
+        }, connection);
+      }
 
       await this.rewardsService?.attachRedemptionToOrder(loyalty.redemptionLedgerKey, createdOrderId, connection);
 
@@ -436,13 +455,15 @@ export class CartService extends BaseService {
       }, connection);
 
       const paymentTransactionCode = createPaymentTransactionCode();
-      const paymentGuide = await createCheckoutPaymentGuide({
-        method: paymentMethod,
-        orderId: createdOrderId,
-        orderCode,
-        amount: grandTotal,
-        transactionCode: paymentTransactionCode
-      });
+      const paymentGuide = isPaid
+        ? { available: true, provider: "store_credit", status: "PAID", orderId: createdOrderId, orderCode, amount: 0, message: "Đơn hàng đã được thanh toán bằng số dư N&L." }
+        : await createCheckoutPaymentGuide({
+          method: paymentMethod,
+          orderId: createdOrderId,
+          orderCode,
+          amount: amountToCollect,
+          transactionCode: paymentTransactionCode
+        });
       if (paymentMethod === "momo" && !paymentGuide?.available) {
         throw new AppError(paymentGuide?.message || "Khong the tao huong dan thanh toan MoMo.", 502, "MOMO_PAYMENT_GUIDE_FAILED");
       }
@@ -453,7 +474,7 @@ export class CartService extends BaseService {
         transactionCode: paymentTransactionCode,
         provider: paymentGuide?.provider || normalizedPayload.paymentProvider,
         method: paymentMethod,
-        amount: grandTotal,
+        amount: amountToCollect,
         currency: "VND",
         status: isPaid ? "paid" : "pending",
         paidAt: isPaid ? new Date() : null,
@@ -461,6 +482,7 @@ export class CartService extends BaseService {
           source: isBuyNow ? "customer_buy_now_checkout" : "customer_cart_checkout",
           voucherCode: voucherResult?.code || normalizedPayload.voucherCode,
           discountAmount: orderDiscountTotal,
+          storeCreditAppliedAmount,
           voucherDiscountAmount: discountTotal,
           loyaltyPointsRedeemed: loyalty.requestedPoints,
           loyaltyDiscountAmount: loyalty.discountAmount,
@@ -577,7 +599,8 @@ export class CartService extends BaseService {
         shippingFee,
         taxTotal,
         grandTotal,
-        paidAmount: isPaid ? grandTotal : 0,
+        paidAmount: storeCreditAppliedAmount,
+        storeCreditAppliedAmount,
         loyaltyPointsRedeemed: loyalty.requestedPoints,
         loyaltyPointsEarned: loyalty.earnedPoints,
         loyaltyDiscountAmount: loyalty.discountAmount,
@@ -785,6 +808,7 @@ export class CartService extends BaseService {
       paymentMethodId: payload.paymentMethodId || null,
       paymentStatus: payload.paymentStatus === "paid" ? "paid" : "unpaid",
       loyaltyPoints: normalizeLoyaltyPoints(payload.loyaltyPoints),
+      storeCreditAmount: normalizeStoreCreditAmount(payload.storeCreditAmount),
       voucherCode: normalizeOptionalString(payload.voucherCode),
       note: normalizeOptionalString(payload.note)
     };
@@ -1041,6 +1065,15 @@ function normalizeLoyaltyPoints(value) {
     throw new AppError("Số điểm sử dụng phải là số nguyên không âm.", 422, "REWARDS_POINTS_INVALID");
   }
   return points;
+}
+
+function normalizeStoreCreditAmount(value) {
+  if (value === undefined || value === null || value === "") return 0;
+  const amount = Number(value);
+  if (!Number.isSafeInteger(amount) || amount < 0 || amount > 100000000000) {
+    throw new AppError("Số dư N&L cần dùng phải là số tiền nguyên không âm.", 422, "STORE_CREDIT_AMOUNT_INVALID");
+  }
+  return amount;
 }
 
 function normalizeRequiredString(value, message, code) {

@@ -147,6 +147,11 @@ export function validateCheckoutRequest({ body }) {
     errors.push(createValidationError("paymentMethod", "paymentMethod is invalid.", "body", "INVALID_PAYMENT_METHOD"));
   }
 
+  if (!isEmpty(body.storeCreditAmount)
+    && (!Number.isSafeInteger(Number(body.storeCreditAmount)) || Number(body.storeCreditAmount) < 0 || Number(body.storeCreditAmount) > 100000000000)) {
+    errors.push(createValidationError("storeCreditAmount", "storeCreditAmount must be a non-negative integer amount.", "body", "STORE_CREDIT_AMOUNT_INVALID"));
+  }
+
   if (!isEmpty(body.shippingFee) && Number(body.shippingFee) < 0) {
     errors.push(createValidationError("shippingFee", "shippingFee must be greater than or equal to 0.", "body", "INVALID_SHIPPING_FEE"));
   }

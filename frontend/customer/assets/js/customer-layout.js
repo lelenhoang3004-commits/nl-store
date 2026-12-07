@@ -28,7 +28,7 @@ import { buildOrderTimeline } from "./order-timeline.js";
 import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-rating-trim-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
-import { mountCustomerReturnCenter } from "./return-center.js?v=20261205-return-refund-v1";
+import { mountCustomerReturnCenter } from "./return-center.js?v=20261207-exchange-wallet-v1";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 
@@ -3109,8 +3109,29 @@ function getCheckoutSummary(items, voucherCode = "") {
     loyaltyPoints: 0,
     loyaltyDiscountAmount: 0,
     loyaltyOptions: null,
+    storeCreditBalance: 0,
+    storeCreditAmount: 0,
     projectedEarnPoints: 0
   };
+}
+
+function renderCheckoutStoreCreditSection(summary = {}) {
+  return `<section class="customer-checkout-store-credit" data-checkout-store-credit hidden>
+    <label><input type="checkbox" data-checkout-store-credit-toggle><span class="customer-checkout-store-credit-icon"><i class="fa-solid fa-wallet" aria-hidden="true"></i></span><span class="customer-checkout-store-credit-copy"><strong>Dùng số dư N&amp;L</strong><small data-checkout-store-credit-balance>${formatCurrency(summary.storeCreditBalance || 0)} khả dụng</small></span><span class="customer-checkout-store-credit-max" data-checkout-store-credit-preview></span></label>
+    <p>Số dư được cộng từ phần tiền thừa khi đổi hàng và có thể dùng cho đơn tiếp theo.</p>
+  </section>`;
+}
+
+function refreshCheckoutStoreCredit(container, summary) {
+  const balance = Math.max(0, Number(summary.storeCreditBalance || 0));
+  summary.storeCreditAmount = Math.min(Math.max(0, Number(summary.storeCreditAmount || 0)), balance, Math.max(0, Number(summary.grandTotal || 0)));
+  updateTextContent(container.querySelector("[data-checkout-store-credit-balance]"), `${formatCurrency(balance)} khả dụng`);
+  updateTextContent(container.querySelector("[data-checkout-store-credit-preview]"), summary.storeCreditAmount > 0 ? `− ${formatCurrency(summary.storeCreditAmount)}` : "");
+  const row = container.querySelector("[data-checkout-store-credit-row]");
+  if (row) row.hidden = !(summary.storeCreditAmount > 0);
+  updateTextContent(container.querySelector("[data-checkout-store-credit-amount]"), `− ${formatCurrency(summary.storeCreditAmount)}`);
+  updateTextContent(container.querySelector("[data-checkout-order-total]"), formatCurrency(summary.grandTotal || 0));
+  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(Math.max(0, Number(summary.grandTotal || 0) - summary.storeCreditAmount)));
 }
 
 function renderCheckoutRewardsSection(summary = {}) {
@@ -3138,7 +3159,7 @@ function renderCheckoutRewardsTotals(container, summary) {
   updateTextContent(container.querySelector("[data-checkout-rewards-discount]"), formatCurrency(discount));
   updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(summary.shippingFee));
   updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(summary.vatAmount)}`);
-  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(summary.grandTotal));
+  refreshCheckoutStoreCredit(container, summary);
   const rewardsRow = container.querySelector("[data-checkout-rewards-discount-row]");
   if (rewardsRow) rewardsRow.hidden = !(Number(summary.loyaltyDiscountAmount || 0) > 0);
   const hint = container.querySelector("[data-checkout-free-shipping]");
@@ -4084,7 +4105,9 @@ function refreshCheckoutVoucherSummary(container, checkoutSummary) {
   const nextSummary = getCheckoutSummary(checkoutSummary.items || []);
   Object.assign(checkoutSummary, nextSummary, {
     checkoutMode: checkoutSummary.checkoutMode,
-    buyNowItems: checkoutSummary.buyNowItems || []
+    buyNowItems: checkoutSummary.buyNowItems || [],
+    storeCreditBalance: checkoutSummary.storeCreditBalance || 0,
+    storeCreditAmount: Math.min(Number(checkoutSummary.storeCreditAmount || 0), Number(nextSummary.grandTotal || 0))
   });
 
   const voucherNode = container.querySelector("[data-checkout-voucher]");
@@ -4095,7 +4118,7 @@ function refreshCheckoutVoucherSummary(container, checkoutSummary) {
   updateTextContent(container.querySelector("[data-checkout-discount]"), formatCurrency(checkoutSummary.discountAmount));
   updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(checkoutSummary.vatAmount)}`);
   updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(checkoutSummary.shippingFee));
-  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(checkoutSummary.grandTotal));
+  refreshCheckoutStoreCredit(container, checkoutSummary);
   renderCheckoutRewardsTotals(container, checkoutSummary);
 
   const hintNode = container.querySelector("[data-checkout-free-shipping]");
@@ -4376,17 +4399,20 @@ async function renderCheckoutPage() {
             </div>
             ${renderCheckoutVoucherSection(checkoutSummary)}
             ${renderCheckoutRewardsSection(checkoutSummary)}
+            ${renderCheckoutStoreCreditSection(checkoutSummary)}
             <div class="customer-checkout-summary-lines">
               <div><span>Tạm tính</span><strong data-checkout-subtotal>${formatCurrency(checkoutSummary.selectedSubtotal)}</strong></div>
               <div><span>Giảm giá</span><strong data-checkout-discount>${formatCurrency(checkoutSummary.discountAmount)}</strong></div>
               <div data-checkout-rewards-discount-row hidden><span>Giảm bằng điểm</span><strong data-checkout-rewards-discount>${formatCurrency(0)}</strong></div>
+              <div data-checkout-store-credit-row hidden><span>Số dư N&amp;L sử dụng</span><strong data-checkout-store-credit-amount>− ${formatCurrency(0)}</strong></div>
               <div><span>Thu&#7871; VAT (10%)</span><strong data-checkout-vat>&#272;&#227; g&#7891;m ${formatCurrency(checkoutSummary.vatAmount)}</strong></div>
               <div><span>Phí vận chuyển</span><strong data-checkout-shipping>${formatShippingFee(checkoutSummary.shippingFee)}</strong></div>
               <div class="customer-checkout-free-shipping-hint" data-checkout-free-shipping ${checkoutSummary.freeShippingRemaining > 0 ? "" : "hidden"}><span>${checkoutSummary.freeShippingRemaining > 0 ? `Mua thêm ${formatCurrency(checkoutSummary.freeShippingRemaining)} để được miễn phí vận chuyển` : ""}</span></div>
             </div>
             <div class="customer-checkout-total">
-              <span>Tổng thanh toán</span>
+              <span>Cần thanh toán</span>
               <strong data-checkout-total>${formatCurrency(checkoutSummary.grandTotal)}</strong>
+              <small>Tổng đơn hàng <strong data-checkout-order-total>${formatCurrency(checkoutSummary.grandTotal)}</strong></small>
             </div>
             ${isBuyNow ? `<p class="customer-checkout-verification" data-buy-now-verification role="status" aria-live="polite" hidden></p>` : ""}
             <button class="customer-button customer-checkout-submit" type="submit" data-checkout-submit form="checkout-form" ${isBuyNow || Boolean(cartValidation) ? "disabled" : ""}>Đặt hàng và thanh toán</button>
@@ -4404,7 +4430,7 @@ async function renderCheckoutPage() {
       setCheckoutVerificationBusy(checkoutForm, submitButton, true);
       const applyValidatedItems = (validatedItems) => {
         if (!checkoutForm?.isConnected) return;
-        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0) };
+        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0), storeCreditBalance: Number(checkoutSummary.storeCreditBalance || 0), storeCreditAmount: Number(checkoutSummary.storeCreditAmount || 0) };
         const oldPrice = buyNowItems.reduce((sum, item) => sum + Number(item.unit_price ?? item.sale_price ?? item.price ?? 0) * Number(item.quantity || 1), 0);
         buyNowItems = validatedItems;
         Object.assign(checkoutSummary, getCheckoutSummary(buyNowItems.map(mapBuyNowItemForCheckout), layoutState.cartVoucher.code), {
@@ -4485,7 +4511,7 @@ async function renderCheckoutPage() {
           return;
         }
 
-        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0) };
+        const retainedLoyalty = { loyaltyPoints: Number(checkoutSummary.loyaltyPoints || 0), loyaltyOptions: checkoutSummary.loyaltyOptions || null, projectedEarnPoints: Number(checkoutSummary.projectedEarnPoints || 0), storeCreditBalance: Number(checkoutSummary.storeCreditBalance || 0), storeCreditAmount: Number(checkoutSummary.storeCreditAmount || 0) };
         Object.assign(checkoutSummary, getCheckoutSummary(verifiedItems, layoutState.cartVoucher.code), {
           checkoutMode: "cart",
           cartVerified: true,
@@ -4567,7 +4593,7 @@ function updateBuyNowCheckoutSummary(container, summary) {
   updateTextContent(container.querySelector("[data-checkout-discount]"), formatCurrency(summary.discountAmount));
   updateTextContent(container.querySelector("[data-checkout-vat]"), `Đã gồm ${formatCurrency(summary.vatAmount)}`);
   updateTextContent(container.querySelector("[data-checkout-shipping]"), formatShippingFee(summary.shippingFee));
-  updateTextContent(container.querySelector("[data-checkout-total]"), formatCurrency(summary.grandTotal));
+  refreshCheckoutStoreCredit(container, summary);
   const voucherNode = container.querySelector("[data-checkout-voucher]");
   if (voucherNode) voucherNode.outerHTML = renderCheckoutVoucherSection(summary);
   const paymentPanels = container.querySelector("[data-payment-detail-panels]");
@@ -4588,7 +4614,7 @@ function updateBuyNowCheckoutSummary(container, summary) {
 }
 
 function renderCheckoutPaymentDetails(summary) {
-  const total = formatCurrency(summary?.grandTotal || 0);
+  const total = formatCurrency(Math.max(0, Number(summary?.grandTotal || 0) - Number(summary?.storeCreditAmount || 0)));
   return `
     <div class="customer-payment-detail-panels" data-payment-detail-panels>
       <section class="customer-payment-detail-panel is-active" data-payment-detail="cod">
@@ -4924,6 +4950,24 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
     });
   }
   syncCheckoutSubmitButtonState(form, checkoutSummary);
+  const storeCreditPanel = container.querySelector("[data-checkout-store-credit]");
+  if (storeCreditPanel && customerAuth.isAuthenticated()) {
+    void customerApi("/cart/store-credit", { routeScoped: false }).then((response) => {
+      if (!storeCreditPanel.isConnected) return;
+      checkoutSummary.storeCreditBalance = Math.max(0, Number(response?.data?.balance || 0));
+      storeCreditPanel.hidden = checkoutSummary.storeCreditBalance <= 0;
+      const toggle = storeCreditPanel.querySelector("[data-checkout-store-credit-toggle]");
+      toggle?.addEventListener("change", () => {
+        checkoutSummary.storeCreditAmount = toggle.checked
+          ? Math.min(checkoutSummary.storeCreditBalance, Number(checkoutSummary.grandTotal || 0))
+          : 0;
+        refreshCheckoutStoreCredit(container, checkoutSummary);
+        const panels = container.querySelector("[data-payment-detail-panels]");
+        if (panels) panels.outerHTML = renderCheckoutPaymentDetails(checkoutSummary);
+      });
+      refreshCheckoutStoreCredit(container, checkoutSummary);
+    }).catch(() => { if (storeCreditPanel.isConnected) storeCreditPanel.hidden = true; });
+  }
 
   function refreshWardOptions(filterText = "") {
     const terms = String(filterText || "").trim().toLowerCase();
@@ -5202,6 +5246,7 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
         paymentMethod,
         voucherCode: checkoutSummary.voucherSummary?.status === "success" ? checkoutSummary.voucherSummary.code : null,
         loyaltyPoints: Math.max(0, Number(checkoutSummary.loyaltyPoints || 0)),
+        storeCreditAmount: Math.max(0, Number(checkoutSummary.storeCreditAmount || 0)),
         note
       }, idempotencyKey);
     } catch (error) {

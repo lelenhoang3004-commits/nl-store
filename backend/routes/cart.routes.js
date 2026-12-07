@@ -23,6 +23,7 @@ const cartController = new CartController();
 router.use(authenticate, authorizeRoles(AUTH_ROLES.CUSTOMER));
 
 router.get("/", cartController.show);
+router.get("/store-credit", cartController.storeCredit);
 router.post("/items/bundle", validateRequest(validateAddCartItemsBundleRequest), cartController.addItems);
 router.post("/items", validateRequest(validateAddCartItemRequest), cartController.addItem);
 router.post("/checkout", validateRequest(validateCheckoutRequest), cartController.checkout);

@@ -10,6 +10,7 @@ import { NotificationService } from "./notification.service.js";
 import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
 import { RewardsService } from "./rewards.service.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 const ORDER_STATUSES = ["pending", "confirmed", "processing", "shipping", "completed", "cancelled", "refunded"];
 const ORDER_WORKFLOW = ["pending", "confirmed", "processing", "shipping", "completed"];
@@ -34,7 +35,7 @@ const ORDER_STATUS_LABELS = Object.freeze({
 });
 
 export class AdminOrderService extends BaseService {
-  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction, inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null) {
+  constructor(repository = new AdminOrderRepository(), notificationService = new NotificationService(), transactionRunner = withTransaction, inventoryRepository = null, shippingRepository = null, flashSaleService = null, rewardsService = null, storeCreditRepository = null) {
     super(repository);
     this.notificationService = notificationService;
     this.withTransaction = transactionRunner;
@@ -42,6 +43,7 @@ export class AdminOrderService extends BaseService {
     this.shippingRepository = shippingRepository || (repository instanceof AdminOrderRepository ? new ShippingRepository() : null);
     this.flashSaleService = flashSaleService || (repository instanceof AdminOrderRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
     this.rewardsService = rewardsService || (repository instanceof AdminOrderRepository ? new RewardsService() : null);
+    this.storeCreditRepository = storeCreditRepository || (repository instanceof AdminOrderRepository ? new StoreCreditRepository() : null);
     this.auditRepository = repository instanceof AdminOrderRepository ? auditLogRepository : null;
   }
 
@@ -171,12 +173,22 @@ export class AdminOrderService extends BaseService {
       const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
       const payments = await this.repository.findPaymentByOrderId(orderId, connection);
       const hasSuccessfulPayment = payments.some((payment) => ["paid", "success", "completed", "succeeded"].includes(String(payment.status || "").trim().toLowerCase()));
-      if (["paid", "success", "completed", "succeeded"].includes(normalizedPaymentStatus)
+      const paidEntirelyWithStoreCredit = String(order.paymentMethod || "").toLowerCase() === "store_credit"
+        && Number(order.storeCreditAppliedAmount || 0) >= Number(order.grandTotal || 0) - 0.009;
+      if (!paidEntirelyWithStoreCredit && (["paid", "success", "completed", "succeeded"].includes(normalizedPaymentStatus)
         || Number(order.paidAmount || 0) > 0
-        || hasSuccessfulPayment) {
+        || hasSuccessfulPayment)) {
         throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
       }
       await this.cancelLockedOrder(order, reason || "Order cancelled by administrator.", adminUser, connection);
+      if (Number(order.storeCreditAppliedAmount || 0) > 0) {
+        await this.storeCreditRepository?.applyDelta({
+          userId: Number(order.customerId), amountDelta: Number(order.storeCreditAppliedAmount),
+          sourceType: "order_cancellation", sourceId: Number(order.id),
+          idempotencyKey: `order:${order.id}:store-credit-reversal`,
+          note: `Hoàn số dư N&L đã dùng cho đơn ${order.orderCode || order.id} bị hủy.`, actorId: adminUser.id
+        }, connection);
+      }
       await this.rewardsService?.syncOrderSettlement(orderId, connection, adminUser.id);
       await this.flashSaleService.releaseOrderReservations(orderId, connection);
       await this.auditRepository?.recordEvent({ actorId: adminUser?.id, actorRole: adminUser?.role, module: "order", action: "order.cancel", entityType: "order", entityId: orderId, entityLabel: order.orderCode || order.order_code || order.code || String(orderId), severity: "warning", summary: "Đơn hàng đã được hủy; tồn kho được xử lý trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled` } }, connection);

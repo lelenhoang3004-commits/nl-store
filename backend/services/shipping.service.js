@@ -12,6 +12,7 @@ import { resolveLegacyVariantReferences } from "../utils/order-inventory-referen
 import { createDeliveryEstimate } from "../utils/shipping-estimate.util.js";
 import { FlashSaleService } from "./flash-sale.service.js";
 import { RewardsService } from "./rewards.service.js";
+import { StoreCreditRepository } from "../repositories/store-credit.repository.js";
 
 const SHIPPER_TRANSITIONS = Object.freeze({
   assigned: ["accepted"], accepted: ["picked_up"], picked_up: ["in_transit"],
@@ -20,7 +21,7 @@ const SHIPPER_TRANSITIONS = Object.freeze({
 const RETURN_TASK_STATUSES = new Set(["assigned", "accepted", "picked_up", "delivered", "failed", "returning", "returned_to_store", "returned"]);
 
 export class ShippingService {
-  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null, rewardsService = null) {
+  constructor(repository = new ShippingRepository(), orderRepository = new OrderRepository(), inventoryRepository = new InventoryRepository(), notificationService = new NotificationService(), transactionRunner = (callback) => databaseClient.withTransaction(callback), uploadService = new UploadService(), flashSaleService = null, rewardsService = null, storeCreditRepository = null) {
     this.repository = repository;
     this.orderRepository = orderRepository;
     this.inventoryRepository = inventoryRepository;
@@ -29,6 +30,7 @@ export class ShippingService {
     this.uploadService = uploadService;
     this.flashSaleService = flashSaleService || (repository instanceof ShippingRepository ? new FlashSaleService() : { releaseOrderReservations: async () => {}, captureOrderReservations: async () => {} });
     this.rewardsService = rewardsService || (repository instanceof ShippingRepository ? new RewardsService() : null);
+    this.storeCreditRepository = storeCreditRepository || (repository instanceof ShippingRepository ? new StoreCreditRepository() : null);
     this.auditRepository = repository instanceof ShippingRepository ? auditLogRepository : null;
   }
 
@@ -299,6 +301,7 @@ export class ShippingService {
       await this.repository.updateShipmentStatus(shipment, "returned", {}, connection);
       if (shipment.order_status !== "cancelled") {
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", "Đơn giao thất bại và hàng đã được nhận lại tại kho.", admin.id, connection);
+        await this.refundCancelledOrderStoreCredit(shipment, admin.id, connection);
         await this.auditRepository?.recordEvent({ actorId: admin?.id, actorRole: admin?.role, module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Đơn được đóng sau khi kho xác nhận đã nhận hàng hoàn.", changes: { status: `${shipment.order_status} -> cancelled`, inventoryRestored: true } }, connection);
       }
       await this.repository.voidPendingCod(shipment.id, connection);
@@ -323,6 +326,7 @@ export class ShippingService {
 
         const note = "Đơn giao thất bại sau 3 lần thử và đã tới ngày giao tối đa; đơn được đóng, chờ kho xác nhận nhận hàng hoàn.";
         await this.repository.updateOrderStatus(shipment.order_id, "cancelled", note, null, connection);
+        await this.refundCancelledOrderStoreCredit(shipment, null, connection);
         await this.flashSaleService.releaseOrderReservations(shipment.order_id, connection);
         await this.auditRepository?.recordEvent({ actorId: null, actorRole: "SYSTEM", module: "order", action: "order.status_change", entityType: "order", entityId: shipment.order_id, entityLabel: shipment.order_code || String(shipment.order_id), severity: "warning", summary: "Đơn tự chuyển sang thất bại sau ba lần giao không thành công và quá hạn giao.", changes: { status: `${shipment.order_status} -> cancelled`, failedAttempts } }, connection);
         await this.repository.voidPendingCod(shipment.id, connection);
@@ -376,6 +380,18 @@ export class ShippingService {
     }
     if (!orderId || !await this.repository.findOrderForUpdate(orderId, connection)) return null;
     return this.repository.findShipmentForUpdate(id, connection);
+  }
+
+  async refundCancelledOrderStoreCredit(shipment, actorId, connection) {
+    const amount = Number(shipment.store_credit_applied_amount || 0);
+    const customerId = Number(shipment.customer_id);
+    const orderId = Number(shipment.order_id);
+    if (amount <= 0 || !customerId || !orderId) return;
+    await this.storeCreditRepository?.applyDelta({
+      userId: customerId, amountDelta: amount, sourceType: "order_cancellation", sourceId: orderId,
+      idempotencyKey: `order:${orderId}:store-credit-reversal`,
+      note: `Hoàn số dư N&L đã dùng cho đơn ${shipment.order_code || orderId} giao thất bại.`, actorId
+    }, connection);
   }
 
   async restoreReturnedItems(items, shipment, admin, connection) {
