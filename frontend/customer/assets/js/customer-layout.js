@@ -133,7 +133,7 @@ function bindProductDetailPrefetch() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261207-phone-overlap-v1");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261207-zalo-quick-contact-v1");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
@@ -1313,7 +1313,7 @@ async function renderBrandDetailPage(slug, routeGeneration) {
 async function renderCustomerSupportRoute(ticketId, routeGeneration) {
   layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="support-loading">Đang mở Trung tâm hỗ trợ…</div></div>';
   try {
-    const module = await import("../../support/support-page.js?v=20261206-support-v1");
+    const module = await import("../../support/support-page.js?v=20261207-support-zalo-v1");
     if (routeGeneration !== customerRouteGeneration) return;
     await module.renderSupportPage(layoutState.main, ticketId);
   } catch (error) {

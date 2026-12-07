@@ -1340,3 +1340,97 @@
   background: linear-gradient(145deg, #2867e6, #1d4bbd);
   box-shadow: 0 8px 18px rgba(37, 91, 214, .28);
 }
+/* Quick Zalo contact sits beside the assistant launcher for urgent help. */
+.nl-chatbot-zalo-contact {
+  position: absolute;
+  right: 0;
+  bottom: 126px;
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 12px 6px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(120deg, #0068ff, #2387ff 72%, #3d9cff);
+  box-shadow: 0 12px 28px rgba(0, 104, 255, 0.28), inset 0 1px rgba(255, 255, 255, 0.25);
+  text-decoration: none;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.nl-chatbot-zalo-contact:hover,
+.nl-chatbot-zalo-contact:focus-visible {
+  color: #fff;
+  box-shadow: 0 16px 34px rgba(0, 104, 255, 0.34), inset 0 1px rgba(255, 255, 255, 0.25);
+  transform: translateY(-2px);
+  outline: 3px solid rgba(0, 104, 255, 0.22);
+  outline-offset: 3px;
+}
+
+.nl-chatbot-zalo-mark {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  border-radius: 11px 11px 11px 5px;
+  color: #0873ff;
+  background: #fff;
+  box-shadow: 0 3px 9px rgba(0, 35, 110, 0.18);
+  font-size: 18px;
+  font-weight: 850;
+  line-height: 1;
+}
+
+.nl-chatbot-zalo-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.nl-chatbot-zalo-copy strong {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.nl-chatbot-zalo-copy small {
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.nl-chatbot-zalo-contact > i {
+  margin-left: 2px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 10px;
+}
+
+.nl-chatbot.is-open .nl-chatbot-zalo-contact {
+  display: none;
+}
+
+.nl-chatbot.is-over-action:not(.is-open) .nl-chatbot-zalo-contact {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .nl-chatbot-zalo-contact {
+    bottom: 120px;
+    min-height: 42px;
+    gap: 8px;
+    padding: 5px 10px 5px 6px;
+  }
+
+  .nl-chatbot-zalo-mark {
+    width: 30px;
+    height: 30px;
+    flex-basis: 30px;
+  }
+}
