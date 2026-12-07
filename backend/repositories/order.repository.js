@@ -8,6 +8,7 @@ import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
+import { selectOptionalColumn } from "../utils/schema-capability.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   orderCode: "order_code",
@@ -45,14 +46,23 @@ const ORDER_COLUMNS = `
 const ORDER_STATUS_CANCELLED = "cancelled";
 
 export class OrderRepository extends BaseRepository {
+  async getOrderColumns(connection = null) {
+    const storeCreditColumn = await selectOptionalColumn(
+      (sql, params) => this.execute(sql, params, connection),
+      { tableName: "orders", columnName: "store_credit_applied_amount" }
+    );
+    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn);
+  }
+
   async findAll(options) {
     const startedAt = Date.now();
     const { whereSql, params } = this.buildWhereClause(options);
     const sortColumn = SORT_COLUMNS[options.sort.field] || SORT_COLUMNS.createdAt;
     const sortDirection = options.sort.direction === "asc" ? "ASC" : "DESC";
     const pagination = sanitizePagination(options.pagination.limit, options.pagination.offset);
+    const orderColumns = await this.getOrderColumns();
     const [rows] = await this.execute(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${orderColumns}
       FROM orders
       ${whereSql}
       ORDER BY ${sortColumn} ${sortDirection}
@@ -89,8 +99,9 @@ export class OrderRepository extends BaseRepository {
   }
 
   async findByIdForUpdate(id, connection) {
+    const orderColumns = await this.getOrderColumns(connection);
     const [rows] = await this.execute(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${orderColumns}
       FROM orders
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1
@@ -104,8 +115,9 @@ export class OrderRepository extends BaseRepository {
 
   async findById(id) {
     const startedAt = Date.now();
+    const orderColumns = await this.getOrderColumns();
     const [rows] = await this.execute(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${orderColumns}
       FROM orders
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1`,

@@ -5,6 +5,7 @@ import { logger } from "../utils/logger.util.js";
 import { normalizeSqlParams, sanitizePagination } from "../utils/sql-query.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { resolveLegacyVariantReferences } from "../utils/order-inventory-reference.util.js";
+import { selectOptionalColumn } from "../utils/schema-capability.util.js";
 
 const SORT_COLUMNS = Object.freeze({
   createdAt: "created_at",
@@ -24,14 +25,23 @@ const ORDER_COLUMNS = `
 `;
 
 export class AdminOrderRepository extends BaseRepository {
+  async getOrderColumns(connection = null) {
+    const storeCreditColumn = await selectOptionalColumn(
+      (sql, params) => this.execute(sql, params, connection),
+      { tableName: "orders", columnName: "store_credit_applied_amount" }
+    );
+    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn);
+  }
+
   async findAll(options) {
     const startedAt = Date.now();
     const { whereSql, params } = this.buildWhereClause(options);
     const sortColumn = SORT_COLUMNS[options.sortBy] || SORT_COLUMNS.createdAt;
     const sortDirection = options.sortDirection === "asc" ? "ASC" : "DESC";
     const pagination = sanitizePagination(options.limit, options.offset);
+    const orderColumns = await this.getOrderColumns();
     const [rows] = await this.execute(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${orderColumns}
       FROM orders
       ${whereSql}
       ORDER BY ${sortColumn} ${sortDirection}
@@ -50,8 +60,9 @@ export class AdminOrderRepository extends BaseRepository {
   }
 
   async findById(id, connection = null, lockForUpdate = false) {
+    const orderColumns = await this.getOrderColumns(connection);
     const [rows] = await this.execute(
-      `SELECT ${ORDER_COLUMNS}
+      `SELECT ${orderColumns}
       FROM orders
       WHERE id = ? AND deleted_at IS NULL
       LIMIT 1${lockForUpdate ? " FOR UPDATE" : ""}`,

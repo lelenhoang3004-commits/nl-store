@@ -8,6 +8,8 @@ import { Order } from "../models/order.model.js";
 import { PaymentTransaction } from "../models/payment.model.js";
 import { Product } from "../models/product.model.js";
 import { logger } from "../utils/logger.util.js";
+import { AppError } from "../utils/app-error.util.js";
+import { hasDatabaseColumn } from "../utils/schema-capability.util.js";
 
 let schemaReadyPromise = null;
 
@@ -428,34 +430,49 @@ export class CartRepository extends BaseRepository {
   }
 
   async createOrder(payload, connection) {
+    const hasStoreCreditColumn = await hasDatabaseColumn(
+      (sql, params) => connection.execute(sql, params),
+      "orders",
+      "store_credit_applied_amount"
+    );
+    const storeCreditAppliedAmount = Number(payload.storeCreditAppliedAmount || 0);
+    if (!hasStoreCreditColumn && storeCreditAppliedAmount > 0) {
+      throw new AppError(
+        "Thanh toán bằng số dư N&L tạm thời chưa khả dụng vì cơ sở dữ liệu cần được cập nhật.",
+        503,
+        "STORE_CREDIT_SCHEMA_UNAVAILABLE"
+      );
+    }
+
+    const values = [
+      payload.orderCode,
+      payload.customerId,
+      payload.customerName,
+      payload.customerEmail,
+      payload.customerPhone,
+      JSON.stringify(payload.shippingAddress || null),
+      payload.status,
+      payload.paymentStatus,
+      payload.paymentMethod,
+      payload.subtotal,
+      payload.discountTotal,
+      payload.shippingFee,
+      payload.taxTotal,
+      payload.grandTotal,
+      payload.paidAmount,
+      ...(hasStoreCreditColumn ? [storeCreditAppliedAmount] : []),
+      payload.loyaltyPointsRedeemed || 0,
+      payload.loyaltyPointsEarned || 0,
+      payload.loyaltyDiscountAmount || 0,
+      payload.loyaltyEligibleAmount || 0,
+      payload.loyaltyPolicySnapshot ? JSON.stringify(payload.loyaltyPolicySnapshot) : null,
+      payload.note
+    ];
     const [result] = await connection.execute(
       `INSERT INTO orders
-        (order_code, customer_id, customer_name, customer_email, customer_phone, shipping_address, status, payment_status, payment_method, subtotal, discount_total, shipping_fee, tax_total, grand_total, paid_amount, store_credit_applied_amount, loyalty_points_redeemed, loyalty_points_earned, loyalty_discount_amount, loyalty_eligible_amount, loyalty_policy_snapshot, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        payload.orderCode,
-        payload.customerId,
-        payload.customerName,
-        payload.customerEmail,
-        payload.customerPhone,
-        JSON.stringify(payload.shippingAddress || null),
-        payload.status,
-        payload.paymentStatus,
-        payload.paymentMethod,
-        payload.subtotal,
-        payload.discountTotal,
-        payload.shippingFee,
-        payload.taxTotal,
-        payload.grandTotal,
-        payload.paidAmount,
-        payload.storeCreditAppliedAmount || 0,
-        payload.loyaltyPointsRedeemed || 0,
-        payload.loyaltyPointsEarned || 0,
-        payload.loyaltyDiscountAmount || 0,
-        payload.loyaltyEligibleAmount || 0,
-        payload.loyaltyPolicySnapshot ? JSON.stringify(payload.loyaltyPolicySnapshot) : null,
-        payload.note
-      ]
+        (order_code, customer_id, customer_name, customer_email, customer_phone, shipping_address, status, payment_status, payment_method, subtotal, discount_total, shipping_fee, tax_total, grand_total, paid_amount${hasStoreCreditColumn ? ", store_credit_applied_amount" : ""}, loyalty_points_redeemed, loyalty_points_earned, loyalty_discount_amount, loyalty_eligible_amount, loyalty_policy_snapshot, note)
+      VALUES (${values.map(() => "?").join(", ")})`,
+      values
     );
 
     return result.insertId;

@@ -42,7 +42,7 @@ test("admin order list sanitizes Railway pagination", async () => {
   const capture = createCaptureClient();
   const repository = new AdminOrderRepository(capture.client);
   await repository.findAll({ search: "", sortBy: "createdAt", sortDirection: "desc", limit: "10", offset: undefined });
-  assertSafeListQuery(capture.calls[0]);
+  assertSafeListQuery(capture.calls.at(-1));
 });
 
 test("admin payment transaction list sanitizes Railway pagination", async () => {
