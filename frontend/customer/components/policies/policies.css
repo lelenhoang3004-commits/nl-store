@@ -368,3 +368,112 @@
   }
 
 }
+
+@media (max-width: 560px) {
+  .customer-policies-page {
+    min-width: 0;
+    padding: 28px 0 48px;
+  }
+
+  .customer-policies-page .customer-container {
+    width: min(calc(100% - 24px), 520px);
+    max-width: 520px;
+    min-width: 0;
+  }
+
+  .policies-hero {
+    margin-bottom: 20px;
+    padding-inline: 4px;
+  }
+
+  .policies-hero h1 {
+    font-size: clamp(1.75rem, 7vw, 2.2rem);
+    overflow-wrap: anywhere;
+  }
+
+  .policies-hero p {
+    font-size: 0.94rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .policies-index a,
+  .policy-document,
+  .policy-document-heading,
+  .policy-document-heading > div,
+  .shipping-rate-grid article,
+  .support-contact-grid a {
+    min-width: 0;
+  }
+
+  .policies-index strong,
+  .policy-document h2,
+  .policy-document h3,
+  .policy-document p,
+  .policy-document li {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .policy-document {
+    margin-top: 14px;
+    padding: 20px 17px;
+    border-radius: 18px;
+  }
+
+  .policy-document-heading {
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+  }
+
+  .policy-document-heading > div {
+    flex: 1;
+  }
+
+  .policy-document-heading small {
+    font-size: 0.64rem;
+    letter-spacing: 0.08em;
+  }
+
+  .policy-document h2 {
+    font-size: clamp(1.3rem, 5.8vw, 1.6rem);
+  }
+
+  .policy-document h3 {
+    font-size: 0.98rem;
+    line-height: 1.45;
+  }
+
+  .policy-document .policy-lead {
+    margin-bottom: 20px;
+    font-size: 0.96rem;
+    line-height: 1.65;
+  }
+
+  .policy-document p,
+  .policy-document li {
+    font-size: 0.9rem;
+    line-height: 1.65;
+  }
+
+  .policy-document ul,
+  .policy-document ol {
+    padding-inline-start: 20px;
+  }
+
+  .policy-document .policy-law-reference {
+    padding: 12px;
+  }
+
+  .support-table-wrap {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .support-contact-grid strong {
+    overflow-wrap: anywhere;
+  }
+}

@@ -6281,3 +6281,77 @@
     overflow-wrap: anywhere;
   }
 }
+/* Mobile login methods: three equally sized, icon-led provider cards. */
+@media (max-width: 560px) {
+  .auth-login-content .auth-login-method-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .auth-login-content .auth-login-method-grid > .auth-social-button,
+  .auth-login-content .auth-login-method-grid > .auth-phone-button {
+    width: 100%;
+    min-width: 0;
+    min-height: 82px;
+    height: 82px;
+    padding: 9px 4px;
+    gap: 7px;
+    flex-direction: column;
+    justify-content: center;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    border-radius: 16px;
+    background: linear-gradient(155deg, #fff 15%, #f8fbff 100%);
+    box-shadow: 0 8px 18px rgba(23, 47, 88, 0.055);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+    transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  }
+
+  .auth-login-content .auth-login-method-grid > .auth-social-button span:last-child,
+  .auth-login-content .auth-login-method-grid > .auth-phone-button span {
+    display: block;
+    max-width: 100%;
+    line-height: 1.15;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  .auth-login-content .auth-login-method-grid .auth-social-icon,
+  .auth-login-content .auth-login-method-grid .auth-phone-button > i {
+    display: grid;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: #edf4ff;
+    font-size: 14px;
+  }
+
+  .auth-login-content .auth-login-method-grid .auth-social-icon.google {
+    color: #e4483c;
+  }
+
+  .auth-login-content .auth-login-method-grid .auth-social-icon.facebook {
+    color: #1877f2;
+  }
+
+  .auth-login-content .auth-login-method-grid .auth-phone-button > i {
+    color: #2563eb;
+  }
+
+  .auth-login-content .auth-login-method-grid > .auth-social-button:hover,
+  .auth-login-content .auth-login-method-grid > .auth-phone-button:hover,
+  .auth-login-content .auth-login-method-grid > .auth-social-button:focus-visible,
+  .auth-login-content .auth-login-method-grid > .auth-phone-button:focus-visible {
+    border-color: rgba(37, 99, 235, 0.38);
+    background: #f2f7ff;
+    box-shadow: 0 10px 22px rgba(37, 99, 235, 0.12);
+    transform: translateY(-2px);
+    outline: none;
+  }
+}
