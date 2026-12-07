@@ -1,11 +1,11 @@
 import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError } from "../../assets/js/notify.js";
-import { getReportQuickRange, getReportQuickRangeDates, matchReportQuickRange } from "./quick-range.js";
+import { getReportQuickRange, getReportQuickRangeDates, matchReportQuickRange } from "./quick-range.js?v=20261207-period-presets-v1";
 
 const state = { root: null, report: null, requestId: 0, query: null };
 
-export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261207-range-sync-v2", import.meta.url)); }
+export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261207-period-presets-v1", import.meta.url)); }
 export function initReportsPage(root = document) {
   state.root = root;
   const defaultRange = getReportQuickRange(30);

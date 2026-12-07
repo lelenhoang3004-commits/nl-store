@@ -64,10 +64,10 @@ test("report quick ranges synchronize the selected dates, chart grouping, and AP
     });
     await page.waitForFunction(() => document.querySelector("[data-report-status]")?.hidden === true);
 
-    assert.equal(await page.locator("[data-report-period]").inputValue(), "week", "the default 30-day range starts grouped by week");
+    assert.equal(await page.locator("[data-report-period]").inputValue(), "month", "the default 30-day range starts grouped by month");
     assert.equal(await page.locator('[data-report-days="30"]').getAttribute("aria-pressed"), "true");
 
-    for (const [days, period] of [[7, "day"], [30, "week"], [90, "week"], [365, "month"]]) {
+    for (const [days, period] of [[7, "week"], [30, "month"], [90, "quarter"], [365, "year"]]) {
       requests.length = 0;
       await page.locator(`[data-report-days="${days}"]`).click();
       await page.waitForFunction(() => document.querySelector("[data-report-status]")?.hidden === true);
@@ -83,7 +83,7 @@ test("report quick ranges synchronize the selected dates, chart grouping, and AP
     assert.equal(await page.locator("[data-report-period]").inputValue(), "day", "manual grouping remains selectable");
     await page.locator('[data-report-days="365"]').click();
     await page.waitForFunction(() => document.querySelector("[data-report-status]")?.hidden === true);
-    assert.equal(await page.locator("[data-report-period]").inputValue(), "month", "choosing a preset restores its matching grouping");
+    assert.equal(await page.locator("[data-report-period]").inputValue(), "year", "choosing a preset restores its matching grouping");
   } finally {
     await page.close();
   }

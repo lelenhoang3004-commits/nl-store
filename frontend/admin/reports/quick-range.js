@@ -1,8 +1,8 @@
 export const REPORT_QUICK_RANGES = Object.freeze({
-  7: Object.freeze({ days: 7, period: "day" }),
-  30: Object.freeze({ days: 30, period: "week" }),
-  90: Object.freeze({ days: 90, period: "week" }),
-  365: Object.freeze({ days: 365, period: "month" })
+  7: Object.freeze({ days: 7, period: "week" }),
+  30: Object.freeze({ days: 30, period: "month" }),
+  90: Object.freeze({ days: 90, period: "quarter" }),
+  365: Object.freeze({ days: 365, period: "year" })
 });
 
 export function getReportQuickRange(value) {

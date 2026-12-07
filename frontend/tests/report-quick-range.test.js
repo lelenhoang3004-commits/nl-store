@@ -4,10 +4,10 @@ import { getReportQuickRange, getReportQuickRangeDates, matchReportQuickRange } 
 
 test("report quick ranges keep their date range and chart grouping paired", () => {
   const expected = [
-    { days: 7, period: "day", dateFrom: "2026-12-01" },
-    { days: 30, period: "week", dateFrom: "2026-11-08" },
-    { days: 90, period: "week", dateFrom: "2026-09-09" },
-    { days: 365, period: "month", dateFrom: "2025-12-08" }
+    { days: 7, period: "week", dateFrom: "2026-12-01" },
+    { days: 30, period: "month", dateFrom: "2026-11-08" },
+    { days: 90, period: "quarter", dateFrom: "2026-09-09" },
+    { days: 365, period: "year", dateFrom: "2025-12-08" }
   ];
 
   for (const item of expected) {

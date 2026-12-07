@@ -26,4 +26,4 @@ function isDate(value) { return /^\d{4}-\d{2}-\d{2}$/.test(String(value || "")) 
 function today() { return new Date().toISOString().slice(0, 10); }
 function addDays(value, amount) { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + amount); return date.toISOString().slice(0, 10); }
 function daysBetween(from, to) { return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000); }
-function inferPeriod(from, to) { const days = daysBetween(from, to) + 1; return days <= 1 ? "day" : days <= 14 ? "day" : days <= 90 ? "week" : days <= 400 ? "month" : days <= 1000 ? "quarter" : "year"; }
+function inferPeriod(from, to) { const days = daysBetween(from, to) + 1; return days <= 1 ? "day" : days <= 7 ? "week" : days <= 31 ? "month" : days <= 92 ? "quarter" : "year"; }
