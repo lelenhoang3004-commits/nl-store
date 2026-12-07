@@ -1415,9 +1415,17 @@
   display: none;
 }
 
+.nl-chatbot.is-open .nl-chatbot-zalo-label {
+  display: none;
+}
+
 .nl-chatbot.is-over-action:not(.is-open) .nl-chatbot-zalo-contact {
   visibility: hidden;
   pointer-events: none;
+}
+
+.nl-chatbot.is-over-action:not(.is-open) .nl-chatbot-zalo-label {
+  visibility: hidden;
 }
 
 @media (max-width: 640px) {
@@ -1473,6 +1481,35 @@
   display: none;
 }
 
+.nl-chatbot-zalo-label {
+  position: absolute;
+  right: 32px;
+  bottom: 182px;
+  z-index: 1;
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 9px;
+  transform: translateX(50%);
+  border: 1px solid rgba(255, 255, 255, .86);
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(120deg, #0757d8, #287cf2 70%, #4c66ed);
+  box-shadow: 0 8px 18px rgba(20, 83, 190, .25), inset 0 1px rgba(255, 255, 255, .2);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .045em;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.nl-chatbot-zalo-label i {
+  font-size: 9px;
+}
+
 @media (max-width: 640px) {
   .nl-chatbot-zalo-contact {
     bottom: 102px;
@@ -1486,5 +1523,13 @@
     height: 27px;
     flex-basis: 27px;
     font-size: 16px;
+  }
+
+  .nl-chatbot-zalo-label {
+    right: 29px;
+    bottom: 168px;
+    min-height: 23px;
+    padding-inline: 8px;
+    font-size: 8px;
   }
 }
