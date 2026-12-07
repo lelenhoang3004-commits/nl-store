@@ -1313,7 +1313,7 @@ async function renderBrandDetailPage(slug, routeGeneration) {
 async function renderCustomerSupportRoute(ticketId, routeGeneration) {
   layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="support-loading">Đang mở Trung tâm hỗ trợ…</div></div>';
   try {
-    const module = await import("../../support/support-page.js?v=20261207-support-address-v1");
+    const module = await import("../../support/support-page.js?v=20261207-support-contact-details-v2");
     if (routeGeneration !== customerRouteGeneration) return;
     await module.renderSupportPage(layoutState.main, ticketId);
   } catch (error) {
