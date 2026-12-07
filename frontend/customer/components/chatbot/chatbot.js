@@ -25,7 +25,7 @@ const DEFAULT_SUGGESTIONS = [
   "Liên hệ hỗ trợ"
 ];
 const COLLAPSED_SUGGESTION_COUNT = 2;
-const WELCOME_MESSAGE = "Xin chào! Mình là Mimi, trợ lý thời trang AI của N&L Store. Mình có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
+const WELCOME_MESSAGE = "Xin chào! Mình là Mimi, trợ lý AI của N&L Store. Mình có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
 
 let chatbotState = {
   root: null,
@@ -85,10 +85,10 @@ export function initCustomerChatbot() {
 function createChatbotHtml() {
   return `
     <section class="nl-chatbot" data-nl-chatbot>
-      <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Mimi — Trợ lý thời trang AI của N&L Store">
+      <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Mimi - Trợ lý AI của N&L Store">
         <header class="nl-chatbot-header">
           <div class="nl-chatbot-avatar"><span class="nl-chatbot-online-dot" aria-hidden="true"></span>${avatarImage()}</div>
-          <div class="nl-chatbot-title"><strong>Mimi</strong><small>Trợ lý thời trang AI</small><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
+          <div class="nl-chatbot-title"><strong>Mimi - Trợ lý AI</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
           <button class="nl-chatbot-new" type="button" data-chatbot-clear aria-label="Tạo cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
           <button class="nl-chatbot-reset" type="button" data-chatbot-reset aria-label="Đưa chatbot về vị trí mặc định"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></button>
           <button class="nl-chatbot-close" type="button" data-chatbot-close aria-label="Đóng chatbot"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -770,7 +770,7 @@ function scopedStorageKey(baseKey) {
 }
 
 function avatarImage() {
-  return `<img src="${AVATAR_URL}" alt="Mimi, trợ lý thời trang AI" onerror="this.replaceWith(window.createChatbotFallbackIcon())">`;
+  return `<img src="${AVATAR_URL}" alt="Mimi, trợ lý AI" onerror="this.replaceWith(window.createChatbotFallbackIcon())">`;
 }
 
 function createFallbackIcon() {
