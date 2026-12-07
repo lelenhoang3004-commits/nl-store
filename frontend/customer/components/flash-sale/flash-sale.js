@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261203-rating-trim-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
 import { getCachedPublicJson } from "../../assets/js/public-catalog-cache.js";
 
 const FLASH_SALE_API = globalThis.FASHION_API_BASE_URL ?? ( ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)

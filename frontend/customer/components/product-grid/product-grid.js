@@ -94,6 +94,7 @@ function renderPagination(page, totalPages, onPageChange) {
       ${pages.map((value) => value === "…"
         ? '<span class="product-page-ellipsis" aria-hidden="true">…</span>'
         : `<button class="product-page-btn ${value === page ? "is-active" : ""}" type="button" ${value === page ? 'aria-current="page"' : ""} data-page-btn="${value}" data-page-handler="${onPageChange}">${value}</button>`).join("")}
+      <span class="product-pagination-current" aria-label="Trang ${page} trên ${totalPages}"><span>Trang</span><strong>${page}</strong><span>/ ${totalPages}</span></span>
       <button class="product-page-btn" type="button" ${page >= totalPages ? "disabled" : ""} data-page-btn="${Math.max(1, Math.min(totalPages, page + 1))}" data-page-handler="${onPageChange}">
         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
       </button>

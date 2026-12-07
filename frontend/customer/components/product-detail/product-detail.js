@@ -1,5 +1,5 @@
 import { formatRating } from "../../../assets/js/rating-format.js?v=20261203-rating-format-v1";
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261203-rating-format-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
 import { notifyWarning } from "../../../assets/js/notify.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "../../assets/js/public-catalog-cache.js";
 import { createProductReviewsSection, initProductReviews } from "../product-reviews/product-reviews.js?v=20261203-rating-format-v1";

@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261203-rating-trim-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
 
 export function createFeaturedProductsSection(options = {}) {
   const {

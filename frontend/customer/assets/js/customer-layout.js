@@ -2,9 +2,9 @@ import { createCustomerFooter } from "../../components/footer/footer.js?v=202612
 import { createCustomerPoliciesPage } from "../../components/policies/policies.js?v=20261203-customer-support-v1";
 import { createCustomerHeader, initCustomerHeader } from "../../components/header/header.js?v=20261206-customer-tier-badge-v4";
 import { createProductCard, initProductCard } from "../../components/product-card/product-card.js?v=20261203-rating-trim-v1";
-import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261203-rating-trim-v1";
-import { createHomePage, initHomePage } from "../../home/home.js?v=20261204-cms-flash-sales-v1";
-import { renderFlashSalesPage } from "../../components/flash-sale/flash-sale.js?v=20261204-cms-flash-sales-v1";
+import { createProductGrid, initProductGrid } from "../../components/product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
+import { createHomePage, initHomePage } from "../../home/home.js?v=20261207-mobile-pagination-v1";
+import { renderFlashSalesPage } from "../../components/flash-sale/flash-sale.js?v=20261207-mobile-pagination-v1";
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261205-logout-security-v1";
 import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
@@ -114,7 +114,7 @@ let productDetailModulePromise = null;
 let productDetailPrefetchBound = false;
 
 async function getProductDetailModule() {
-  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261203-size-order-v1");
+  productDetailModulePromise ||= import("../../components/product-detail/product-detail.js?v=20261207-mobile-pagination-v1");
   return productDetailModulePromise;
 }
 
@@ -133,7 +133,7 @@ function bindProductDetailPrefetch() {
 
 async function initCustomerChatbotLazy() {
   try {
-    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261206-chatbot-relevance-v1");
+    const { initCustomerChatbot } = await import("../../components/chatbot/chatbot.js?v=20261207-phone-overlap-v1");
     initCustomerChatbot();
   } catch (error) {
     console.debug("[customer] chatbot module unavailable", error?.message || error);
@@ -1300,7 +1300,7 @@ function renderHomeRoute(sectionId = "") {
 async function renderBrandDetailPage(slug, routeGeneration) {
   layoutState.main.innerHTML = '<div class="customer-container customer-page-shell customer-brand-page-shell" aria-live="polite"><div class="brand-page-loading">Đang tải thương hiệu…</div></div>';
   try {
-    const module = await import("../../brands/brand-page.js?v=20261206-brand-page-v1");
+    const module = await import("../../brands/brand-page.js?v=20261207-mobile-pagination-v1");
     if (routeGeneration !== customerRouteGeneration || currentRoute !== `brand/${slug}`) return;
     await module.renderBrandPage(layoutState.main, decodeURIComponent(slug));
   } catch (error) {

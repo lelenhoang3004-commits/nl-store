@@ -1,4 +1,4 @@
-import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261203-rating-trim-v1";
+import { createProductGrid, initProductGrid } from "../product-grid/product-grid.js?v=20261207-mobile-pagination-v1";
 import { createButton, initButtons } from "../button/button.js";
 import { createBadge, initBadges } from "../badge/badge.js";
 import { createSkeletonGrid, initSkeletons } from "../skeleton/skeleton.js";

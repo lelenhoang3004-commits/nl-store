@@ -523,10 +523,38 @@
 }
 
 @media (max-width: 560px) {
+  [data-product-detail-page].customer-page-shell {
+    width: calc(100% - 20px);
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
   .product-detail,
   .product-detail-loading {
-    padding: 18px;
-    gap: 20px;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+    gap: 18px;
+  }
+
+  .product-detail-gallery,
+  .product-detail-info,
+  .product-detail-main-image,
+  .product-detail-options,
+  .product-detail-option-group {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .product-detail-main-image img {
+    width: 100%;
+    max-width: 100%;
+    max-height: min(68svh, 520px);
+    object-fit: contain;
+    object-position: center;
   }
 
   .product-detail-info h1 {
@@ -539,10 +567,83 @@
   }
 
   .product-detail-thumbs {
+    width: min(100%, 400px);
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .product-detail-attributes,
+  .product-detail-attributes dl,
+  .product-detail-attributes dl div,
+  .product-detail-attributes dt,
+  .product-detail-attributes dd {
+    min-width: 0;
+  }
+
+  .product-detail-attributes dl div {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    gap: 8px;
+  }
+
+  .product-detail-attributes dt,
+  .product-detail-attributes dd {
+    overflow-wrap: anywhere;
+  }
+
+  .product-detail-specs,
+  .product-detail-specs div,
+  .product-detail-specs dt,
+  .product-detail-specs dd {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .product-detail-specs div {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .product-detail-specs dt,
+  .product-detail-specs dd {
+    flex: 1 1 40%;
+    overflow-wrap: anywhere;
+  }
+
+  .product-detail-specs dd {
+    text-align: right;
+  }
+
+  .product-detail-size-heading {
+    flex-wrap: wrap;
+  }
+
+  .product-detail-option-list {
+    gap: 7px;
+  }
+
+  .product-detail-option {
+    max-width: 100%;
+    padding-inline: 10px;
+  }
+
+  .product-detail-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .product-detail-actions .customer-button {
-    flex: 1 1 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: 9px 10px;
+    font-size: .84rem;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 380px) {
+  .product-detail-actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

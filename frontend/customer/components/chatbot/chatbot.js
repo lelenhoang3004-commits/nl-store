@@ -246,17 +246,21 @@ function syncFloatingActionCollision() {
     collisionCheckScheduled = false;
     const root = chatbotState.root;
     const toggle = root?.querySelector("[data-chatbot-toggle]");
+    const label = root?.querySelector("[data-chatbot-label]");
     if (!root || !toggle || root.classList.contains("is-open")) return;
 
-    const button = toggle.getBoundingClientRect();
-    const overlapsAction = [...document.querySelectorAll("[data-page-btn], [data-add-to-cart], [data-buy-now], [data-checkout-submit]")]
+    const floatingControls = [toggle, label]
+      .filter((element) => element && window.getComputedStyle(element).display !== "none")
+      .map((element) => element.getBoundingClientRect());
+    const overlapsAction = [...document.querySelectorAll("[data-page-btn], [data-add-to-cart], [data-buy-now], [data-product-detail-add-to-cart], [data-product-detail-buy-now], [data-checkout-submit]")]
       .some((element) => {
         const style = window.getComputedStyle(element);
         if (style.display === "none" || style.visibility === "hidden" || element.disabled) return false;
         const action = element.getBoundingClientRect();
-        return action.width > 0 && action.height > 0
-          && button.left < action.right && button.right > action.left
-          && button.top < action.bottom && button.bottom > action.top;
+        return action.width > 0 && action.height > 0 && floatingControls.some((floating) => (
+          floating.left < action.right && floating.right > action.left
+          && floating.top < action.bottom && floating.bottom > action.top
+        ));
       });
     root.classList.toggle("is-over-action", overlapsAction);
   });
