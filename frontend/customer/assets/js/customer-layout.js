@@ -1313,7 +1313,7 @@ async function renderBrandDetailPage(slug, routeGeneration) {
 async function renderCustomerSupportRoute(ticketId, routeGeneration) {
   layoutState.main.innerHTML = '<div class="customer-container customer-page-shell"><div class="support-loading">Đang mở Trung tâm hỗ trợ…</div></div>';
   try {
-    const module = await import("../../support/support-page.js?v=20261207-support-zalo-v1");
+    const module = await import("../../support/support-page.js?v=20261207-support-address-v1");
     if (routeGeneration !== customerRouteGeneration) return;
     await module.renderSupportPage(layoutState.main, ticketId);
   } catch (error) {
@@ -1345,10 +1345,22 @@ async function applyCmsFooter(footer) {
   const phone = footer.querySelector("[data-footer-phone]");
   const email = footer.querySelector("[data-footer-email]");
   if (footerContent?.body && description) description.textContent = footerContent.body;
-  if (details.address && address) address.textContent = String(details.address).slice(0, 500);
+  if (details.address && address) {
+    const addressText = String(details.address).slice(0, 500);
+    address.textContent = addressText;
+    syncSupportStoreAddress(addressText);
+  }
   if (details.phone && phone && /^[+\d ()-]{6,32}$/.test(String(details.phone))) { phone.textContent = String(details.phone); phone.href = `tel:${String(details.phone).replace(/[^+\d]/g, "")}`; }
   if (details.email && email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(details.email))) { email.textContent = String(details.email); email.href = `mailto:${String(details.email)}`; }
   for (const social of footer.querySelectorAll("[data-footer-social]")) { const value = extras[social.dataset.footerSocial]; try { const url = new URL(value); if (url.protocol === "https:") social.href = url.href; } catch {} }
+}
+
+function syncSupportStoreAddress(address) {
+  const addressNode = layoutState.main?.querySelector("[data-support-store-address]");
+  const mapLink = layoutState.main?.querySelector("[data-support-store-map]");
+  if (!addressNode || !address) return;
+  addressNode.textContent = address;
+  if (mapLink) mapLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
 
 async function applyCmsPolicyOverrides(main, route, routeGeneration) {
