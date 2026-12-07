@@ -14,12 +14,12 @@ const PAYMENT_METHODS = [
   { key: "credit_card", aliases: ["credit_card", "CREDIT_CARD", "CREDIT_CARD_DEMO"], label: formatPaymentMethod("credit_card"), icon: "fa-credit-card", tone: "card" }
 ];
 const STATUS_META = {
-  pending: { label: formatOrderStatus("pending"), icon: "fa-comment-dots", tone: "pending" },
-  confirmed: { label: formatOrderStatus("confirmed"), icon: "fa-box", tone: "confirmed" },
-  processing: { label: formatOrderStatus("processing"), icon: "fa-hourglass-half", tone: "processing" },
-  shipping: { label: formatOrderStatus("shipping"), icon: "fa-truck-fast", tone: "shipping" },
-  completed: { label: formatOrderStatus("completed"), icon: "fa-circle-check", tone: "completed" },
-  cancelled: { label: formatOrderStatus("cancelled"), icon: "fa-circle-xmark", tone: "cancelled" }
+  pending: { label: formatOrderStatus("pending"), icon: "fa-comment-dots", tone: "pending", color: "#3478f6" },
+  confirmed: { label: formatOrderStatus("confirmed"), icon: "fa-box", tone: "confirmed", color: "#f59e0b" },
+  processing: { label: formatOrderStatus("processing"), icon: "fa-hourglass-half", tone: "processing", color: "#8b5cf6" },
+  shipping: { label: formatOrderStatus("shipping"), icon: "fa-truck-fast", tone: "shipping", color: "#06a6c7" },
+  completed: { label: formatOrderStatus("completed"), icon: "fa-circle-check", tone: "completed", color: "#20a66a" },
+  cancelled: { label: formatOrderStatus("cancelled"), icon: "fa-circle-xmark", tone: "cancelled", color: "#ef5264" }
 };
 
 let dashboardState = null;
@@ -154,10 +154,14 @@ function renderRevenueChart(root, rows) {
   const totalRevenue = rows.reduce((sum, row) => sum + Number(row.revenue || 0), 0);
   const averageRevenue = rows.length ? totalRevenue / rows.length : 0;
   const maxRevenue = Math.max(...rows.map((row) => Number(row.revenue || 0)), 1);
-  target.innerHTML = `<div class="revenue-summary"><article><span>Tổng doanh thu</span><strong>${formatCurrency(totalRevenue)}</strong><i class="fa-solid fa-coins" aria-hidden="true"></i></article><article><span>Trung bình / ngày</span><strong>${formatCurrency(averageRevenue)}</strong><i class="fa-solid fa-chart-line" aria-hidden="true"></i></article></div><div class="revenue-bars-inner">${rows.map((row) => {
+  const peakRow = rows.reduce((peak, row) => Number(row.revenue || 0) > Number(peak?.revenue || 0) ? row : peak, null);
+  const peakRevenue = Number(peakRow?.revenue || 0);
+  target.innerHTML = `<div class="revenue-summary"><article><span>Tổng doanh thu</span><strong>${formatCurrency(totalRevenue)}</strong><i class="fa-solid fa-coins" aria-hidden="true"></i></article><article><span>Trung bình / ngày</span><strong>${formatCurrency(averageRevenue)}</strong><i class="fa-solid fa-chart-line" aria-hidden="true"></i></article></div><div class="revenue-smart-insight"><span class="revenue-smart-insight__icon"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></span><span class="revenue-smart-insight__copy"><small>Ngày doanh thu cao nhất</small><strong>${peakRevenue > 0 ? `${escapeHtml(formatDateOnly(peakRow.date))} · ${formatCurrency(peakRevenue)}` : "Chưa phát sinh doanh thu trong kỳ"}</strong></span><span class="revenue-smart-insight__badge">${peakRevenue > 0 ? "ĐIỂM SÁNG" : "ĐANG THEO DÕI"}</span></div><div class="revenue-bars-inner" role="list" aria-label="Biểu đồ cột doanh thu theo ngày">${rows.map((row) => {
     const revenue = Number(row.revenue || 0);
     const height = revenue > 0 ? Math.max(8, (revenue / maxRevenue) * 100) : 2;
-    return `<div class="revenue-column" title="${formatDateOnly(row.date)}: ${formatCurrency(revenue)} (${formatNumber(row.orders)} đơn)"><strong>${formatCompactCurrency(revenue)}</strong><div class="revenue-track"><span style="height:${height}%"></span></div><small>${formatShortDate(row.date)}</small></div>`;
+    const isPeak = peakRevenue > 0 && row === peakRow;
+    const detail = `${formatDateOnly(row.date)}: ${formatCurrency(revenue)} (${formatNumber(row.orders)} đơn)`;
+    return `<div class="revenue-column${isPeak ? " is-peak" : ""}" role="listitem" tabindex="0" aria-label="${escapeHtml(detail)}" title="${escapeHtml(detail)}"><strong>${formatCompactCurrency(revenue)}</strong><div class="revenue-track"><span style="height:${height}%"></span></div><small>${formatShortDate(row.date)}</small></div>`;
   }).join("")}</div>`;
 }
 
@@ -166,12 +170,24 @@ function renderOrdersByStatus(root, rows) {
   if (!target) return;
   const totals = new Map(rows.map((row) => [normalizeKey(row.status), Number(row.total || 0)]));
   const grandTotal = STATUS_ORDER.reduce((sum, status) => sum + Number(totals.get(status) || 0), 0);
-  target.innerHTML = `${STATUS_ORDER.map((status) => {
-    const meta = STATUS_META[status];
-    const total = totals.get(status) || 0;
-    const percent = grandTotal ? (total / grandTotal) * 100 : 0;
-    return `<div class="status-row is-${meta.tone}"><span class="status-icon"><i class="fa-solid ${meta.icon}" aria-hidden="true"></i></span><span class="status-label">${meta.label}</span><span class="dashboard-progress"><i style="width:${percent}%"></i></span><strong>${formatNumber(total)}</strong></div>`;
-  }).join("")}<div class="status-total"><span>Tổng cộng</span><strong>${formatNumber(grandTotal)}</strong></div>`;
+  const statuses = STATUS_ORDER.map((status) => ({
+    status,
+    ...STATUS_META[status],
+    total: Math.max(0, Number(totals.get(status) || 0))
+  }));
+  let cursor = 0;
+  const gradientStops = statuses.filter((item) => item.total > 0).map((item, index, activeStatuses) => {
+    const start = cursor;
+    cursor = index === activeStatuses.length - 1 ? 360 : cursor + (item.total / grandTotal) * 360;
+    return `${item.color} ${start}deg ${cursor}deg`;
+  });
+  const gradient = grandTotal ? `conic-gradient(${gradientStops.join(", ")})` : "conic-gradient(#e8edf5 0deg 360deg)";
+  const leading = statuses.reduce((top, item) => item.total > (top?.total || 0) ? item : top, null);
+  const leadingPercent = leading && grandTotal ? Math.round((leading.total / grandTotal) * 100) : 0;
+  target.innerHTML = `<div class="status-chart-layout"><div class="status-donut-wrap"><div class="status-donut" role="img" aria-label="Phân bổ ${formatNumber(grandTotal)} đơn hàng theo trạng thái" style="--status-chart-gradient:${gradient}"><div class="status-donut-center"><strong>${formatNumber(grandTotal)}</strong><span>đơn hàng</span></div></div><span class="status-donut-caption"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> Toàn cảnh đơn hàng</span></div><ul class="status-chart-legend" aria-label="Chú giải trạng thái đơn hàng">${statuses.map((item) => {
+    const percent = grandTotal ? Math.round((item.total / grandTotal) * 100) : 0;
+    return `<li class="status-chart-legend__item" style="--status-color:${item.color}"><span class="status-chart-legend__dot" aria-hidden="true"></span><span class="status-chart-legend__copy"><strong>${escapeHtml(item.label)}</strong><small>${formatNumber(item.total)} đơn</small></span><b>${percent}%</b></li>`;
+  }).join("")}</ul></div><div class="status-chart-insight"><span class="status-chart-insight__icon"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i></span><span class="status-chart-insight__copy"><small>Trạng thái nổi bật</small><strong>${leading && grandTotal ? escapeHtml(leading.label) : "Chưa có dữ liệu đơn hàng"}</strong><span>${leading && grandTotal ? `Chiếm ${leadingPercent}% tổng đơn · ${formatNumber(leading.total)} đơn` : "Biểu đồ sẽ cập nhật khi có đơn mới."}</span></span><i class="fa-solid fa-arrow-trend-up status-chart-insight__arrow" aria-hidden="true"></i></div>`;
 }
 
 function renderPaymentsByMethod(root, rows) {
