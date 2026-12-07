@@ -99,10 +99,13 @@ function renderSecondarySummary(root, summary) {
       <div class="dashboard-ops-overview__header">
         <div class="dashboard-ops-overview__heading-copy">
           <span class="dashboard-ops-overview__eyebrow">T\u1ed4NG QUAN V\u1eacN H\u00c0NH</span>
-          <strong class="dashboard-ops-overview__subtitle">\u0110\u01a1n h\u00e0ng / Kh\u00e1ch h\u00e0ng / S\u1ea3n ph\u1ea9m</strong>
+          <strong class="dashboard-ops-overview__subtitle">\u0110\u01a1n h\u00e0ng, kh\u00e1ch h\u00e0ng &amp; s\u1ea3n ph\u1ea9m</strong>
           <span class="dashboard-ops-overview__description">N\u1eafm nhanh nh\u1ecbp ho\u1ea1t \u0111\u1ed9ng v\u00e0 quy m\u00f4 c\u1eeda h\u00e0ng.</span>
         </div>
-        <span class="dashboard-ops-overview__badge"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 5 ch\u1ec9 s\u1ed1 ch\u00ednh</span>
+        <div class="dashboard-ops-overview__badge" role="note" aria-label="5 ch\u1ec9 s\u1ed1 ch\u00ednh">
+          <span class="dashboard-ops-overview__badge-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
+          <span class="dashboard-ops-overview__badge-copy"><strong>05</strong><small>CH\u1ec8 S\u1ed0 CH\u00cdNH</small></span>
+        </div>
       </div>
       <div class="dashboard-ops-overview__grid">
         ${items.map(([label, value, icon, tone, category]) => `

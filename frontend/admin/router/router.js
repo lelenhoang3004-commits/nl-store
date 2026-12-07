@@ -1,4 +1,4 @@
-import { DEFAULT_ADMIN_ROUTE, adminRoutes } from "./routes.js?v=20261206-cod-reconciliation-v1";
+import { DEFAULT_ADMIN_ROUTE, adminRoutes } from "./routes.js?v=20261207-ops-banner-v1";
 import { runRouteGuards } from "./guards.js";
 
 export function createAdminRouter(options) {
