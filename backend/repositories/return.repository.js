@@ -307,11 +307,29 @@ export class ReturnRepository {
     return rows[0] || null;
   }
 
-  async listActiveShippers(limit = 100) {
+  async listActiveShippers({ limit = 100, wardCode = "", provinceCode = "" } = {}) {
     const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 250);
-    const [rows] = await exec(`SELECT u.id, u.full_name, u.email, u.phone FROM users u
-      JOIN shipper_profiles sp ON sp.user_id = u.id WHERE u.role = 'SHIPPER' AND u.status = 'active' AND sp.is_available = 1
-      ORDER BY u.full_name, u.id LIMIT ${safeLimit}`);
+    const safeWardCode = /^\d{1,16}$/.test(String(wardCode)) ? String(wardCode) : "";
+    const safeProvinceCode = /^\d{1,16}$/.test(String(provinceCode)) ? String(provinceCode) : "";
+    const matchOrder = [];
+    const matchParams = [];
+    if (safeWardCode) {
+      matchOrder.push(`WHEN EXISTS (SELECT 1 FROM shipper_service_areas matched
+        WHERE matched.shipper_id = u.id AND matched.region_level = 'ward' AND matched.region_code = ?${safeProvinceCode ? " AND matched.province_code = ?" : ""}) THEN 0`);
+      matchParams.push(safeWardCode);
+      if (safeProvinceCode) matchParams.push(safeProvinceCode);
+    }
+    if (safeProvinceCode) {
+      matchOrder.push(`WHEN EXISTS (SELECT 1 FROM shipper_service_areas matched
+        WHERE matched.shipper_id = u.id AND matched.region_level = 'province' AND matched.region_code = ?) THEN 1`);
+      matchParams.push(safeProvinceCode);
+    }
+    const areaOrder = matchOrder.length ? `CASE ${matchOrder.join(" ")} ELSE 2 END, ` : "";
+    const [rows] = await exec(`SELECT u.id, u.full_name, u.email, u.phone, sp.service_area,
+        (SELECT COUNT(*) FROM return_logistics_tasks t WHERE t.shipper_id = u.id AND t.status IN ('assigned','accepted','picked_up','returning')) AS active_shipments
+      FROM users u JOIN shipper_profiles sp ON sp.user_id = u.id
+      WHERE u.role = 'SHIPPER' AND u.status = 'active' AND u.deleted_at IS NULL AND sp.is_available = 1
+      ORDER BY ${areaOrder}u.full_name, u.id LIMIT ${safeLimit}`, matchParams);
     if (!rows.length) return [];
     const ids = rows.map((row) => Number(row.id));
     const [areas] = await exec(`SELECT shipper_id, region_level, region_code, province_code, region_name, province_name
@@ -325,6 +343,7 @@ export class ReturnRepository {
     return rows.map((row) => ({
       id: Number(row.id), name: row.full_name || row.email, fullName: row.full_name || row.email,
       email: row.email, phone: row.phone || null, serviceArea: row.service_area || "",
+      activeShipments: Number(row.active_shipments || 0),
       serviceAreas: areasByShipper.get(Number(row.id)) || []
     }));
   }

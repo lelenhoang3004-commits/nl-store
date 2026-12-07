@@ -170,7 +170,13 @@ export class ReturnService {
   }
 
   async adminDashboard() { return this.repository.dashboard(); }
-  async adminShippers(query = {}) { return this.repository.listActiveShippers(boundedInt(query.limit, 1, 250, 100)); }
+  async adminShippers(query = {}) {
+    return this.repository.listActiveShippers({
+      limit: boundedInt(query.limit, 1, 250, 100),
+      wardCode: normalizeRegionCode(query.wardCode),
+      provinceCode: normalizeRegionCode(query.provinceCode)
+    });
+  }
 
   async adminList(query = {}) {
     const page = boundedInt(query.page, 1, 100000, 1);
@@ -700,6 +706,7 @@ function normalizeStatus(value) {
 }
 function positiveId(value) { const number = Number(value); return Number.isSafeInteger(number) && number > 0 ? number : null; }
 function boundedInt(value, min, max, fallback) { const number = Number.parseInt(value, 10); return Number.isInteger(number) ? Math.min(max, Math.max(min, number)) : fallback; }
+function normalizeRegionCode(value) { const code = String(value || "").trim(); return /^\d{1,16}$/.test(code) ? code : ""; }
 function money(value) { const amount = Number(value); return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0; }
 function effectivePrice(row, product = null) {
   const sale = Number(row?.sale_price || 0);
