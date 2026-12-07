@@ -144,7 +144,7 @@ function pageMarkup() {
       </div>
 
       <section class="mix-ai-section">
-        <div class="mix-ai-intro"><span class="mix-match-eyebrow"><i class="fa-solid fa-wand-magic-sparkles"></i> N&amp;L AI STYLIST</span><h2>Gợi ý phối đồ theo gu của bạn</h2><p>Dùng chung N&amp;L AI Assistant. Khi AI bận hoặc hết hạn mức, hệ thống tự gợi ý từ sản phẩm còn hàng.</p></div>
+        <div class="mix-ai-intro"><span class="mix-match-eyebrow"><i class="fa-solid fa-wand-magic-sparkles"></i> N&amp;L AI STYLIST</span><h2>Gợi ý phối đồ theo gu của bạn</h2><p>Dùng chung trợ lý Mimi. Khi AI bận hoặc hết hạn mức, hệ thống tự gợi ý từ sản phẩm còn hàng.</p></div>
         <div class="mix-ai-controls">
           <label><span>Phong cách</span><select data-mix-style>${Object.entries(STYLE_NAMES).map(([key, name]) => `<option value="${key}">${escapeHtml(name)}</option>`).join("")}</select></label>
           <label><span>Dịp sử dụng</span><select data-mix-occasion>${Object.entries(OCCASION_NAMES).map(([key, name]) => `<option value="${key}">${escapeHtml(name)}</option>`).join("")}</select></label>

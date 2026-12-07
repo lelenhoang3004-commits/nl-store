@@ -25,7 +25,7 @@ const DEFAULT_SUGGESTIONS = [
   "Liên hệ hỗ trợ"
 ];
 const COLLAPSED_SUGGESTION_COUNT = 2;
-const WELCOME_MESSAGE = "Xin chào! Tôi là trợ lý của N&L Store. Tôi có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
+const WELCOME_MESSAGE = "Xin chào! Mình là Mimi, trợ lý thời trang AI của N&L Store. Mình có thể giúp bạn tìm sản phẩm, tư vấn kích thước, kiểm tra đơn hàng và giải đáp chính sách của cửa hàng. Bạn cần hỗ trợ gì ạ?";
 
 let chatbotState = {
   root: null,
@@ -85,10 +85,10 @@ export function initCustomerChatbot() {
 function createChatbotHtml() {
   return `
     <section class="nl-chatbot" data-nl-chatbot>
-      <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Trợ lý N&L Store">
+      <div class="nl-chatbot-panel" role="dialog" aria-modal="false" aria-label="Mimi — Trợ lý thời trang AI của N&L Store">
         <header class="nl-chatbot-header">
           <div class="nl-chatbot-avatar"><span class="nl-chatbot-online-dot" aria-hidden="true"></span>${avatarImage()}</div>
-          <div class="nl-chatbot-title"><strong>N&amp;L AI Assistant</strong><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
+          <div class="nl-chatbot-title"><strong>Mimi</strong><small>Trợ lý thời trang AI</small><span><i class="nl-chatbot-status-dot" aria-hidden="true"></i>Đang hoạt động</span></div>
           <button class="nl-chatbot-new" type="button" data-chatbot-clear aria-label="Tạo cuộc trò chuyện mới" title="Cuộc trò chuyện mới"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i></button>
           <button class="nl-chatbot-reset" type="button" data-chatbot-reset aria-label="Đưa chatbot về vị trí mặc định"><i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i></button>
           <button class="nl-chatbot-close" type="button" data-chatbot-close aria-label="Đóng chatbot"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -104,7 +104,7 @@ function createChatbotHtml() {
       </div>
       <a class="nl-chatbot-zalo-contact" href="https://zalo.me/0793244405" target="_blank" rel="noopener noreferrer" aria-label="Liên hệ N&amp;L Store qua Zalo, số 0793 244 405" title="Nhắn tin khẩn cấp qua Zalo"><span class="nl-chatbot-zalo-mark" aria-hidden="true">Z</span><span class="nl-chatbot-zalo-copy"><strong>Zalo</strong><small>Hỗ trợ nhanh</small></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       <button class="nl-chatbot-label" type="button" data-chatbot-label aria-label="Mở hỗ trợ">HỖ TRỢ</button>
-      <button class="nl-chatbot-toggle" type="button" data-chatbot-toggle aria-label="Mở chatbot N&L Store">${avatarImage()}</button>
+      <button class="nl-chatbot-toggle" type="button" data-chatbot-toggle aria-label="Mở trò chuyện với Mimi">${avatarImage()}</button>
     </section>
   `;
 }
@@ -770,7 +770,7 @@ function scopedStorageKey(baseKey) {
 }
 
 function avatarImage() {
-  return `<img src="${AVATAR_URL}" alt="Trợ lý N&L Store" onerror="this.replaceWith(window.createChatbotFallbackIcon())">`;
+  return `<img src="${AVATAR_URL}" alt="Mimi, trợ lý thời trang AI" onerror="this.replaceWith(window.createChatbotFallbackIcon())">`;
 }
 
 function createFallbackIcon() {
