@@ -102,7 +102,7 @@ function createChatbotHtml() {
           </form>
         </div>
       </div>
-      <a class="nl-chatbot-zalo-contact" href="https://zalo.me/0793244405" target="_blank" rel="noopener noreferrer" aria-label="Liên hệ N&amp;L Store qua Zalo, số 0793 244 405" title="Nhắn tin khẩn cấp qua Zalo"><span class="nl-chatbot-zalo-mark" aria-hidden="true">Z</span><span class="nl-chatbot-zalo-copy"><strong>Liên hệ Zalo</strong><small>Hỗ trợ nhanh</small></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+      <a class="nl-chatbot-zalo-contact" href="https://zalo.me/0793244405" target="_blank" rel="noopener noreferrer" aria-label="Liên hệ N&amp;L Store qua Zalo, số 0793 244 405" title="Nhắn tin khẩn cấp qua Zalo"><span class="nl-chatbot-zalo-mark" aria-hidden="true">Z</span><span class="nl-chatbot-zalo-copy"><strong>Zalo</strong><small>Hỗ trợ nhanh</small></span><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
       <button class="nl-chatbot-label" type="button" data-chatbot-label aria-label="Mở hỗ trợ">HỖ TRỢ</button>
       <button class="nl-chatbot-toggle" type="button" data-chatbot-toggle aria-label="Mở chatbot N&L Store">${avatarImage()}</button>
     </section>

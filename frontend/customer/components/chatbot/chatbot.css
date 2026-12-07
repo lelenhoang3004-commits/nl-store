@@ -1434,3 +1434,57 @@
     flex-basis: 30px;
   }
 }
+/* Round Zalo launcher, stacked directly above the assistant avatar. */
+.nl-chatbot-zalo-contact {
+  right: 0;
+  bottom: 110px;
+  width: 64px;
+  min-height: 64px;
+  height: 64px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  border-radius: 50%;
+  background: linear-gradient(135deg, #03a9e8, #0875ff 55%, #5748e8);
+  box-shadow: 0 14px 32px rgba(0, 104, 255, 0.3), 0 0 0 3px rgba(56, 142, 255, 0.16);
+}
+
+.nl-chatbot-zalo-mark {
+  width: 29px;
+  height: 29px;
+  flex-basis: 29px;
+  border-radius: 10px 10px 10px 5px;
+  font-size: 17px;
+}
+
+.nl-chatbot-zalo-copy {
+  gap: 0;
+}
+
+.nl-chatbot-zalo-copy strong {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.nl-chatbot-zalo-copy small,
+.nl-chatbot-zalo-contact > i {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nl-chatbot-zalo-contact {
+    bottom: 102px;
+    width: 58px;
+    min-height: 58px;
+    height: 58px;
+  }
+
+  .nl-chatbot-zalo-mark {
+    width: 27px;
+    height: 27px;
+    flex-basis: 27px;
+    font-size: 16px;
+  }
+}
