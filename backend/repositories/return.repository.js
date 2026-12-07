@@ -167,13 +167,27 @@ export class ReturnRepository {
     if (!ids[0]) return null;
     const [orders] = await exec("SELECT id FROM orders WHERE id = ? LIMIT 1 FOR UPDATE", [ids[0].order_id], connection);
     if (!orders[0]) return null;
-    const [rows] = await exec(`${REQUEST_DETAIL_SELECT} WHERE r.id = ? LIMIT 1 FOR UPDATE`, [requestId], connection);
+    const [rows] = await exec(`${await this.getRequestDetailSelect(connection)} WHERE r.id = ? LIMIT 1 FOR UPDATE`, [requestId], connection);
     return rows[0] || null;
   }
 
   async getRequest(requestId, connection = null) {
-    const [rows] = await exec(`${REQUEST_DETAIL_SELECT} WHERE r.id = ? LIMIT 1`, [requestId], connection);
+    const [rows] = await exec(`${await this.getRequestDetailSelect(connection)} WHERE r.id = ? LIMIT 1`, [requestId], connection);
     return rows[0] || null;
+  }
+
+  async getRequestDetailSelect(connection = null) {
+    const hasExchangeOrderLink = await hasDatabaseColumn(
+      (sql, params) => exec(sql, params, connection), "return_requests", "exchange_order_id"
+    );
+    if (!hasExchangeOrderLink) return REQUEST_DETAIL_SELECT;
+    return REQUEST_DETAIL_SELECT.replace(
+      "o.shipping_address, u.full_name",
+      "o.shipping_address, r.exchange_order_id, eo.order_code AS exchange_order_code, eo.status AS exchange_order_status, u.full_name"
+    ).replace(
+      "JOIN users u ON u.id = r.customer_id",
+      "LEFT JOIN orders eo ON eo.id = r.exchange_order_id JOIN users u ON u.id = r.customer_id"
+    );
   }
 
   async listRequestItems(requestId, connection = null) {
@@ -212,25 +226,38 @@ export class ReturnRepository {
 
   async getCustomerRequestList(orderId, customerId, connection = null) {
     const exchangeColumns = await this.getExchangeColumnSelects(connection);
+    const exchangeOrderColumns = await this.getCustomerExchangeOrderColumns(connection);
     const [rows] = await exec(`SELECT r.id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
         r.received_at, r.inspected_at, r.resolved_at, ${exchangeColumns.exchange_due_amount}, ${exchangeColumns.exchange_surplus_amount},
-        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status},
+        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status}, ${exchangeOrderColumns.columns},
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
+      ${exchangeOrderColumns.join}
       WHERE r.order_id = ? AND r.customer_id = ? AND o.customer_id = ? ORDER BY r.created_at DESC, r.id DESC`, [orderId, customerId, customerId], connection);
-    return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
+    return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status, exchangeOrderId: row.exchange_order_id ? Number(row.exchange_order_id) : null, exchangeOrderCode: row.exchange_order_code || null, exchangeOrderStatus: row.exchange_order_status || null }));
   }
 
   async getCustomerRequests(customerId, connection = null) {
     const exchangeColumns = await this.getExchangeColumnSelects(connection);
+    const exchangeOrderColumns = await this.getCustomerExchangeOrderColumns(connection);
     const [rows] = await exec(`SELECT r.id, r.order_id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
         r.received_at, r.inspected_at, r.resolved_at, ${exchangeColumns.exchange_due_amount}, ${exchangeColumns.exchange_surplus_amount},
-        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status},
+        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status}, ${exchangeOrderColumns.columns},
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
+      ${exchangeOrderColumns.join}
       WHERE r.customer_id = ? AND o.customer_id = ? AND o.deleted_at IS NULL
       ORDER BY r.created_at DESC, r.id DESC`, [customerId, customerId], connection);
-    return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
+    return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status, exchangeOrderId: row.exchange_order_id ? Number(row.exchange_order_id) : null, exchangeOrderCode: row.exchange_order_code || null, exchangeOrderStatus: row.exchange_order_status || null }));
+  }
+
+  async getCustomerExchangeOrderColumns(connection = null) {
+    const hasExchangeOrderLink = await hasDatabaseColumn(
+      (sql, params) => exec(sql, params, connection), "return_requests", "exchange_order_id"
+    );
+    return hasExchangeOrderLink
+      ? { columns: "r.exchange_order_id, eo.order_code AS exchange_order_code, eo.status AS exchange_order_status", join: "LEFT JOIN orders eo ON eo.id = r.exchange_order_id" }
+      : { columns: "NULL AS exchange_order_id, NULL AS exchange_order_code, NULL AS exchange_order_status", join: "" };
   }
 
   async listAdmin({ page, limit, search, status, requestType }) {
@@ -376,6 +403,86 @@ export class ReturnRepository {
     return { taskId: Number(result.insertId), created: true };
   }
 
+  async ensureExchangeChildOrder(request, item, actorId, connection) {
+    const hasOrderKind = await hasDatabaseColumn((sql, params) => exec(sql, params, connection), "orders", "order_kind");
+    const hasParentOrder = await hasDatabaseColumn((sql, params) => exec(sql, params, connection), "orders", "parent_order_id");
+    const hasReturnLink = await hasDatabaseColumn((sql, params) => exec(sql, params, connection), "orders", "exchange_return_request_id");
+    const hasRequestLink = await hasDatabaseColumn((sql, params) => exec(sql, params, connection), "return_requests", "exchange_order_id");
+    if (!hasOrderKind || !hasParentOrder || !hasReturnLink || !hasRequestLink) {
+      throw new AppError("Cơ sở dữ liệu chưa có cấu trúc đơn đổi hàng. Vui lòng áp dụng migration exchange child orders rồi thử lại.", 503, "EXCHANGE_ORDER_SCHEMA_UNAVAILABLE");
+    }
+
+    const [existingRows] = await exec(
+      "SELECT id, order_code, status FROM orders WHERE exchange_return_request_id = ? LIMIT 1 FOR UPDATE",
+      [request.id], connection
+    );
+    if (existingRows[0]) {
+      await exec("UPDATE return_requests SET exchange_order_id = ? WHERE id = ? AND exchange_order_id IS NULL", [existingRows[0].id, request.id], connection);
+      return { id: Number(existingRows[0].id), orderCode: existingRows[0].order_code, status: existingRows[0].status, created: false };
+    }
+
+    const quantity = Number(item.quantity_received || 0);
+    const productId = Number(item.replacement_product_id || 0);
+    const variantId = item.replacement_variant_id ? Number(item.replacement_variant_id) : null;
+    const unitPrice = Number(item.replacement_unit_price_snapshot || 0);
+    const dueAmount = Math.max(0, Math.round(Number(request.exchange_due_amount || 0)));
+    if (!quantity || !productId || !(unitPrice > 0)) throw new AppError("Sản phẩm đổi hoặc số lượng nhận chưa hợp lệ để tạo đơn đổi.", 409, "EXCHANGE_ORDER_ITEM_INVALID");
+    if (dueAmount > 0 && request.exchange_payment_status !== "paid") throw new AppError("Cần xác nhận thanh toán phần chênh lệch trước khi tạo đơn đổi.", 409, "EXCHANGE_PAYMENT_REQUIRED", { amountDue: dueAmount });
+
+    const [productRows] = await exec(`SELECT p.thumbnail_url, p.cost_price, pv.cost_price AS variant_cost
+      FROM products p LEFT JOIN product_variants pv ON pv.id = ? AND pv.product_id = p.id AND pv.deleted_at IS NULL
+      WHERE p.id = ? LIMIT 1`, [variantId, productId], connection);
+    const product = productRows[0];
+    if (!product) throw new AppError("Không tìm thấy sản phẩm thay thế trong cơ sở dữ liệu.", 409, "EXCHANGE_PRODUCT_UNAVAILABLE");
+
+    const replacementValue = Math.round(unitPrice * quantity);
+    const appliedCredit = Math.max(0, Math.min(replacementValue, replacementValue - dueAmount));
+    const orderCode = `EX-${request.request_code}`;
+    const paymentMethod = dueAmount > 0
+      ? (request.exchange_payment_method || request.payment_method || "bank_transfer")
+      : (request.payment_method || "bank_transfer");
+    const note = `Đơn đổi từ ${request.order_code} · yêu cầu ${request.request_code}. Giá trị hàng đổi ${replacementValue}đ, đã bù trừ ${appliedCredit}đ từ đơn gốc; khách thanh toán thêm ${dueAmount}đ${request.exchange_payment_reference ? ` · giao dịch ${request.exchange_payment_reference}` : ""}.`;
+    const [orderResult] = await exec(`INSERT INTO orders
+      (order_code, order_kind, parent_order_id, exchange_return_request_id, customer_id, customer_name,
+       customer_email, customer_phone, shipping_address, status, payment_status, payment_method,
+       subtotal, discount_total, shipping_fee, tax_total, grand_total, paid_amount, note)
+      VALUES (?, 'exchange', ?, ?, ?, ?, ?, ?, ?, 'confirmed', 'paid', ?, ?, ?, 0, 0, ?, ?, ?)`,
+    [orderCode, request.order_id, request.id, request.customer_id, request.customer_name, request.customer_email,
+      request.customer_phone, serializeJson(request.shipping_address), paymentMethod, replacementValue, appliedCredit,
+      dueAmount, dueAmount, note], connection);
+    const exchangeOrderId = Number(orderResult.insertId);
+
+    await exec(`INSERT INTO order_details
+      (order_id, product_id, product_name, product_sku, product_image_url, variant_id, size, color,
+       quantity, unit_price, unit_cost_snapshot, discount_amount, total_price)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [exchangeOrderId, productId, item.replacement_name_snapshot, item.replacement_sku_snapshot,
+      product.thumbnail_url || null, variantId, item.replacement_size_snapshot || null,
+      item.replacement_color_snapshot || null, quantity, unitPrice,
+      product.variant_cost == null ? product.cost_price : product.variant_cost, appliedCredit, dueAmount], connection);
+    if (dueAmount > 0) {
+      await exec(`INSERT INTO order_transactions
+        (order_id, transaction_code, provider, method, amount, status, paid_at, metadata)
+        VALUES (?, ?, 'manual', ?, ?, 'paid', CURRENT_TIMESTAMP, ?)`,
+      [exchangeOrderId, `EX-${request.request_code}`, paymentMethod, dueAmount, JSON.stringify({
+        source: "exchange_return", returnRequestId: Number(request.id), reference: request.exchange_payment_reference || null
+      })], connection);
+    }
+    await exec(`INSERT INTO order_histories (order_id, status, note, changed_by)
+      VALUES (?, 'confirmed', ?, ?)`, [exchangeOrderId, "Đơn đổi đã được tạo; chờ cửa hàng phân công giao sản phẩm thay thế.", actorId || null], connection);
+    await exec("UPDATE return_requests SET exchange_order_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [exchangeOrderId, request.id], connection);
+    return { id: exchangeOrderId, orderCode, status: "confirmed", created: true };
+  }
+
+  async updateExchangeChildOrderStatus(orderId, status, note, actorId, connection) {
+    if (!orderId) return false;
+    const [rows] = await exec("SELECT status FROM orders WHERE id = ? AND order_kind = 'exchange' LIMIT 1 FOR UPDATE", [orderId], connection);
+    if (!rows[0] || String(rows[0].status) === String(status)) return false;
+    await exec("UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [status, orderId], connection);
+    await exec("INSERT INTO order_histories (order_id, status, note, changed_by) VALUES (?, ?, ?, ?)", [orderId, status, note, actorId || null], connection);
+    return true;
+  }
+
   async lockTask(taskId, connection) {
     const [rows] = await exec(`SELECT t.*, r.order_id, r.request_code, r.request_type, r.status AS request_status,
         o.order_code, o.customer_name, o.customer_phone, o.shipping_address, o.payment_method
@@ -517,6 +624,13 @@ function mapRefund(row) {
 }
 
 function parseJson(value) { if (!value) return null; if (typeof value === "object") return value; try { return JSON.parse(value); } catch { return null; } }
+function serializeJson(value) {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    try { JSON.parse(value); return value; } catch { return JSON.stringify(value); }
+  }
+  return JSON.stringify(value);
+}
 
 function effectivePrice(row, product = null) {
   const sale = Number(row?.sale_price || 0);

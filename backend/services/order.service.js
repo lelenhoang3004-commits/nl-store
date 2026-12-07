@@ -187,6 +187,7 @@ export class OrderService extends BaseService {
 
   async updateOrderStatus(id, payload, currentUserId) {
     const order = await this.getOrderById(id);
+    if (order.orderKind === "exchange") throw new AppError("Đơn đổi được cập nhật theo luồng đổi trả.", 409, "EXCHANGE_ORDER_MANAGED_BY_RETURN_FLOW");
     const nextStatus = payload.status;
 
     this.ensureStatusTransition(order.status, nextStatus);
@@ -242,6 +243,7 @@ export class OrderService extends BaseService {
         if (String(order.customerId) !== String(customerId)) {
           throw new AppError("You are not allowed to cancel this order.", 403, "ORDER_FORBIDDEN");
         }
+        if (order.orderKind === "exchange") throw new AppError("Đơn đổi được xử lý theo yêu cầu đổi trả, không thể hủy như đơn bán thường.", 409, "EXCHANGE_ORDER_MANAGED_BY_RETURN_FLOW");
 
         const normalizedStatus = String(order.status || "").trim().toLowerCase();
         const allowedStatuses = new Set([

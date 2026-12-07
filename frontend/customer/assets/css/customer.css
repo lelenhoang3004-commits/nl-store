@@ -1662,8 +1662,10 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 7px;
+  color: currentColor;
   font-size: 0.8rem;
   font-weight: 750;
+  text-decoration: none;
 }
 
 .customer-order-status-badge {
@@ -6589,3 +6591,9 @@
 @media (max-width: 370px) {
   .customer-order-history-filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
+.customer-order-exchange-origin { margin: 6px 0 0; color: #315bd6; font-size: .78rem; font-weight: 700; line-height: 1.45; }
+.customer-exchange-order-track { display: grid; gap: 7px; padding: 15px; border: 1px solid #cbdcff; border-radius: 14px; background: radial-gradient(circle at 100% 0, rgba(96, 165, 250, .16), transparent 44%), linear-gradient(135deg, #f6f9ff, #fff); }
+.customer-exchange-order-track strong { color: #183766; font-size: .84rem; }
+.customer-exchange-order-track span { color: #71819a; font-size: .73rem; }
+.customer-exchange-order-track a { width: fit-content; color: #2563eb; font-size: .75rem; font-weight: 750; text-decoration: none; }
+.customer-exchange-order-track a:hover { text-decoration: underline; }

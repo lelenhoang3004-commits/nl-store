@@ -143,7 +143,7 @@ function renderOrderRows(root) {
   body.innerHTML = listState.orders.length
     ? listState.orders.map((order) => `
       <tr>
-        <td><a class="admin-order-code" href="#orders/${order.id}" data-page="orders/${order.id}" title="${escapeHtml(order.orderCode)}"><strong>${escapeHtml(order.orderCode)}</strong></a></td>
+        <td><a class="admin-order-code" href="#orders/${order.id}" data-page="orders/${order.id}" title="${escapeHtml(order.orderCode)}"><strong>${escapeHtml(order.orderCode)}</strong></a>${order.orderKind === "exchange" ? `<small>Đơn đổi từ ${escapeHtml(order.parentOrderCode || "đơn gốc")}</small>` : ""}</td>
         <td><strong class="admin-order-customer-name">${escapeHtml(order.customerName || "—")}</strong></td>
         <td class="admin-order-phone">${escapeHtml(order.customerPhone || "—")}</td>
         <td class="admin-order-money-cell"><strong>${formatCurrency(order.grandTotal)}</strong></td>
@@ -158,7 +158,7 @@ function renderOrderRows(root) {
 }
 
 function renderListActions(order) {
-  const canUpdate = hasPermission(PERMISSIONS.ORDER_MANAGE) && STATUS_TRANSITIONS[order.status]?.length;
+  const canUpdate = order.orderKind !== "exchange" && hasPermission(PERMISSIONS.ORDER_MANAGE) && STATUS_TRANSITIONS[order.status]?.length;
   const cancelAction = canCancel(order) && hasPermission(PERMISSIONS.ORDER_CANCEL) ? `<button type="button" class="is-danger" data-order-cancel="${order.id}">H&#7911;y &#273;&#417;n</button>` : "";
   return `<div class="admin-order-actions admin-row-actions">
     <a class="admin-row-action is-primary-soft" href="#orders/${order.id}" data-page="orders/${order.id}"><i class="fa-regular fa-eye" aria-hidden="true"></i><span>Xem</span></a>
@@ -188,11 +188,11 @@ function renderOrderDetail(detail) {
   const shipping = order.shippingAddress || {};
   const statusOptions = getStatusOptions(order.status);
   const canManage = hasPermission(PERMISSIONS.ORDER_MANAGE);
-  const canUpdateStatus = canManage && !TERMINAL_ORDER_STATUSES.has(order.status) && statusOptions.some((option) => !option.disabled && option.value !== order.status);
+  const canUpdateStatus = order.orderKind !== "exchange" && canManage && !TERMINAL_ORDER_STATUSES.has(order.status) && statusOptions.some((option) => !option.disabled && option.value !== order.status);
   return `
     <section class="admin-order-detail" data-admin-order-detail="${order.id}">
       <div class="admin-orders-hero admin-order-detail-header">
-        <div><p class="admin-orders-eyebrow">Chi tiết đơn hàng</p><h1>${escapeHtml(order.orderCode)}</h1><p>Tạo lúc ${formatDate(order.createdAt)}</p><div class="admin-order-header-badges">${badge(orderStatusLabel(order.status), order.status)}${codAwaitingReconciliation ? badge("Chờ đối soát COD", "collected") : badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</div></div>
+        <div><p class="admin-orders-eyebrow">${order.orderKind === "exchange" ? "ĐƠN ĐỔI HÀNG" : "Chi tiết đơn hàng"}</p><h1>${escapeHtml(order.orderCode)}</h1><p>Tạo lúc ${formatDate(order.createdAt)}${order.orderKind === "exchange" && order.parentOrderCode ? ` · Đổi từ ${escapeHtml(order.parentOrderCode)}` : ""}</p><div class="admin-order-header-badges">${order.orderKind === "exchange" ? badge("Đơn đổi", "info") : ""}${badge(orderStatusLabel(order.status), order.status)}${codAwaitingReconciliation ? badge("Chờ đối soát COD", "collected") : badge(paymentStatusLabel(order.paymentStatus), order.paymentStatus)}</div></div>
         <a class="admin-order-back" href="#orders" data-page="orders"><i class="fa-solid fa-arrow-left"></i> Danh sách</a>
       </div>
       <div class="admin-order-detail-grid">
@@ -203,7 +203,7 @@ function renderOrderDetail(detail) {
           <article class="admin-order-card"><h2>Lịch sử đơn hàng</h2><div class="admin-order-history">${histories.length ? histories.map(renderHistory).join("") : '<p class="admin-order-empty">Chưa có lịch sử trạng thái.</p>'}</div></article>
         </div>
         <aside class="admin-order-detail-side">
-          <article class="admin-order-card" id="order-status-actions"><h2>C\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i</h2>${canManage ? `<form data-order-status-form><select name="status" aria-label="Tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng" ${canUpdateStatus ? "" : "disabled"}>${statusOptions.map((option) => `<option value="${option.value}" ${option.selected ? "selected" : ""} ${option.disabled ? "disabled" : ""}>${orderStatusLabel(option.value)}</option>`).join("")}</select><textarea name="note" maxlength="500" placeholder="Ghi ch\u00fa c\u1eadp nh\u1eadt" ${canUpdateStatus ? "" : "disabled"}></textarea>${canUpdateStatus ? '<button type="submit">C\u1eadp nh\u1eadt</button>' : ""}</form>` : '<p>B\u1ea1n kh\u00f4ng c\u00f3 quy\u1ec1n c\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng.</p>'}${!canUpdateStatus ? '<p>Kh\u00f4ng c\u00f2n b\u01b0\u1edbc chuy\u1ec3n tr\u1ea1ng th\u00e1i h\u1ee3p l\u1ec7.</p>' : ""}${canCancel(order) && hasPermission(PERMISSIONS.ORDER_CANCEL) ? '<button class="admin-order-danger" type="button" data-detail-cancel>H\u1ee7y \u0111\u01a1n h\u00e0ng</button>' : ""}</article>
+          <article class="admin-order-card" id="order-status-actions"><h2>C\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i</h2>${order.orderKind === "exchange" ? '<p>Trạng thái đơn đổi được đồng bộ từ luồng đổi trả và vận chuyển.</p>' : canManage ? `<form data-order-status-form><select name="status" aria-label="Tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng" ${canUpdateStatus ? "" : "disabled"}>${statusOptions.map((option) => `<option value="${option.value}" ${option.selected ? "selected" : ""} ${option.disabled ? "disabled" : ""}>${orderStatusLabel(option.value)}</option>`).join("")}</select><textarea name="note" maxlength="500" placeholder="Ghi ch\u00fa c\u1eadp nh\u1eadt" ${canUpdateStatus ? "" : "disabled"}></textarea>${canUpdateStatus ? '<button type="submit">C\u1eadp nh\u1eadt</button>' : ""}</form>` : '<p>B\u1ea1n kh\u00f4ng c\u00f3 quy\u1ec1n c\u1eadp nh\u1eadt tr\u1ea1ng th\u00e1i \u0111\u01a1n h\u00e0ng.</p>'}${!canUpdateStatus && order.orderKind !== "exchange" ? '<p>Kh\u00f4ng c\u00f2n b\u01b0\u1edbc chuy\u1ec3n tr\u1ea1ng th\u00e1i h\u1ee3p l\u1ec7.</p>' : ""}${order.orderKind !== "exchange" && canCancel(order) && hasPermission(PERMISSIONS.ORDER_CANCEL) ? '<button class="admin-order-danger" type="button" data-detail-cancel>H\u1ee7y \u0111\u01a1n h\u00e0ng</button>' : ""}</article>
           ${renderPaymentSummary(displayOrder, codCollection)}
           ${renderCodCollection(codCollection)}
           <article class="admin-order-card"><h2>Giao dịch thanh toán</h2>${payments.length ? payments.map((payment) => renderPayment(payment, displayOrder.paymentStatus, order.status, codCollection)).join("") : '<p>Chưa có giao dịch thanh toán</p>'}</article>
@@ -574,7 +574,7 @@ function getErrorMessage(error) {
 }
 function silentErrors() { return { showErrorToast: false }; }
 function setBusy(root, busy) { root?.querySelectorAll?.("button, select, textarea, input").forEach((element) => { element.disabled = busy; }); }
-function canCancel(order) { return ["pending", "confirmed"].includes(order.status); }
+function canCancel(order) { return order?.orderKind !== "exchange" && ["pending", "confirmed"].includes(order.status); }
 function badge(label, status) { const className = normalizePaymentStatus(status) || normalizeOrderStatus(status) || String(status || "neutral").toLowerCase(); return `<span class="admin-order-badge is-${escapeHtml(className)}">${escapeHtml(label)}</span>`; }
 function orderStatusLabel(status) { return formatOrderStatus(status); }
 function paymentStatusLabel(status) { return formatPaymentStatus(status); }

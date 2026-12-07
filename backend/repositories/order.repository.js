@@ -38,6 +38,10 @@ const ORDER_COLUMNS = `
   grand_total,
   paid_amount,
   store_credit_applied_amount,
+  order_kind,
+  parent_order_id,
+  parent_order_code,
+  exchange_return_request_id,
   note,
   created_at,
   updated_at
@@ -51,7 +55,19 @@ export class OrderRepository extends BaseRepository {
       (sql, params) => this.execute(sql, params, connection),
       { tableName: "orders", columnName: "store_credit_applied_amount" }
     );
-    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn);
+    const [orderKindColumn, parentOrderColumn, parentOrderCodeColumn, exchangeRequestColumn] = await Promise.all([
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "order_kind" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "parent_order_id" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "parent_order_id" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "exchange_return_request_id" })
+    ]);
+    const parentOrderCodeExpression = parentOrderCodeColumn.startsWith("0 AS")
+      ? "NULL AS parent_order_code"
+      : "(SELECT parent.order_code FROM orders parent WHERE parent.id = orders.parent_order_id) AS parent_order_code";
+    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn)
+      .replace("order_kind", orderKindColumn).replace("parent_order_id", parentOrderColumn)
+      .replace("parent_order_code", parentOrderCodeExpression)
+      .replace("exchange_return_request_id", exchangeRequestColumn);
   }
 
   async findAll(options) {

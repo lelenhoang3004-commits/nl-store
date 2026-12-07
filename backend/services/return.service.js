@@ -235,6 +235,10 @@ export class ReturnService {
       const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
       if (items.length !== 1 || !Number(items[0].quantity_received)) throw new AppError("There are no received items to exchange.", 409, "EXCHANGE_QUANTITY_NOT_RECEIVED");
       const item = items[0];
+      const exchangeOrder = await this.repository.ensureExchangeChildOrder(request, item, actor.id, connection);
+      if (exchangeOrder.created) {
+        await this.repository.recordEvent({ requestId, actorId: actor.id, actorRole: actor.role || "ADMIN", type: "exchange_order_created", from: request.status, to: request.status, note: `Đã tạo đơn đổi ${exchangeOrder.orderCode} từ đơn gốc ${request.order_code}.`, metadata: { exchangeOrderId: exchangeOrder.id, exchangeOrderCode: exchangeOrder.orderCode } }, connection);
+      }
       const [existingRows] = await connection.execute("SELECT * FROM return_logistics_tasks WHERE request_id = ? AND task_type = 'exchange_delivery' LIMIT 1 FOR UPDATE", [requestId]);
       const existingTask = existingRows[0];
       if (existingTask?.inventory_issued_at && existingTask.status !== "returned") throw new AppError("The previous replacement item must be received back by the store before another delivery can be assigned.", 409, "EXCHANGE_PREVIOUS_ITEM_OUTSTANDING");
@@ -243,7 +247,7 @@ export class ReturnService {
       const task = await this.repository.lockTask(taskId, connection);
       if (task.inventory_issued_at) throw new AppError("The replacement item is already on a delivery task.", 409, "EXCHANGE_INVENTORY_ALREADY_ISSUED");
       await this.adjustStock({
-        productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id),
+        productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: exchangeOrder.id,
         delta: -Number(item.quantity_received), type: "exchange", actorId: actor.id, actorRole: actor.role,
         requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot,
         sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot,
@@ -298,14 +302,18 @@ export class ReturnService {
     const request = await this.repository.lockRequest(requestId, connection);
     if (!request || request.request_type !== "exchange" || items.length !== 1 || Number(items[0].quantity_received || 0) <= 0) return null;
     if (Number(request.exchange_due_amount || 0) > 0 && request.exchange_payment_status !== "paid") return null;
+    const exchangeOrder = await this.repository.ensureExchangeChildOrder(request, items[0], actor?.id, connection);
+    if (exchangeOrder.created) {
+      await this.repository.recordEvent({ requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "exchange_order_created", from: request.status, to: request.status, note: `Đã tạo đơn đổi ${exchangeOrder.orderCode} từ đơn gốc ${request.order_code}.`, metadata: { exchangeOrderId: exchangeOrder.id, exchangeOrderCode: exchangeOrder.orderCode } }, connection);
+    }
     const task = await this.repository.ensureUnassignedExchangeDeliveryTask(requestId, actor?.id, connection);
     if (task.created) {
       const item = items[0];
       const note = "Sản phẩm đổi đã sẵn sàng, đang chờ cửa hàng phân công shipper.";
       await this.repository.insertTaskEvent({ taskId: task.taskId, requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "ready_for_assignment", from: null, to: "unassigned", note }, connection);
-      await this.repository.recordEvent({ requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "exchange_delivery_ready", from: request.status, to: request.status, note, metadata: { taskId: task.taskId, replacementProductId: Number(item.replacement_product_id), quantity: Number(item.quantity_received) } }, connection);
+      await this.repository.recordEvent({ requestId, actorId: actor?.id, actorRole: actor?.role || "SYSTEM", type: "exchange_delivery_ready", from: request.status, to: request.status, note, metadata: { taskId: task.taskId, exchangeOrderId: exchangeOrder.id, exchangeOrderCode: exchangeOrder.orderCode, replacementProductId: Number(item.replacement_product_id), quantity: Number(item.quantity_received) } }, connection);
     }
-    return task;
+    return { ...task, exchangeOrder };
   }
 
   async inspectReturn(requestIdValue, payload = {}, actor) {
@@ -456,7 +464,7 @@ export class ReturnService {
       if (task.status !== "returned_to_store" || !task.inventory_issued_at) throw new AppError("The replacement item must be handed back to the store before stock can be restored.", 409, "EXCHANGE_RETURN_NOT_RECEIVED");
       const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
       for (const item of items) {
-        await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: actor.id, actorRole: actor.role, requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Nhận hàng đổi giao không thành công của ${request.request_code}` }, connection);
+        await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.exchange_order_id || request.order_id), delta: Number(item.quantity_received), type: "return", actorId: actor.id, actorRole: actor.role, requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Nhận hàng đổi giao không thành công của ${request.request_code}` }, connection);
       }
       await this.repository.updateTaskStockReturn(taskId, "returned", connection);
       await this.repository.updateRequestStatus(requestId, request.status, "inspected", actor.id, "Replacement item returned to stock after failed delivery.", connection);
@@ -492,6 +500,7 @@ export class ReturnService {
         await this.repository.updateRequestStatusForShipper(requestId, next, connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: status, from: request.status, to: next, note: reason || null }, connection);
       } else if (status === "delivered") {
+        await this.repository.updateExchangeChildOrderStatus(request.exchange_order_id, "completed", "Shipper đã giao thành công sản phẩm đổi.", shipper.id, connection);
         await this.repository.updateRequestStatus(requestId, request.status, "resolved", shipper.id, "Replacement item delivered to customer.", connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: "exchange_delivered", from: request.status, to: "resolved", note: "Replacement item delivered to customer." }, connection);
         if (Number(request.exchange_surplus_amount || 0) > 0) {
@@ -513,6 +522,7 @@ export class ReturnService {
           }
         }
       } else if (status === "accepted" || status === "picked_up") {
+        if (status === "picked_up") await this.repository.updateExchangeChildOrderStatus(request.exchange_order_id, "shipping", "Shipper đã nhận sản phẩm đổi và đang giao cho khách.", shipper.id, connection);
         const nextRequestStatus = status === "picked_up" ? "exchange_delivery_in_progress" : "exchange_delivery_assigned";
         await this.repository.updateRequestStatusForShipper(requestId, nextRequestStatus, connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: `exchange_${status}`, from: request.status, to: nextRequestStatus, note: status === "picked_up" ? "Replacement item is on the way." : "Shipper accepted the exchange delivery." }, connection);
@@ -520,13 +530,15 @@ export class ReturnService {
         if (task.inventory_issued_at && task.status !== "picked_up") {
           const items = await this.repository.getRequestItemsForUpdate(requestId, connection);
           for (const item of items) {
-            await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.order_id), delta: Number(item.quantity_received), type: "return", actorId: shipper.id, actorRole: "SHIPPER", requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Hoàn lại hàng đổi chưa rời kho do giao không thành công ${request.request_code}` }, connection);
+            await this.adjustStock({ productId: Number(item.replacement_product_id), variantId: item.replacement_variant_id ? Number(item.replacement_variant_id) : null, orderId: Number(request.exchange_order_id || request.order_id), delta: Number(item.quantity_received), type: "return", actorId: shipper.id, actorRole: "SHIPPER", requestId, taskId, attempt: Number(task.attempt_count), productName: item.replacement_name_snapshot, sku: item.replacement_sku_snapshot, size: item.replacement_size_snapshot, color: item.replacement_color_snapshot, reason: `Hoàn lại hàng đổi chưa rời kho do giao không thành công ${request.request_code}` }, connection);
           }
           await this.repository.clearInventoryIssued(taskId, connection);
         }
+        await this.repository.updateExchangeChildOrderStatus(request.exchange_order_id, "processing", "Đang xử lý lại sau lần giao đổi chưa thành công.", shipper.id, connection);
         await this.repository.updateRequestStatusForShipper(requestId, "exchange_delivery_failed", connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: status, from: request.status, to: "exchange_delivery_failed", note: reason }, connection);
       } else if (status === "returned_to_store") {
+        await this.repository.updateExchangeChildOrderStatus(request.exchange_order_id, "processing", "Sản phẩm đổi đã được hoàn về cửa hàng để xử lý giao lại.", shipper.id, connection);
         await this.repository.updateRequestStatusForShipper(requestId, "exchange_delivery_failed", connection);
         await this.repository.recordEvent({ requestId, actorId: shipper.id, actorRole: "SHIPPER", type: status, from: request.status, to: "exchange_delivery_failed", note: "Replacement item handed back to the store." }, connection);
       }
@@ -633,6 +645,7 @@ export class ReturnService {
       exchangePaymentStatus: request.exchange_payment_status || "not_required", exchangePaymentMethod: request.exchange_payment_method || null,
       exchangePaymentReference: request.exchange_payment_reference || null, exchangeSurplusMethod: request.exchange_surplus_method || null,
       exchangeSurplusStatus: request.exchange_surplus_status || "not_required",
+      exchangeOrder: request.exchange_order_id ? { id: Number(request.exchange_order_id), orderCode: request.exchange_order_code || null, status: request.exchange_order_status || null } : null,
       requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at,
       inspectedAt: request.inspected_at, resolvedAt: request.resolved_at,
       items, media, events, tasks, refunds,
@@ -648,7 +661,7 @@ export class ReturnService {
       this.repository.listEvents(requestId, connection), this.repository.listTasks(requestId, connection),
       this.repository.listRefunds(requestId, connection)
     ]);
-    return { id: Number(request.id), requestCode: request.request_code, orderId: Number(request.order_id), orderCode: request.order_code, customerId: Number(request.customer_id), customerName: request.customer_name || request.customer_full_name, customerPhone: request.customer_phone, requestType: request.request_type, status: request.status, reasonCode: request.reason_code, customerNote: request.customer_note, adminNote: request.admin_note, paymentStatus: request.payment_status, paymentMethod: request.payment_method, paidAmount: Number(request.paid_amount || 0), grandTotal: Number(request.grand_total || 0), exchangeDueAmount: Number(request.exchange_due_amount || 0), exchangeSurplusAmount: Number(request.exchange_surplus_amount || 0), exchangePaymentStatus: request.exchange_payment_status || "not_required", exchangePaymentMethod: request.exchange_payment_method || null, exchangePaymentReference: request.exchange_payment_reference || null, exchangeSurplusMethod: request.exchange_surplus_method || null, exchangeSurplusStatus: request.exchange_surplus_status || "not_required", exchangeSurplusDetails: parseJson(request.exchange_surplus_details), requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at, inspectedAt: request.inspected_at, resolvedAt: request.resolved_at, items, media, events, tasks, refunds, shippingAddress: parseJson(request.shipping_address) };
+    return { id: Number(request.id), requestCode: request.request_code, orderId: Number(request.order_id), orderCode: request.order_code, customerId: Number(request.customer_id), customerName: request.customer_name || request.customer_full_name, customerPhone: request.customer_phone, requestType: request.request_type, status: request.status, reasonCode: request.reason_code, customerNote: request.customer_note, adminNote: request.admin_note, paymentStatus: request.payment_status, paymentMethod: request.payment_method, paidAmount: Number(request.paid_amount || 0), grandTotal: Number(request.grand_total || 0), exchangeDueAmount: Number(request.exchange_due_amount || 0), exchangeSurplusAmount: Number(request.exchange_surplus_amount || 0), exchangePaymentStatus: request.exchange_payment_status || "not_required", exchangePaymentMethod: request.exchange_payment_method || null, exchangePaymentReference: request.exchange_payment_reference || null, exchangeSurplusMethod: request.exchange_surplus_method || null, exchangeSurplusStatus: request.exchange_surplus_status || "not_required", exchangeSurplusDetails: parseJson(request.exchange_surplus_details), exchangeOrder: request.exchange_order_id ? { id: Number(request.exchange_order_id), orderCode: request.exchange_order_code || null, status: request.exchange_order_status || null } : null, requestedAt: request.requested_at, reviewedAt: request.reviewed_at, receivedAt: request.received_at, inspectedAt: request.inspected_at, resolvedAt: request.resolved_at, items, media, events, tasks, refunds, shippingAddress: parseJson(request.shipping_address) };
   }
 
   async getTaskRequestId(taskId, connection) {

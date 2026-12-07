@@ -9,6 +9,10 @@ export class Order extends BaseModel {
     super();
     this.id = attributes.id;
     this.orderCode = attributes.orderCode || attributes.order_code;
+    this.orderKind = attributes.orderKind || attributes.order_kind || "sale";
+    this.parentOrderId = attributes.parentOrderId || attributes.parent_order_id || null;
+    this.parentOrderCode = attributes.parentOrderCode || attributes.parent_order_code || null;
+    this.exchangeReturnRequestId = attributes.exchangeReturnRequestId || attributes.exchange_return_request_id || null;
     this.customerId = attributes.customerId || attributes.customer_id || null;
     this.customerName = attributes.customerName || attributes.customer_name || "";
     this.customerEmail = attributes.customerEmail || attributes.customer_email || "";
@@ -36,6 +40,10 @@ export class Order extends BaseModel {
     return {
       id: this.id,
       orderCode: this.orderCode,
+      orderKind: this.orderKind,
+      parentOrderId: this.parentOrderId,
+      parentOrderCode: this.parentOrderCode,
+      exchangeReturnRequestId: this.exchangeReturnRequestId,
       customerId: this.customerId,
       customerName: this.customerName,
       customerEmail: this.customerEmail,

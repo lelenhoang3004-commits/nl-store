@@ -85,6 +85,7 @@ export class AdminOrderService extends BaseService {
     await this.withTransaction(async (connection) => {
       const order = await this.repository.findById(orderId, connection, true);
       if (!order) throw new AppError("Order was not found.", 404, "ADMIN_ORDER_NOT_FOUND");
+      if (order.orderKind === "exchange") throw new AppError("Đơn đổi được cập nhật theo luồng đổi trả; không chỉnh trạng thái ở luồng đơn bán thường.", 409, "EXCHANGE_ORDER_MANAGED_BY_RETURN_FLOW");
       const allowedStatuses = TRANSITIONS[order.status] || [];
       if (status === order.status) return;
       if (status === "cancelled") {
@@ -163,6 +164,7 @@ export class AdminOrderService extends BaseService {
     await this.withTransaction(async (connection) => {
       const order = await this.repository.findById(orderId, connection, true);
       if (!order) throw new AppError("Order was not found.", 404, "ADMIN_ORDER_NOT_FOUND");
+      if (order.orderKind === "exchange") throw new AppError("Đơn đổi được xử lý trong luồng đổi trả và không thể hủy như đơn bán thường.", 409, "EXCHANGE_ORDER_MANAGED_BY_RETURN_FLOW");
       if (!["pending", "confirmed"].includes(order.status)) {
         throw new AppError("This order can no longer be cancelled.", 409, "ORDER_CANNOT_BE_CANCELLED", {
           currentStatus: order.status

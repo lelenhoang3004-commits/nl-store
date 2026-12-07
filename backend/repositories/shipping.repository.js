@@ -1,6 +1,6 @@
 import { BaseRepository } from "./base.repository.js";
 import { AppError } from "../utils/app-error.util.js";
-import { selectOptionalColumn } from "../utils/schema-capability.util.js";
+import { hasDatabaseColumn, selectOptionalColumn } from "../utils/schema-capability.util.js";
 
 export class ShippingRepository extends BaseRepository {
   async createShipperAccount({ email, fullName, phone, passwordHash, vehicleType, vehiclePlate, serviceArea, serviceAreas }, connection) {
@@ -139,6 +139,9 @@ export class ShippingRepository extends BaseRepository {
   async listAdminShipments({ page = 1, limit = 20, search = "", status = "all", shipperId = null } = {}) {
     const conditions = ["o.deleted_at IS NULL", "(sh.id IS NOT NULL OR o.status IN ('confirmed','processing','shipping'))"];
     const params = [];
+    if (await hasDatabaseColumn((sql, values) => this.client.getPool().execute(sql, values), "orders", "order_kind")) {
+      conditions.push("o.order_kind <> 'exchange'");
+    }
     if (search) {
       conditions.push("(o.order_code LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR s.full_name LIKE ?)");
       const term = `%${search}%`; params.push(term, term, term, term);
@@ -176,9 +179,15 @@ export class ShippingRepository extends BaseRepository {
       params.push(term, term, term, term, term);
     }
     if (status !== "all") { conditions.push("t.status = ?"); params.push(status); }
+    const hasExchangeOrderLink = await hasDatabaseColumn((sql, values) => this.client.getPool().execute(sql, values), "return_requests", "exchange_order_id");
+    const exchangeOrderJoin = hasExchangeOrderLink ? "LEFT JOIN orders eo ON eo.id = r.exchange_order_id" : "";
+    const exchangeOrderColumns = hasExchangeOrderLink
+      ? "CASE WHEN t.task_type = 'exchange_delivery' THEN COALESCE(eo.id, o.id) ELSE o.id END AS order_id, CASE WHEN t.task_type = 'exchange_delivery' THEN COALESCE(eo.order_code, o.order_code) ELSE o.order_code END AS order_code, o.id AS parent_order_id, o.order_code AS parent_order_code,"
+      : "o.id AS order_id, o.order_code, o.id AS parent_order_id, o.order_code AS parent_order_code,";
     const joins = `FROM return_logistics_tasks t
       JOIN return_requests r ON r.id = t.request_id
       JOIN orders o ON o.id = r.order_id
+      ${exchangeOrderJoin}
       LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'`;
     const whereSql = `WHERE ${conditions.join(" AND ")}`;
     const [countRows] = await this.client.getPool().execute(`SELECT COUNT(*) AS total ${joins} ${whereSql}`, params);
@@ -189,7 +198,7 @@ export class ShippingRepository extends BaseRepository {
          t.failure_reason, t.proof_image_url, t.attempt_count, t.assigned_at, t.accepted_at,
          t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
          r.request_code, r.request_type, r.status AS request_status, r.reason_code,
-         o.id AS order_id, o.order_code, o.customer_name, o.customer_phone, o.shipping_address,
+         ${exchangeOrderColumns} o.customer_name, o.customer_phone, o.shipping_address,
          (SELECT replacement_name_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_name,
          (SELECT replacement_size_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_size,
          (SELECT replacement_color_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_color,
@@ -203,19 +212,24 @@ export class ShippingRepository extends BaseRepository {
   }
 
   async getAdminReturnTaskDetail(taskId) {
+    const hasExchangeOrderLink = await hasDatabaseColumn((sql, values) => this.client.getPool().execute(sql, values), "return_requests", "exchange_order_id");
+    const exchangeOrderJoin = hasExchangeOrderLink ? "LEFT JOIN orders eo ON eo.id = r.exchange_order_id" : "";
+    const exchangeOrderColumns = hasExchangeOrderLink
+      ? "CASE WHEN t.task_type = 'exchange_delivery' THEN COALESCE(eo.id, o.id) ELSE o.id END AS order_id, CASE WHEN t.task_type = 'exchange_delivery' THEN COALESCE(eo.order_code, o.order_code) ELSE o.order_code END AS order_code, o.id AS parent_order_id, o.order_code AS parent_order_code,"
+      : "o.id AS order_id, o.order_code, o.id AS parent_order_id, o.order_code AS parent_order_code,";
     const [rows] = await this.client.getPool().execute(
       `SELECT t.id AS task_id, t.request_id, t.task_type, t.shipper_id, t.status AS task_status,
          t.failure_reason, t.proof_image_url, t.attempt_count, t.assigned_at, t.accepted_at,
          t.picked_up_at, t.delivered_at, t.returned_at, t.updated_at,
          r.request_code, r.request_type, r.status AS request_status, r.reason_code,
-         r.customer_note, o.id AS order_id, o.order_code, o.customer_name, o.customer_phone,
+         r.customer_note, ${exchangeOrderColumns} o.customer_name, o.customer_phone,
          (SELECT replacement_name_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_name,
          (SELECT replacement_size_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_size,
          (SELECT replacement_color_snapshot FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_color,
          (SELECT quantity_received FROM return_request_items WHERE request_id = r.id ORDER BY id LIMIT 1) AS replacement_quantity,
          o.shipping_address, s.full_name AS shipper_name, s.phone AS shipper_phone
        FROM return_logistics_tasks t JOIN return_requests r ON r.id = t.request_id
-       JOIN orders o ON o.id = r.order_id LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'
+       JOIN orders o ON o.id = r.order_id ${exchangeOrderJoin} LEFT JOIN users s ON s.id = t.shipper_id AND s.role = 'SHIPPER'
        WHERE t.id = ? AND o.deleted_at IS NULL LIMIT 1`, [taskId]
     );
     if (!rows[0]) return null;
@@ -647,6 +661,7 @@ function mapAdminReturnTask(row) {
     taskId: Number(row.task_id), requestId: Number(row.request_id), taskType: row.task_type,
     requestType: row.request_type, requestCode: row.request_code, requestStatus: row.request_status,
     reasonCode: row.reason_code, orderId: Number(row.order_id), orderCode: row.order_code,
+    parentOrderId: Number(row.parent_order_id || 0) || null, parentOrderCode: row.parent_order_code || null,
     customerName: row.customer_name, customerPhone: row.customer_phone,
     replacementName: row.replacement_name || null,
     replacementVariant: [row.replacement_size, row.replacement_color].filter(Boolean).join(" · ") || null,

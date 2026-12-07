@@ -28,7 +28,7 @@ import { buildOrderTimeline } from "./order-timeline.js";
 import { openProductReviewDialog } from "../../components/product-reviews/product-reviews.js?v=20261203-rating-trim-v1";
 import { validateCheckoutValues } from "./checkout-validation.js";
 import { updateCustomerCartBadge } from "./cart-badge.js";
-import { mountCustomerReturnCenter } from "./return-center.js?v=20261207-exchange-queue-v2";
+import { mountCustomerReturnCenter } from "./return-center.js?v=20261208-exchange-orders-v1";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
 import { SUPPORTED_CHECKOUT_PAYMENT_METHODS, formatOrderStatus, formatPaymentMethod, formatPaymentStatus } from "../../../admin/utils/payment-formatters.js";
 
@@ -5648,6 +5648,7 @@ async function renderOrdersPage() {
         if (["pending", "unpaid", "failed"].includes(paymentStatus)) categories.push("payment");
       }
 
+      if (order.orderKind === "exchange" && !categories.includes("returns")) categories.push("returns");
       if (requests.length && !categories.includes("returns")) categories.push("returns");
       return categories;
     };
@@ -5677,11 +5678,11 @@ async function renderOrdersPage() {
         const statusLabel = customerReturnStatusLabels[requestStatus] || "Đang xử lý";
         const requestTypeLabel = request.requestType === "exchange" ? "Yêu cầu đổi hàng" : "Yêu cầu hoàn tiền";
         return `
-          <a class="customer-order-return-tracking customer-order-return-tracking--${getCustomerReturnStatusVariant(requestStatus)}" href="${detailHref}">
+          <div class="customer-order-return-tracking customer-order-return-tracking--${getCustomerReturnStatusVariant(requestStatus)}">
             <span class="customer-order-return-tracking-icon"><i class="fa-solid ${requestStatus === "approved" ? "fa-circle-check" : "fa-arrow-rotate-left"}" aria-hidden="true"></i></span>
-            <span class="customer-order-return-tracking-copy"><small>${requestTypeLabel} · ${escapeHtml(request.requestCode || "")}</small><strong>${escapeHtml(statusLabel)}</strong></span>
-            <span class="customer-order-return-tracking-link">Theo dõi <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
-          </a>
+            <span class="customer-order-return-tracking-copy"><small>${requestTypeLabel} · ${escapeHtml(request.requestCode || "")}</small><strong>${escapeHtml(statusLabel)}</strong>${request.exchangeOrderId ? `<small>Đơn đổi <a href="#orders/${encodeURIComponent(request.exchangeOrderId)}">${escapeHtml(request.exchangeOrderCode || request.exchangeOrderId)}</a></small>` : ""}</span>
+            <a class="customer-order-return-tracking-link" href="${detailHref}">Theo dõi <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+          </div>
         `;
       }).join("");
 
@@ -5691,6 +5692,7 @@ async function renderOrdersPage() {
             <div>
               <p class="customer-order-history-code">${orderCode}</p>
               <p class="customer-order-history-date">${escapeHtml(formatDate(order.createdAt))}</p>
+              ${order.orderKind === "exchange" ? `<small class="customer-order-exchange-origin">Đơn đổi từ ${escapeHtml(order.parentOrderCode || `đơn #${order.parentOrderId || "gốc"}`)}</small>` : ""}
             </div>
             <div class="customer-order-history-badges">
               ${statusBadge}
@@ -5903,8 +5905,10 @@ async function renderOrderDetailPage(orderId, options = {}) {
             <p class="customer-order-history-label">Mã đơn hàng</p>
             <h2>${escapeHtml(order.orderCode || order.id || "")}</h2>
             <p class="customer-order-detail-subtitle">Đặt lúc ${escapeHtml(formatDate(order.createdAt))}</p>
+            ${order.orderKind === "exchange" ? `<p class="customer-order-exchange-origin">Đơn đổi từ ${escapeHtml(order.parentOrderCode || `đơn #${order.parentOrderId || "gốc"}`)} · yêu cầu ${escapeHtml(order.exchangeReturnRequestId || "đổi trả")}</p>` : ""}
           </div>
           <div class="customer-order-history-badges">
+            ${order.orderKind === "exchange" ? createStatusBadge("Đơn đổi", "info") : ""}
             ${createStatusBadge(status.label, status.variant)}
             ${createStatusBadge(paymentStatus.label, paymentStatus.variant)}
           </div>
@@ -5937,7 +5941,7 @@ async function renderOrderDetailPage(orderId, options = {}) {
               <div class="customer-shipment-heading">
                 <div><span class="customer-shipment-icon"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i></span><div><p>VẬN CHUYỂN</p><h3>Tiến trình giao hàng</h3></div></div>
               </div>
-              ${renderCustomerShipment(order.shipment)}
+              ${order.orderKind === "exchange" ? `<div class="customer-exchange-order-track"><strong>Đơn giao đổi liên kết với yêu cầu đổi trả</strong><span>Mã đơn gốc: ${escapeHtml(order.parentOrderCode || `#${order.parentOrderId || "—"}`)}</span><a href="#orders/${encodeURIComponent(order.parentOrderId || "")}">Theo dõi yêu cầu đổi trả <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a></div>` : renderCustomerShipment(order.shipment)}
             </section>
 
             <section class="customer-order-panel">

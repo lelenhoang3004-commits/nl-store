@@ -20,7 +20,8 @@ const SORT_COLUMNS = Object.freeze({
 const ORDER_COLUMNS = `
   id, order_code, customer_id, customer_name, customer_email, customer_phone,
   shipping_address, status, payment_status, payment_method, subtotal,
-  discount_total, shipping_fee, tax_total, grand_total, paid_amount, store_credit_applied_amount, note,
+  discount_total, shipping_fee, tax_total, grand_total, paid_amount, store_credit_applied_amount,
+  order_kind, parent_order_id, parent_order_code, exchange_return_request_id, note,
   created_at, updated_at
 `;
 
@@ -30,7 +31,19 @@ export class AdminOrderRepository extends BaseRepository {
       (sql, params) => this.execute(sql, params, connection),
       { tableName: "orders", columnName: "store_credit_applied_amount" }
     );
-    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn);
+    const [orderKindColumn, parentOrderColumn, parentOrderCodeColumn, exchangeRequestColumn] = await Promise.all([
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "order_kind" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "parent_order_id" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "parent_order_id" }),
+      selectOptionalColumn((sql, params) => this.execute(sql, params, connection), { tableName: "orders", columnName: "exchange_return_request_id" })
+    ]);
+    const parentOrderCodeExpression = parentOrderCodeColumn.startsWith("0 AS")
+      ? "NULL AS parent_order_code"
+      : "(SELECT parent.order_code FROM orders parent WHERE parent.id = orders.parent_order_id) AS parent_order_code";
+    return ORDER_COLUMNS.replace("store_credit_applied_amount", storeCreditColumn)
+      .replace("order_kind", orderKindColumn).replace("parent_order_id", parentOrderColumn)
+      .replace("parent_order_code", parentOrderCodeExpression)
+      .replace("exchange_return_request_id", exchangeRequestColumn);
   }
 
   async findAll(options) {
@@ -87,14 +100,22 @@ export class AdminOrderRepository extends BaseRepository {
 
   async findPaymentByOrderId(orderId, connection = null) {
     const [rows] = await this.execute(
-      `SELECT pt.id, pt.order_id, o.order_code, pt.payment_method_id,
-        pt.transaction_code, pt.provider, pt.method, pt.amount, pt.currency,
-        pt.status, pt.paid_at, pt.metadata, pt.created_at, pt.updated_at
-      FROM payment_transactions pt
-      INNER JOIN orders o ON o.id = pt.order_id AND o.deleted_at IS NULL
-      WHERE pt.order_id = ?
-      ORDER BY pt.created_at DESC, pt.id DESC`,
-      [orderId],
+      `SELECT transactions.id, transactions.order_id, o.order_code, transactions.payment_method_id,
+        transactions.transaction_code, transactions.provider, transactions.method, transactions.amount,
+        transactions.currency, transactions.status, transactions.paid_at, transactions.metadata,
+        transactions.created_at, transactions.updated_at
+      FROM (
+        SELECT id, order_id, payment_method_id, transaction_code, provider, method, amount, currency,
+          status, paid_at, metadata, created_at, updated_at
+        FROM payment_transactions WHERE order_id = ?
+        UNION ALL
+        SELECT id, order_id, NULL AS payment_method_id, transaction_code, provider, method, amount,
+          'VND' AS currency, status, paid_at, metadata, created_at, NULL AS updated_at
+        FROM order_transactions WHERE order_id = ?
+      ) transactions
+      INNER JOIN orders o ON o.id = transactions.order_id AND o.deleted_at IS NULL
+      ORDER BY transactions.created_at DESC, transactions.id DESC`,
+      [orderId, orderId],
       connection
     );
     return rows.map((row) => new PaymentTransaction(row));
