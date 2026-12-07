@@ -45,6 +45,12 @@ export class ReturnService {
     return this.repository.getCustomerRequestList(orderId, customerId);
   }
 
+  customerRequests(customerIdValue) {
+    const customerId = positiveId(customerIdValue);
+    if (!customerId) throw invalid("Customer session is invalid.");
+    return this.repository.getCustomerRequests(customerId);
+  }
+
   async customerDetail(requestIdValue, customerIdValue) {
     const requestId = positiveId(requestIdValue); const customerId = positiveId(customerIdValue);
     if (!requestId || !customerId) throw notFound("Return request was not found.", "RETURN_REQUEST_NOT_FOUND");

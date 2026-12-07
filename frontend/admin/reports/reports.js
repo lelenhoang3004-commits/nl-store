@@ -4,7 +4,7 @@ import { notifyError } from "../../assets/js/notify.js";
 
 const state = { root: null, report: null, requestId: 0, query: null };
 
-export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261204-business-analytics-v1", import.meta.url)); }
+export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261207-month-range-highlight-v1", import.meta.url)); }
 export function initReportsPage(root = document) {
   state.root = root;
   const to = localDate(new Date());
@@ -12,6 +12,7 @@ export function initReportsPage(root = document) {
   state.query = { dateFrom: from, dateTo: to, period: "month" };
   root.querySelector("[data-report-from]").value = from;
   root.querySelector("[data-report-to]").value = to;
+  syncQuickRangeSelection(root, from, to);
   bindEvents(root);
   void loadReport(root);
   return () => { state.requestId += 1; state.root = null; };
@@ -21,11 +22,19 @@ function bindEvents(root) {
   root.querySelector("[data-report-apply]")?.addEventListener("click", () => applyFilters(root));
   root.querySelector("[data-report-refresh]")?.addEventListener("click", () => void loadReport(root));
   root.querySelector("[data-report-period]")?.addEventListener("change", () => applyFilters(root));
+  ["[data-report-from]", "[data-report-to]"].forEach((selector) => {
+    root.querySelector(selector)?.addEventListener("change", () => syncQuickRangeSelection(root));
+    root.querySelector(selector)?.addEventListener("input", () => syncQuickRangeSelection(root));
+  });
   root.querySelectorAll("[data-report-days]").forEach((button) => button.addEventListener("click", () => {
     const days = Number(button.dataset.reportDays);
     const to = localDate(new Date()); const from = shiftDate(to, -(days - 1));
     root.querySelector("[data-report-from]").value = from; root.querySelector("[data-report-to]").value = to;
-    root.querySelectorAll("[data-report-days]").forEach((item) => item.classList.toggle("is-active", item === button));
+    root.querySelectorAll("[data-report-days]").forEach((item) => {
+      const isActive = item === button;
+      item.classList.toggle("is-active", isActive);
+      item.setAttribute("aria-pressed", String(isActive));
+    });
     root.querySelector("[data-report-period]").value = days <= 7 ? "day" : days <= 90 ? "week" : "month";
     applyFilters(root);
   }));
@@ -33,13 +42,23 @@ function bindEvents(root) {
   root.querySelector("[data-report-print]")?.addEventListener("click", () => window.print());
 }
 
+function syncQuickRangeSelection(root, dateFrom = root.querySelector("[data-report-from]").value, dateTo = root.querySelector("[data-report-to]").value) {
+  const today = localDate(new Date());
+  const selectedDays = [7, 30, 90, 365].find((days) => dateFrom === shiftDate(today, -(days - 1)) && dateTo === today);
+  root.querySelectorAll("[data-report-days]").forEach((button) => {
+    const isActive = Number(button.dataset.reportDays) === selectedDays;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  });
+}
+
 function applyFilters(root) {
   const dateFrom = root.querySelector("[data-report-from]").value;
   const dateTo = root.querySelector("[data-report-to]").value;
   if (!dateFrom || !dateTo || dateFrom > dateTo) { notifyError("Vui lòng chọn khoảng ngày hợp lệ."); return; }
   if ((Date.parse(`${dateTo}T00:00:00`) - Date.parse(`${dateFrom}T00:00:00`)) / 86400000 > 730) { notifyError("Khoảng báo cáo tối đa là 731 ngày."); return; }
+  syncQuickRangeSelection(root, dateFrom, dateTo);
   state.query = { dateFrom, dateTo, period: root.querySelector("[data-report-period]").value };
-  root.querySelectorAll("[data-report-days]").forEach((item) => item.classList.remove("is-active"));
   void loadReport(root);
 }
 

@@ -6,6 +6,7 @@ export class ReturnController extends BaseController {
   constructor(service = new ReturnService()) { super(); this.service = service; }
   eligibility = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerEligibility(req.params.orderId, req.user.id), "Return eligibility loaded."));
   customerList = asyncHandler(async (req, res) => this.sendSuccess(res, { requests: await this.service.customerList(req.params.orderId, req.user.id) }, "Return requests loaded."));
+  customerRequests = asyncHandler(async (req, res) => this.sendSuccess(res, { requests: await this.service.customerRequests(req.user.id) }, "Return requests loaded."));
   customerDetail = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.customerDetail(req.params.requestId, req.user.id) }, "Return request loaded."));
   catalog = asyncHandler(async (req, res) => this.sendSuccess(res, { items: await this.service.exchangeCatalog(req.query) }, "Exchange catalog loaded."));
   create = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.createRequest(req.user.id, req.body, req.files || []) }, "Return request submitted.", 201));

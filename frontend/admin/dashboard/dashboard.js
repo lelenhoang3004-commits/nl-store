@@ -88,22 +88,29 @@ function renderSecondarySummary(root, summary) {
   const target = root.querySelector("[data-dashboard-secondary]");
   if (!target) return;
   const items = [
-    ["\u0110\u01a1n h\u00f4m nay", summary.todayOrders, "fa-receipt", "orders"],
-    ["\u0110\u01a1n \u0111\u00e3 thanh to\u00e1n", summary.paidOrders, "fa-wallet", "paid"],
-    ["\u0110\u01a1n ch\u01b0a thanh to\u00e1n", summary.unpaidOrders, "fa-clock", "unpaid"],
-    ["Kh\u00e1ch h\u00e0ng", summary.totalCustomers, "fa-users", "customers"],
-    ["S\u1ea3n ph\u1ea9m", summary.totalProducts, "fa-box", "products"]
+    ["\u0110\u01a1n h\u00f4m nay", summary.todayOrders, "fa-receipt", "orders", "\u0110\u01a0N H\u00c0NG"],
+    ["\u0110\u01a1n \u0111\u00e3 thanh to\u00e1n", summary.paidOrders, "fa-wallet", "paid", "THANH TO\u00c1N"],
+    ["\u0110\u01a1n ch\u01b0a thanh to\u00e1n", summary.unpaidOrders, "fa-clock", "unpaid", "C\u1ea6N THEO D\u00d5I"],
+    ["Kh\u00e1ch h\u00e0ng", summary.totalCustomers, "fa-users", "customers", "T\u1ec6P KH\u00c1CH H\u00c0NG"],
+    ["S\u1ea3n ph\u1ea9m", summary.totalProducts, "fa-box", "products", "KHO S\u1ea2N PH\u1ea8M"]
   ];
   target.innerHTML = `
     <div class="dashboard-ops-overview">
       <div class="dashboard-ops-overview__header">
-        <span class="dashboard-ops-overview__eyebrow">T\u1ed4NG QUAN V\u1eacN H\u00c0NH</span>
-        <strong class="dashboard-ops-overview__subtitle">\u0110\u01a1n h\u00e0ng / Kh\u00e1ch h\u00e0ng / S\u1ea3n ph\u1ea9m</strong>
+        <div class="dashboard-ops-overview__heading-copy">
+          <span class="dashboard-ops-overview__eyebrow">T\u1ed4NG QUAN V\u1eacN H\u00c0NH</span>
+          <strong class="dashboard-ops-overview__subtitle">\u0110\u01a1n h\u00e0ng / Kh\u00e1ch h\u00e0ng / S\u1ea3n ph\u1ea9m</strong>
+          <span class="dashboard-ops-overview__description">N\u1eafm nhanh nh\u1ecbp ho\u1ea1t \u0111\u1ed9ng v\u00e0 quy m\u00f4 c\u1eeda h\u00e0ng.</span>
+        </div>
+        <span class="dashboard-ops-overview__badge"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 5 ch\u1ec9 s\u1ed1 ch\u00ednh</span>
       </div>
       <div class="dashboard-ops-overview__grid">
-        ${items.map(([label, value, icon, tone]) => `
+        ${items.map(([label, value, icon, tone, category]) => `
           <article class="dashboard-ops-stat is-${tone}">
-            <span class="dashboard-ops-stat__icon" aria-hidden="true"><i class="fa-solid ${icon}"></i></span>
+            <div class="dashboard-ops-stat__top">
+              <span class="dashboard-ops-stat__icon" aria-hidden="true"><i class="fa-solid ${icon}"></i></span>
+              <span class="dashboard-ops-stat__category">${category}</span>
+            </div>
             <div class="dashboard-ops-stat__content">
               <span class="dashboard-ops-stat__label">${label}</span>
               <strong class="dashboard-ops-stat__value">${formatNumber(value)}</strong>

@@ -5504,6 +5504,22 @@ async function openOrderPaymentModal(orderId, options = {}) {
     await openOrderPaymentModal(event.currentTarget.dataset.paymentRetryOrder, { retry: true });
   });
 }
+const customerReturnStatusLabels = {
+  requested: "Đã gửi yêu cầu", approved: "Shop đã duyệt", rejected: "Không được chấp nhận",
+  pickup_assigned: "Đã phân công nhận hàng", pickup_accepted: "Shipper đã nhận nhiệm vụ",
+  pickup_in_progress: "Shipper đang nhận hàng", pickup_failed: "Chưa thể nhận hàng",
+  awaiting_warehouse: "Đang chuyển về cửa hàng", inspected: "Đã kiểm tra hàng",
+  refund_prepared: "Đang chuẩn bị hoàn tiền", exchange_delivery_assigned: "Đã phân công giao hàng đổi",
+  exchange_delivery_in_progress: "Đang giao hàng đổi", exchange_delivery_failed: "Đang xử lý giao hàng đổi",
+  resolved: "Đã xử lý xong", cancelled: "Đã hủy yêu cầu"
+};
+
+function getCustomerReturnStatusVariant(status) {
+  if (status === "approved" || status === "resolved") return "success";
+  if (status === "rejected" || status === "cancelled") return "danger";
+  return "progress";
+}
+
 async function renderOrdersPage() {
   if (!customerAuth.isAuthenticated()) {
     layoutState.main.innerHTML = renderPageShell("Đơn hàng", `<div class="customer-empty-state"><div class="customer-empty-icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></div><h2>Vui lòng đăng nhập</h2><p>Đăng nhập để xem lịch sử đơn hàng.</p><a class="customer-button" href="#login">Đăng nhập</a></div>`);
@@ -5538,6 +5554,24 @@ async function renderOrdersPage() {
       return;
     }
 
+    let returnRequests = [];
+    try {
+      const returnResponse = await customerApi("/returns/my", { routeScoped: false });
+      returnRequests = Array.isArray(returnResponse?.data?.requests) ? returnResponse.data.requests : [];
+    } catch {
+      // Keep order history available if return tracking is temporarily unavailable.
+    }
+    if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
+
+    const returnRequestsByOrder = new Map();
+    returnRequests.forEach((request) => {
+      const orderKey = String(request.orderId || "");
+      if (!orderKey) return;
+      const requests = returnRequestsByOrder.get(orderKey) || [];
+      requests.push(request);
+      returnRequestsByOrder.set(orderKey, requests);
+    });
+
     const orderCards = orders.map((order) => {
       const orderCode = escapeHtml(order.orderCode || order.id || "");
       const status = normalizeOrderStatus(order.status);
@@ -5547,6 +5581,18 @@ async function renderOrdersPage() {
       const detailHref = `#orders/${encodeURIComponent(order.id || "")}`;
       const canOpenQrPayment = canCustomerOpenQrPayment(order);
       const canConfirmReceived = canCustomerConfirmReceived(order);
+      const returnTracking = (returnRequestsByOrder.get(String(order.id || "")) || []).map((request) => {
+        const requestStatus = String(request.status || "").toLowerCase();
+        const statusLabel = customerReturnStatusLabels[requestStatus] || "Đang xử lý";
+        const requestTypeLabel = request.requestType === "exchange" ? "Yêu cầu đổi hàng" : "Yêu cầu hoàn tiền";
+        return `
+          <a class="customer-order-return-tracking customer-order-return-tracking--${getCustomerReturnStatusVariant(requestStatus)}" href="${detailHref}">
+            <span class="customer-order-return-tracking-icon"><i class="fa-solid ${requestStatus === "approved" ? "fa-circle-check" : "fa-arrow-rotate-left"}" aria-hidden="true"></i></span>
+            <span class="customer-order-return-tracking-copy"><small>${requestTypeLabel} · ${escapeHtml(request.requestCode || "")}</small><strong>${escapeHtml(statusLabel)}</strong></span>
+            <span class="customer-order-return-tracking-link">Theo dõi <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+          </a>
+        `;
+      }).join("");
 
       return `
         <article class="customer-order-history-card">
@@ -5560,6 +5606,7 @@ async function renderOrdersPage() {
               ${paymentBadge}
             </div>
           </div>
+          ${returnTracking ? `<div class="customer-order-return-tracking-list">${returnTracking}</div>` : ""}
           <div class="customer-order-history-summary">
             <div>
               <span class="customer-order-history-label">Tổng tiền</span>

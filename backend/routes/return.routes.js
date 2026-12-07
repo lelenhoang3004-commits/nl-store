@@ -21,6 +21,7 @@ const view = authorize({ roles: staffRoles, permissions: [AUTH_PERMISSIONS.RETUR
 const manage = authorize({ roles: staffRoles, permissions: [AUTH_PERMISSIONS.RETURNS_MANAGE] });
 
 router.get("/catalog", ...customer, validateRequest(validateExchangeCatalog), controller.catalog);
+router.get("/my", ...customer, controller.customerRequests);
 router.get("/order/:orderId/eligibility", ...customer, validateRequest(validateReturnOrderId), controller.eligibility);
 router.get("/order/:orderId", ...customer, validateRequest(validateReturnOrderId), controller.customerList);
 router.post("/", ...customer, uploadRateLimiter, receiveMedia, controller.create);

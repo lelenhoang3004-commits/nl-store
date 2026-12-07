@@ -158,6 +158,16 @@ export class ReturnRepository {
     return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0) }));
   }
 
+  async getCustomerRequests(customerId) {
+    const [rows] = await exec(`SELECT r.id, r.order_id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
+        r.received_at, r.inspected_at, r.resolved_at,
+        (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
+      FROM return_requests r JOIN orders o ON o.id = r.order_id
+      WHERE r.customer_id = ? AND o.customer_id = ? AND o.deleted_at IS NULL
+      ORDER BY r.created_at DESC, r.id DESC`, [customerId, customerId]);
+    return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0) }));
+  }
+
   async listAdmin({ page, limit, search, status, requestType }) {
     const where = [];
     const params = [];
