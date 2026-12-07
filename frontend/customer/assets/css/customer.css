@@ -6355,3 +6355,7 @@
     outline: none;
   }
 }
+/* Keep all three login providers aligned on wider layouts as well. */
+.auth-login-content .auth-login-method-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
