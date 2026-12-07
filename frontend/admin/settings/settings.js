@@ -17,6 +17,7 @@ let activeSectionKey = "general";
 let notificationDraft = {};
 let notificationInitial = {};
 let chatbotLoadVersion = 0;
+const boundSettingsRoots = new WeakSet();
 
 export async function createSettingsPage() {
   return loadTemplate(new URL("./index.html", import.meta.url));
@@ -31,6 +32,9 @@ export function initSettingsPage(root = document) {
 }
 
 function bindSettingsEvents(root) {
+  if (boundSettingsRoots.has(root)) return;
+  boundSettingsRoots.add(root);
+
   root.querySelector("[data-settings-tabs]")?.addEventListener("click", (event) => {
     const tab = event.target.closest("[data-settings-tab]");
     if (!tab) return;
@@ -40,11 +44,26 @@ function bindSettingsEvents(root) {
   });
 
   root.addEventListener("change", (event) => {
-    const themeInput = event.target.closest("[data-theme-mode]");
+    const themeInput = event.target instanceof HTMLInputElement
+      && event.target.matches('input[type="radio"][data-theme-mode]')
+      ? event.target
+      : null;
     if (themeInput) {
       applyTheme(themeInput.value);
       renderActiveSection(root);
       notifySuccess("Đã cập nhật giao diện.");
+      return;
+    }
+
+    const assistantToggle = event.target instanceof HTMLInputElement
+      && event.target.matches('input[type="checkbox"][data-ai-enabled]')
+      ? event.target
+      : null;
+    if (assistantToggle) {
+      void saveAssistantConfig(root, root.querySelector("[data-ai-save]"), {
+        changedByToggle: true,
+        previousEnabled: !assistantToggle.checked
+      });
       return;
     }
 
@@ -170,7 +189,7 @@ function renderAssistantConfig(config) {
     </section>
     <section class="settings-section-card ai-settings-card">
       <div class="ai-settings-title-row"><div><span class="ai-settings-kicker">CẤU HÌNH AN TOÀN</span><h3>Điều khiển trợ lý</h3></div></div>
-      <label class="ai-enable-row ${canEnable ? "" : "is-disabled"}"><span><strong>Bật trả lời bằng Gemini</strong><small>${canEnable ? "Khi tắt, khách hàng được phục vụ bởi chatbot hiện tại." : "Cần có API key và xác nhận project đang ở Free Tier trên Render."}</small></span><input type="checkbox" data-ai-enabled ${config.requestedEnabled ? "checked" : ""} ${canEnable ? "" : "disabled"}><i aria-hidden="true"></i></label>
+      <label class="ai-enable-row ${canEnable ? "" : "is-disabled"}"><span><strong>Bật trả lời bằng Gemini</strong><small>${canEnable ? "Trạng thái được lưu ngay khi bật hoặc tắt. Khi tắt, khách hàng tiếp tục dùng chatbot hiện tại." : "Cần có API key và xác nhận project đang ở Free Tier trên Render."}</small></span><input type="checkbox" data-ai-enabled ${config.requestedEnabled ? "checked" : ""} ${canEnable ? "" : "disabled"}><i aria-hidden="true"></i></label>
       <label class="ai-instruction-field"><span>Hướng dẫn bổ sung cho AI</span><textarea data-ai-instruction rows="4" maxlength="2500" placeholder="Ví dụ: ưu tiên giới thiệu đồ mặc hằng ngày, tư vấn ngắn gọn…">${escapeSettingText(config.systemInstruction || "")}</textarea><small>Quy tắc bảo mật cốt lõi được giữ cố định; hướng dẫn này chỉ được thêm vào và lưu cùng cấu hình Admin.</small></label>
       <div class="settings-actions ai-settings-actions"><button class="settings-save-button" type="button" data-ai-save><i class="fa-regular fa-floppy-disk" aria-hidden="true"></i><span>Lưu cấu hình</span></button><span data-ai-save-result role="status">Cấu hình được lưu trong TiDB và giữ nguyên sau khi Render khởi động lại. Khóa API vẫn chỉ lấy từ biến môi trường.</span></div>
     </section>
@@ -200,22 +219,29 @@ async function checkAssistantConnection(root, button) {
   }
 }
 
-async function saveAssistantConfig(root, button) {
+async function saveAssistantConfig(root, button, options = {}) {
   const result = root.querySelector("[data-ai-save-result]");
   const enabled = root.querySelector("[data-ai-enabled]");
   const instruction = root.querySelector("[data-ai-instruction]");
+  if (!enabled || !button || button.disabled) return;
+  const requestedEnabled = Boolean(enabled.checked);
   button.disabled = true;
+  enabled.disabled = true;
   if (result) result.textContent = "Đang lưu cấu hình…";
   try {
-    const response = await chatbotService.updateConfig({ enabled: Boolean(enabled?.checked), systemInstruction: String(instruction?.value || "") });
+    const response = await chatbotService.updateConfig({ enabled: requestedEnabled, systemInstruction: String(instruction?.value || "") });
     if (result) result.textContent = response.message || "Đã lưu cấu hình vào TiDB.";
-    notifySuccess("Đã cập nhật cấu hình N&L AI Assistant.");
+    notifySuccess(options.changedByToggle
+      ? requestedEnabled ? "Đã bật trả lời bằng Gemini." : "Đã tắt Gemini; chatbot hiện tại tiếp tục phục vụ khách."
+      : "Đã cập nhật cấu hình N&L AI Assistant.");
     await loadAssistantConfig(root);
   } catch (error) {
+    if (options.changedByToggle && enabled.isConnected) enabled.checked = Boolean(options.previousEnabled);
     if (result) result.textContent = error?.message || "Không thể lưu cấu hình.";
     notifyError(error?.message || "Không thể cập nhật cấu hình AI.");
   } finally {
-    button.disabled = false;
+    if (button.isConnected) button.disabled = false;
+    if (enabled.isConnected) enabled.disabled = false;
   }
 }
 
