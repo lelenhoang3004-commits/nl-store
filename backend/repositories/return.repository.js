@@ -1,12 +1,36 @@
 import { databaseClient } from "../utils/database.util.js";
+import { AppError } from "../utils/app-error.util.js";
+import { hasDatabaseColumn } from "../utils/schema-capability.util.js";
 
 const exec = (sql, params = [], connection = null) => (connection || databaseClient.getPool()).execute(sql, params);
+const RETURN_EXCHANGE_COLUMN_DEFAULTS = Object.freeze({
+  exchange_due_amount: "0",
+  exchange_surplus_amount: "0",
+  exchange_payment_status: "'not_required'",
+  exchange_surplus_method: "NULL",
+  exchange_surplus_status: "'not_required'"
+});
 const REQUEST_DETAIL_SELECT = `SELECT r.*, o.order_code, o.status AS order_status, o.payment_status, o.payment_method,
   o.grand_total, o.paid_amount, o.subtotal, o.discount_total, o.shipping_fee, o.customer_name,
   o.customer_phone, o.customer_email, o.shipping_address, u.full_name AS customer_full_name, u.email AS customer_account_email
   FROM return_requests r JOIN orders o ON o.id = r.order_id JOIN users u ON u.id = r.customer_id`;
 
 export class ReturnRepository {
+  async getExchangeColumnSelects(connection = null, fields = Object.keys(RETURN_EXCHANGE_COLUMN_DEFAULTS), alias = "r") {
+    const [rows] = await exec(
+      `SELECT LOWER(column_name) AS column_name
+       FROM information_schema.columns
+       WHERE table_schema = DATABASE() AND table_name = ? AND column_name IN (${fields.map(() => "?").join(", ")})`,
+      ["return_requests", ...fields],
+      connection
+    );
+    const available = new Set(rows.map((row) => String(row.column_name).toLowerCase()));
+    return Object.fromEntries(fields.map((field) => [
+      field,
+      available.has(field.toLowerCase()) ? `${alias}.${field}` : `${RETURN_EXCHANGE_COLUMN_DEFAULTS[field]} AS ${field}`
+    ]));
+  }
+
   async findCustomerOrder(orderId, customerId, connection = null, lock = false) {
     const [rows] = await exec(`SELECT o.id, o.order_code, o.customer_id, o.status, o.payment_status, o.payment_method,
         o.grand_total, o.paid_amount, o.subtotal, o.discount_total, o.shipping_fee, o.created_at, o.updated_at,
@@ -70,28 +94,55 @@ export class ReturnRepository {
   }
 
   async insertRequest(payload, connection) {
+    const hasExchangeSettlement = await hasDatabaseColumn(
+      (sql, params) => exec(sql, params, connection),
+      "return_requests",
+      "exchange_due_amount"
+    );
+    if (!hasExchangeSettlement && payload.requestType === "exchange") {
+      throw new AppError(
+        "Tính năng đổi sản phẩm đang chờ cập nhật cơ sở dữ liệu. Vui lòng thử lại sau hoặc chọn trả hàng/hoàn tiền.",
+        503,
+        "RETURN_EXCHANGE_SCHEMA_UNAVAILABLE"
+      );
+    }
+
+    const exchangeValues = hasExchangeSettlement
+      ? [payload.exchangeDueAmount || 0, payload.exchangeSurplusAmount || 0, payload.exchangePaymentStatus || "not_required",
+        payload.exchangePaymentMethod || null, payload.exchangeSurplusMethod || null,
+        payload.exchangeSurplusDetails ? JSON.stringify(payload.exchangeSurplusDetails) : null, payload.exchangeSurplusStatus || "not_required"]
+      : [];
     const [result] = await exec(`INSERT INTO return_requests
-      (request_code, order_id, customer_id, request_type, status, reason_code, customer_note, customer_request_key,
-       exchange_due_amount, exchange_surplus_amount, exchange_payment_status, exchange_payment_method,
-       exchange_surplus_method, exchange_surplus_details, exchange_surplus_status)
-      VALUES (?, ?, ?, ?, 'requested', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [payload.requestCode, payload.orderId, payload.customerId, payload.requestType, payload.reasonCode, payload.customerNote, payload.requestKey,
-      payload.exchangeDueAmount || 0, payload.exchangeSurplusAmount || 0, payload.exchangePaymentStatus || "not_required",
-      payload.exchangePaymentMethod || null, payload.exchangeSurplusMethod || null,
-      payload.exchangeSurplusDetails ? JSON.stringify(payload.exchangeSurplusDetails) : null, payload.exchangeSurplusStatus || "not_required"], connection);
+      (request_code, order_id, customer_id, request_type, status, reason_code, customer_note, customer_request_key${hasExchangeSettlement ? ", exchange_due_amount, exchange_surplus_amount, exchange_payment_status, exchange_payment_method, exchange_surplus_method, exchange_surplus_details, exchange_surplus_status" : ""})
+      VALUES (?, ?, ?, ?, 'requested', ?, ?, ?${exchangeValues.length ? `, ${exchangeValues.map(() => "?").join(", ")}` : ""})`,
+    [payload.requestCode, payload.orderId, payload.customerId, payload.requestType, payload.reasonCode, payload.customerNote, payload.requestKey, ...exchangeValues], connection);
     return Number(result.insertId);
   }
 
   async insertRequestItem(requestId, item, connection) {
+    const hasReplacementPriceSnapshot = await hasDatabaseColumn(
+      (sql, params) => exec(sql, params, connection),
+      "return_request_items",
+      "replacement_unit_price_snapshot"
+    );
+    if (!hasReplacementPriceSnapshot && item.replacement?.productId) {
+      throw new AppError(
+        "Tính năng đổi sản phẩm đang chờ cập nhật cơ sở dữ liệu. Vui lòng thử lại sau.",
+        503,
+        "RETURN_EXCHANGE_SCHEMA_UNAVAILABLE"
+      );
+    }
+    const priceColumn = hasReplacementPriceSnapshot ? ", replacement_unit_price_snapshot" : "";
+    const values = [requestId, item.orderDetailId, item.productId, item.productName, item.productSku, item.size, item.color,
+      item.quantity, item.replacement?.productId || null, item.replacement?.variantId || null,
+      item.replacement?.productName || null, item.replacement?.productSku || null,
+      item.replacement?.size || null, item.replacement?.color || null,
+      ...(hasReplacementPriceSnapshot ? [item.replacement?.unitPrice || null] : [])];
     const [result] = await exec(`INSERT INTO return_request_items
       (request_id, order_detail_id, product_id, product_name_snapshot, sku_snapshot, size_snapshot, color_snapshot,
        quantity_requested, replacement_product_id, replacement_variant_id, replacement_name_snapshot,
-       replacement_sku_snapshot, replacement_size_snapshot, replacement_color_snapshot, replacement_unit_price_snapshot)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [requestId, item.orderDetailId, item.productId, item.productName, item.productSku, item.size, item.color,
-      item.quantity, item.replacement?.productId || null, item.replacement?.variantId || null,
-      item.replacement?.productName || null, item.replacement?.productSku || null,
-      item.replacement?.size || null, item.replacement?.color || null, item.replacement?.unitPrice || null], connection);
+       replacement_sku_snapshot, replacement_size_snapshot, replacement_color_snapshot${priceColumn})
+      VALUES (${values.map(() => "?").join(", ")})`, values, connection);
     return Number(result.insertId);
   }
 
@@ -159,24 +210,26 @@ export class ReturnRepository {
     return rows.map(mapRefund);
   }
 
-  async getCustomerRequestList(orderId, customerId) {
+  async getCustomerRequestList(orderId, customerId, connection = null) {
+    const exchangeColumns = await this.getExchangeColumnSelects(connection);
     const [rows] = await exec(`SELECT r.id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
-        r.received_at, r.inspected_at, r.resolved_at, r.exchange_due_amount, r.exchange_surplus_amount,
-        r.exchange_payment_status, r.exchange_surplus_method, r.exchange_surplus_status,
+        r.received_at, r.inspected_at, r.resolved_at, ${exchangeColumns.exchange_due_amount}, ${exchangeColumns.exchange_surplus_amount},
+        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status},
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
-      WHERE r.order_id = ? AND r.customer_id = ? AND o.customer_id = ? ORDER BY r.created_at DESC, r.id DESC`, [orderId, customerId, customerId]);
+      WHERE r.order_id = ? AND r.customer_id = ? AND o.customer_id = ? ORDER BY r.created_at DESC, r.id DESC`, [orderId, customerId, customerId], connection);
     return rows.map((row) => ({ id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
   }
 
-  async getCustomerRequests(customerId) {
+  async getCustomerRequests(customerId, connection = null) {
+    const exchangeColumns = await this.getExchangeColumnSelects(connection);
     const [rows] = await exec(`SELECT r.id, r.order_id, r.request_code, r.request_type, r.status, r.reason_code, r.requested_at,
-        r.received_at, r.inspected_at, r.resolved_at, r.exchange_due_amount, r.exchange_surplus_amount,
-        r.exchange_payment_status, r.exchange_surplus_method, r.exchange_surplus_status,
+        r.received_at, r.inspected_at, r.resolved_at, ${exchangeColumns.exchange_due_amount}, ${exchangeColumns.exchange_surplus_amount},
+        ${exchangeColumns.exchange_payment_status}, ${exchangeColumns.exchange_surplus_method}, ${exchangeColumns.exchange_surplus_status},
         (SELECT COALESCE(SUM(amount),0) FROM return_refunds rf WHERE rf.request_id = r.id AND rf.status = 'completed') AS refunded_amount
       FROM return_requests r JOIN orders o ON o.id = r.order_id
       WHERE r.customer_id = ? AND o.customer_id = ? AND o.deleted_at IS NULL
-      ORDER BY r.created_at DESC, r.id DESC`, [customerId, customerId]);
+      ORDER BY r.created_at DESC, r.id DESC`, [customerId, customerId], connection);
     return rows.map((row) => ({ orderId: Number(row.order_id), id: Number(row.id), requestCode: row.request_code, requestType: row.request_type, status: row.status, reasonCode: row.reason_code, requestedAt: row.requested_at, receivedAt: row.received_at, inspectedAt: row.inspected_at, resolvedAt: row.resolved_at, refundedAmount: Number(row.refunded_amount || 0), exchangeDueAmount: Number(row.exchange_due_amount || 0), exchangeSurplusAmount: Number(row.exchange_surplus_amount || 0), exchangePaymentStatus: row.exchange_payment_status, exchangeSurplusMethod: row.exchange_surplus_method, exchangeSurplusStatus: row.exchange_surplus_status }));
   }
 
@@ -360,7 +413,8 @@ export class ReturnRepository {
   }
 
   async findRefundForUpdate(refundId, connection) {
-    const [rows] = await exec(`SELECT rf.*, r.order_id, r.status AS request_status, r.request_type, r.exchange_surplus_status,
+    const exchangeColumns = await this.getExchangeColumnSelects(connection, ["exchange_surplus_status"]);
+    const [rows] = await exec(`SELECT rf.*, r.order_id, r.status AS request_status, r.request_type, ${exchangeColumns.exchange_surplus_status},
         o.payment_status, o.paid_amount
       FROM return_refunds rf JOIN return_requests r ON r.id = rf.request_id JOIN orders o ON o.id = r.order_id
       WHERE rf.id = ? LIMIT 1 FOR UPDATE`, [refundId], connection);
