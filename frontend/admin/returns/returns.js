@@ -3,23 +3,19 @@ import { apiClient } from "../services/api/index.js";
 import { notifyError, notifySuccess } from "../../assets/js/notify.js";
 import { rankShippersByArea } from "../shipping/shipping-area-match.js";
 
-const state = { root: null, rows: [], stats: {}, shippers: [], shippersLoaded: false, pagination: null, detail: null, rejectingRequestId: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
-let shippersPromise = null;
+const state = { root: null, rows: [], stats: {}, shippers: [], pagination: null, detail: null, rejectingRequestId: null, query: { page: 1, limit: 20, status: "all", requestType: "all", search: "" }, loading: false };
 const STATUS = Object.freeze({ requested: "Chờ tiếp nhận", approved: "Đã duyệt", rejected: "Từ chối", pickup_assigned: "Đã phân công nhận hàng", pickup_accepted: "Shipper đã nhận nhiệm vụ", pickup_in_progress: "Đang nhận hàng", pickup_failed: "Nhận hàng chưa thành công", awaiting_warehouse: "Đang chuyển về cửa hàng", inspected: "Đã kiểm tra", refund_prepared: "Chờ hoàn tiền", exchange_delivery_assigned: "Đã phân công giao hàng đổi", exchange_delivery_in_progress: "Đang giao hàng đổi", exchange_delivery_failed: "Giao hàng đổi chưa thành công", resolved: "Đã xử lý xong", cancelled: "Đã hủy yêu cầu" });
 const REASONS = Object.freeze({ wrong_item: "Nhận sai sản phẩm", damaged: "Sản phẩm hư hỏng", not_as_described: "Không đúng mô tả", size: "Không vừa kích cỡ", quality: "Vấn đề chất lượng", other: "Lý do khác" });
 
-export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261207-area-shipper-v1", import.meta.url)); }
+export async function createReturnsPage() { return loadTemplate(new URL("./index.html?v=20261207-area-match-v1", import.meta.url)); }
 
 export function initReturnsPage(root) {
   state.root = root;
   state.shippers = [];
-  state.shippersLoaded = false;
-  shippersPromise = null;
   state.query = { page: 1, limit: 20, status: "all", requestType: "all", search: "" };
   bindEvents(root);
   void loadDashboard(root);
   void loadList(root);
-  void loadShippers();
   return () => closeDetail(root);
 }
 
@@ -77,14 +73,17 @@ function renderPagination(root) {
   host.innerHTML = `<span>${number(total)} yêu cầu</span>${pages > 1 ? `<div><button type="button" data-return-page="${current - 1}" ${current <= 1 ? "disabled" : ""}>Trước</button><strong>${current} / ${pages}</strong><button type="button" data-return-page="${current + 1}" ${current >= pages ? "disabled" : ""}>Sau</button></div>` : ""}`;
 }
 
-async function loadShippers() {
-  if (state.shippersLoaded) return state.shippers;
-  if (shippersPromise) return shippersPromise;
-  shippersPromise = apiClient.get("/returns/admin/shippers", { ...silent(), params: { limit: 150 } })
-    .then((response) => { state.shippers = response.data?.items || []; return state.shippers; })
-    .catch(() => { state.shippers = []; return state.shippers; })
-    .finally(() => { state.shippersLoaded = true; shippersPromise = null; });
-  return shippersPromise;
+async function loadShippers(shippingAddress) {
+  const address = addressObject(shippingAddress);
+  const params = { limit: 250 };
+  const wardCode = String(address.wardCode || address.ward_code || "").trim();
+  const provinceCode = String(address.provinceCode || address.province_code || "").trim();
+  if (/^\d{1,16}$/.test(wardCode)) params.wardCode = wardCode;
+  if (/^\d{1,16}$/.test(provinceCode)) params.provinceCode = provinceCode;
+  try {
+    const response = await apiClient.get("/returns/admin/shippers", { ...silent(), params });
+    return response.data?.items || [];
+  } catch { return []; }
 }
 
 async function handleClick(event, root) {
@@ -120,10 +119,11 @@ async function openDetail(root, requestId) {
   host.innerHTML = `<div class="returns-modal-backdrop"><section class="returns-modal" role="dialog" aria-modal="true" aria-labelledby="returns-modal-title"><header class="returns-modal-loading-header"><div><span class="returns-overline">N&amp;L · HỒ SƠ ĐỔI TRẢ</span><h2 id="returns-modal-title">Đang mở yêu cầu…</h2></div><button class="returns-modal-close" type="button" aria-label="Đóng">×</button></header><div class="returns-modal-content"><div class="returns-loading-card"><span class="returns-loading-mark"><i class="fa-solid fa-arrows-rotate"></i></span><strong>Đang tải hồ sơ</strong><small>Thông tin đơn hàng và tiến trình xử lý sẽ xuất hiện tại đây.</small></div></div></section></div>`;
   try {
     const response = await apiClient.get(`/returns/admin/${encodeURIComponent(requestId)}`, silent());
-    state.detail = response.data?.request || null;
-    await loadShippers();
-    if (!host.isConnected) return;
-    if (state.detail) renderDetail(host, state.detail);
+    const request = response.data?.request || null;
+    state.detail = request;
+    state.shippers = request ? await loadShippers(request.shippingAddress) : [];
+    if (!host.isConnected || state.detail !== request) return;
+    if (request) renderDetail(host, request);
     else host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không tìm thấy yêu cầu</strong><small>Danh sách có thể đã thay đổi. Hãy làm mới rồi thử lại.</small></div>`;
   } catch (error) { host.querySelector(".returns-modal-content").innerHTML = `<div class="returns-loading-card is-error"><strong>Không thể tải hồ sơ</strong><small>${escape(error.message || "Đã xảy ra lỗi khi tải yêu cầu.")}</small></div>`; }
 }
@@ -258,7 +258,8 @@ async function refreshAfterAction(root, requestId) {
 function closeDetail(root) { const host = root?.querySelector("[data-return-modal-host]"); if (host) host.innerHTML = ""; state.detail = null; state.rejectingRequestId = null; }
 function eventLabel(type, to) { return ({ requested: "Khách gửi yêu cầu", approved: "Duyệt yêu cầu", rejected: "Từ chối yêu cầu", pickup_assigned: "Phân công nhận hàng", pickup_accepted: "Shipper nhận nhiệm vụ", pickup_in_progress: "Shipper đã lấy hàng", awaiting_warehouse: "Shipper bàn giao hàng tại cửa hàng", inspected: "Kiểm tra hàng trả", refund_prepared: "Tạo phiếu hoàn tiền chờ thực hiện", refund_completed: "Xác nhận đã chuyển tiền", exchange_delivery_assigned: "Phân công giao hàng đổi", exchange_delivery_in_progress: "Shipper đang giao hàng đổi", exchange_delivery_failed: "Giao hàng đổi chưa thành công", exchange_delivered: "Giao hàng đổi thành công", return_received: "Cửa hàng nhận lại hàng đổi" })[type] || STATUS[to] || to || type; }
 function refundMethod(value) { return ({ bank_transfer: "Chuyển khoản", momo: "MoMo", credit_card: "Thẻ tín dụng", store_credit: "Số dư N&L", cash: "Tiền mặt", original_payment: "Phương thức ban đầu" })[value] || value; }
-function addressText(value) { const address = typeof value === "string" ? parseJson(value) : value || {}; return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
+function addressObject(value) { const address = typeof value === "string" ? parseJson(value) : value; return address && typeof address === "object" ? address : {}; }
+function addressText(value) { const address = addressObject(value); return [address.fullAddress, address.detailAddress || address.detail_address, address.wardName || address.ward_name, address.provinceName || address.province_name, address.city].filter(Boolean).join(", ") || "Chưa có địa chỉ"; }
 function parseJson(value) { try { return JSON.parse(value); } catch { return {}; } }
 function cryptoKey() { return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
 function number(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
