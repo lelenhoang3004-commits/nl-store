@@ -5567,11 +5567,13 @@ async function renderOrdersPage() {
     }
 
     let returnRequests = [];
+    let returnRequestsLoaded = true;
     try {
       const returnResponse = await customerApi("/returns/my", { routeScoped: false });
       returnRequests = Array.isArray(returnResponse?.data?.requests) ? returnResponse.data.requests : [];
     } catch {
       // Keep order history available if return tracking is temporarily unavailable.
+      returnRequestsLoaded = false;
     }
     if (routeGeneration !== customerRouteGeneration || !customerAuth.isAuthenticated()) return;
 
@@ -5583,6 +5585,38 @@ async function renderOrdersPage() {
       requests.push(request);
       returnRequestsByOrder.set(orderKey, requests);
     });
+
+    const getOrderHistoryCategories = (order) => {
+      const orderStatus = String(order.status || "").toLowerCase();
+      const paymentStatus = String(order.paymentStatus || "").toLowerCase();
+      const requests = returnRequestsByOrder.get(String(order.id || "")) || [];
+      const categories = [];
+
+      if (["cancelled", "canceled"].includes(orderStatus)) {
+        categories.push("cancelled");
+      } else {
+        if (["shipping", "shipped"].includes(orderStatus)) categories.push("shipping");
+        else if (["completed", "delivered"].includes(orderStatus)) categories.push("completed");
+        else if (["refunded"].includes(orderStatus)) categories.push("returns");
+        else categories.push("processing");
+
+        if (["pending", "unpaid", "failed"].includes(paymentStatus)) categories.push("payment");
+      }
+
+      if (requests.length && !categories.includes("returns")) categories.push("returns");
+      return categories;
+    };
+
+    const orderCategoriesById = new Map(orders.map((order) => [String(order.id || ""), getOrderHistoryCategories(order)]));
+    const orderHistoryFilters = [
+      { key: "all", label: "Tất cả đơn", icon: "fa-layer-group", count: orders.length },
+      { key: "payment", label: "Chờ thanh toán", icon: "fa-credit-card", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("payment")).length },
+      { key: "processing", label: "Đang xử lý", icon: "fa-hourglass-half", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("processing")).length },
+      { key: "shipping", label: "Đang giao", icon: "fa-truck-fast", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("shipping")).length },
+      { key: "completed", label: "Hoàn tất", icon: "fa-circle-check", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("completed")).length },
+      { key: "cancelled", label: "Đã hủy", icon: "fa-ban", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("cancelled")).length },
+      { key: "returns", label: "Đổi trả", icon: "fa-arrow-rotate-left", count: orders.filter((order) => orderCategoriesById.get(String(order.id || ""))?.includes("returns")).length }
+    ];
 
     const orderCards = orders.map((order) => {
       const orderCode = escapeHtml(order.orderCode || order.id || "");
@@ -5607,7 +5641,7 @@ async function renderOrdersPage() {
       }).join("");
 
       return `
-        <article class="customer-order-history-card">
+        <article class="customer-order-history-card" data-order-card data-order-categories="${orderCategoriesById.get(String(order.id || "")).join(" ")}">
           <div class="customer-order-history-card-top">
             <div>
               <p class="customer-order-history-code">${orderCode}</p>
@@ -5648,9 +5682,74 @@ async function renderOrdersPage() {
           </div>
           <a class="customer-button" href="#home">Tiếp tục mua sắm</a>
         </div>
+        <section class="customer-order-history-filters" aria-label="Lọc lịch sử đơn hàng">
+          <div class="customer-order-history-filters-heading">
+            <div>
+              <span class="customer-order-history-eyebrow"><i class="fa-solid fa-sparkles" aria-hidden="true"></i> TÌM NHANH ĐƠN HÀNG</span>
+              <h3>Đơn hàng của bạn</h3>
+            </div>
+            <span class="customer-order-history-filter-hint">Chọn trạng thái để xem danh sách phù hợp</span>
+          </div>
+          <div class="customer-order-history-filter-grid" role="group" aria-label="Trạng thái đơn hàng">
+            ${orderHistoryFilters.map((filter, index) => `
+              <button class="customer-order-history-filter${index === 0 ? " is-active" : ""}" type="button" data-order-filter="${filter.key}" aria-pressed="${index === 0 ? "true" : "false"}">
+                <span class="customer-order-history-filter-icon"><i class="fa-solid ${filter.icon}" aria-hidden="true"></i></span>
+                <span class="customer-order-history-filter-label">${filter.label}</span>
+                <span class="customer-order-history-filter-count">${filter.count}</span>
+              </button>
+            `).join("")}
+          </div>
+        </section>
+        <div class="customer-order-history-filter-empty" data-order-filter-empty role="status" hidden>
+          <span class="customer-order-history-filter-empty-icon"><i class="fa-regular fa-folder-open" aria-hidden="true"></i></span>
+          <strong data-order-filter-empty-title>Chưa có đơn hàng ở trạng thái này</strong>
+          <p data-order-filter-empty-copy>Các đơn phù hợp sẽ xuất hiện tại đây.</p>
+        </div>
+        <p class="customer-order-history-result-count" data-order-result-count aria-live="polite">Đang hiển thị ${orders.length} đơn hàng</p>
         ${orderCards}
       </div>
     `);
+    const historyRoot = layoutState.main.querySelector(".customer-order-history-list");
+    const filterEmpty = historyRoot?.querySelector("[data-order-filter-empty]");
+    const filterEmptyTitle = historyRoot?.querySelector("[data-order-filter-empty-title]");
+    const filterEmptyCopy = historyRoot?.querySelector("[data-order-filter-empty-copy]");
+    const resultCount = historyRoot?.querySelector("[data-order-result-count]");
+    const filterEmptyMessages = {
+      payment: ["Không có đơn đang chờ thanh toán", "Đơn cần thanh toán sẽ được gom tại đây để bạn tiếp tục nhanh chóng."],
+      processing: ["Chưa có đơn đang xử lý", "Các đơn đang chờ xác nhận hoặc chuẩn bị sẽ xuất hiện tại đây."],
+      shipping: ["Chưa có đơn đang giao", "Bạn sẽ thấy hành trình giao hàng tại đây khi đơn được gửi đi."],
+      completed: ["Chưa có đơn hoàn tất", "Những đơn giao thành công sẽ được lưu tại đây."],
+      cancelled: ["Bạn chưa có đơn bị hủy", "Các đơn đã hủy sẽ được lưu tại đây để tiện tra cứu."],
+      returns: ["Chưa có yêu cầu đổi trả", "Đơn có yêu cầu đổi hàng hoặc hoàn tiền sẽ xuất hiện tại đây."]
+    };
+    historyRoot?.querySelectorAll("[data-order-filter]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const selectedFilter = button.dataset.orderFilter || "all";
+        let visibleCount = 0;
+        historyRoot.querySelectorAll("[data-order-card]").forEach((card) => {
+          const categories = (card.dataset.orderCategories || "").split(/\s+/).filter(Boolean);
+          const isVisible = selectedFilter === "all" || categories.includes(selectedFilter);
+          card.hidden = !isVisible;
+          if (isVisible) visibleCount += 1;
+        });
+        historyRoot.querySelectorAll("[data-order-filter]").forEach((filterButton) => {
+          const isActive = filterButton === button;
+          filterButton.classList.toggle("is-active", isActive);
+          filterButton.setAttribute("aria-pressed", String(isActive));
+        });
+        if (resultCount) resultCount.textContent = selectedFilter === "all"
+          ? `Đang hiển thị ${visibleCount} đơn hàng`
+          : `Tìm thấy ${visibleCount} đơn hàng`;
+        if (filterEmpty) filterEmpty.hidden = visibleCount > 0;
+        if (!visibleCount && filterEmptyTitle && filterEmptyCopy) {
+          const [title, copy] = selectedFilter === "returns" && !returnRequestsLoaded
+            ? ["Chưa thể tải trạng thái đổi trả", "Lịch sử đơn hàng vẫn sẵn sàng. Vui lòng thử tải lại để xem các yêu cầu đổi trả."]
+            : (filterEmptyMessages[selectedFilter] || filterEmptyMessages.processing);
+          filterEmptyTitle.textContent = title;
+          filterEmptyCopy.textContent = copy;
+        }
+      });
+    });
     bindOrderPaymentButtons(layoutState.main);
     bindCustomerOrderReceived(layoutState.main);
   } catch (error) {
