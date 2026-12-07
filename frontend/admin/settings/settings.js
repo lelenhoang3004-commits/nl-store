@@ -109,7 +109,7 @@ function renderSettingsTabs(root) {
     { key: "appearance", label: "Giao diện", description: "Hiển thị quản trị", icon: "fa-palette" },
     { key: "notifications", label: "Thông báo", description: "Cảnh báo hệ thống", icon: "fa-bell" },
     { key: "security", label: "Bảo mật", description: "Tài khoản & bảo mật", icon: "fa-shield-halved" },
-    { key: "assistant", label: "N&L AI Assistant", description: "Gemini & giới hạn an toàn", icon: "fa-wand-magic-sparkles" }
+    { key: "assistant", label: "Mimi - AI", description: "Gemini & giới hạn an toàn", icon: "fa-wand-magic-sparkles" }
   ];
   const container = root.querySelector("[data-settings-tabs]");
   if (!container) return;
@@ -141,7 +141,7 @@ function renderActiveSection(root) {
 
 function renderAssistantSection() {
   return `
-    ${renderPageSectionIntro("N&L AI Assistant", "Theo dõi kết nối Gemini, cấu hình an toàn và mức sử dụng của chatbot.")}
+    ${renderPageSectionIntro("Mimi - AI", "Theo dõi kết nối Gemini, cấu hình an toàn và mức sử dụng của chatbot.")}
     <div class="ai-settings-loading" data-ai-settings-status>Đang tải trạng thái kết nối…</div>
   `;
 }
@@ -233,7 +233,7 @@ async function saveAssistantConfig(root, button, options = {}) {
     if (result) result.textContent = response.message || "Đã lưu cấu hình vào TiDB.";
     notifySuccess(options.changedByToggle
       ? requestedEnabled ? "Đã bật trả lời bằng Gemini." : "Đã tắt Gemini; chatbot hiện tại tiếp tục phục vụ khách."
-      : "Đã cập nhật cấu hình N&L AI Assistant.");
+      : "Đã cập nhật cấu hình Mimi - AI.");
     await loadAssistantConfig(root);
   } catch (error) {
     if (options.changedByToggle && enabled.isConnected) enabled.checked = Boolean(options.previousEnabled);

@@ -155,8 +155,8 @@ export class GeminiChatbotRepository {
       module: "settings",
       action: CONFIG_ACTION,
       entityType: CONFIG_ENTITY,
-      entityLabel: "N&L AI Assistant",
-      summary: "Updated persistent N&L AI Assistant runtime configuration.",
+      entityLabel: "Mimi - AI",
+      summary: "Updated persistent Mimi - AI runtime configuration.",
       changes
     });
   }

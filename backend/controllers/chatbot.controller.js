@@ -77,12 +77,12 @@ export class ChatbotController extends BaseController {
     }
   });
 
-  adminStatus = asyncHandler(async (_request, response) => this.sendSuccess(response, await this.service.getStatus(), "Đã tải cấu hình N&L AI Assistant."));
+  adminStatus = asyncHandler(async (_request, response) => this.sendSuccess(response, await this.service.getStatus(), "Đã tải cấu hình Mimi - AI."));
 
   adminConnectionCheck = asyncHandler(async (_request, response) => this.sendSuccess(response, await this.service.checkConnection(), "Đã kiểm tra kết nối Gemini."));
 
   adminUpdateConfig = asyncHandler(async (request, response) => {
     const result = await this.service.updateRuntimeConfig(request.body || {}, request.user);
-    return this.sendSuccess(response, result, "Đã lưu cấu hình N&L AI Assistant vào nhật ký TiDB; cấu hình vẫn được giữ sau khi backend khởi động lại.");
+    return this.sendSuccess(response, result, "Đã lưu cấu hình Mimi - AI vào nhật ký TiDB; cấu hình vẫn được giữ sau khi backend khởi động lại.");
   });
 }

@@ -66,7 +66,7 @@ const pages = {
   vouchers: lazyRoute(() => import("../vouchers/vouchers.js"), "createVouchersPage", "initVouchersPage"),
   newsletter: lazyRoute(() => import("../newsletter/newsletter.js"), "createNewsletterPage", "initNewsletterPage"),
   rewards: lazyRoute(() => import("../rewards/rewards.js?v=20261205-rewards-v4"), "createRewardsPage", "initRewardsPage"),
-  settings: lazyRoute(() => import("../settings/settings.js?v=20261207-ai-toggle-autosave-v1"), "createSettingsPage", "initSettingsPage")
+  settings: lazyRoute(() => import("../settings/settings.js?v=20261207-mimi-ai-name-v1"), "createSettingsPage", "initSettingsPage")
 };
 
 export const adminRoutes = [
