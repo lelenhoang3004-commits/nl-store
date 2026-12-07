@@ -1,18 +1,21 @@
 import { loadTemplate } from "../router/template-cache.js";
 import { apiClient } from "../services/api/index.js";
 import { notifyError } from "../../assets/js/notify.js";
+import { getReportQuickRange, getReportQuickRangeDates, matchReportQuickRange } from "./quick-range.js";
 
 const state = { root: null, report: null, requestId: 0, query: null };
 
-export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261207-month-range-highlight-v1", import.meta.url)); }
+export async function createReportsPage() { return loadTemplate(new URL("./index.html?v=20261207-range-sync-v2", import.meta.url)); }
 export function initReportsPage(root = document) {
   state.root = root;
+  const defaultRange = getReportQuickRange(30);
   const to = localDate(new Date());
-  const from = shiftDate(to, -29);
-  state.query = { dateFrom: from, dateTo: to, period: "month" };
-  root.querySelector("[data-report-from]").value = from;
-  root.querySelector("[data-report-to]").value = to;
-  syncQuickRangeSelection(root, from, to);
+  const { dateFrom, dateTo } = getReportQuickRangeDates(defaultRange, to);
+  state.query = { dateFrom, dateTo, period: defaultRange.period };
+  root.querySelector("[data-report-from]").value = dateFrom;
+  root.querySelector("[data-report-to]").value = dateTo;
+  root.querySelector("[data-report-period]").value = defaultRange.period;
+  syncQuickRangeSelection(root, dateFrom, dateTo);
   bindEvents(root);
   void loadReport(root);
   return () => { state.requestId += 1; state.root = null; };
@@ -27,16 +30,14 @@ function bindEvents(root) {
     root.querySelector(selector)?.addEventListener("input", () => syncQuickRangeSelection(root));
   });
   root.querySelectorAll("[data-report-days]").forEach((button) => button.addEventListener("click", () => {
-    const days = Number(button.dataset.reportDays);
-    const to = localDate(new Date()); const from = shiftDate(to, -(days - 1));
-    root.querySelector("[data-report-from]").value = from; root.querySelector("[data-report-to]").value = to;
-    root.querySelectorAll("[data-report-days]").forEach((item) => {
-      const isActive = item === button;
-      item.classList.toggle("is-active", isActive);
-      item.setAttribute("aria-pressed", String(isActive));
-    });
-    root.querySelector("[data-report-period]").value = days <= 7 ? "day" : days <= 90 ? "week" : "month";
-    applyFilters(root);
+    const range = getReportQuickRange(button.dataset.reportDays);
+    const dates = getReportQuickRangeDates(range, localDate(new Date()));
+    if (!range || !dates) return;
+    root.querySelector("[data-report-from]").value = dates.dateFrom;
+    root.querySelector("[data-report-to]").value = dates.dateTo;
+    root.querySelector("[data-report-period]").value = range.period;
+    syncQuickRangeSelection(root, dates.dateFrom, dates.dateTo);
+    applyFilters(root, range.period);
   }));
   root.querySelector("[data-report-export]")?.addEventListener("click", exportExcel);
   root.querySelector("[data-report-print]")?.addEventListener("click", () => window.print());
@@ -44,28 +45,31 @@ function bindEvents(root) {
 
 function syncQuickRangeSelection(root, dateFrom = root.querySelector("[data-report-from]").value, dateTo = root.querySelector("[data-report-to]").value) {
   const today = localDate(new Date());
-  const selectedDays = [7, 30, 90, 365].find((days) => dateFrom === shiftDate(today, -(days - 1)) && dateTo === today);
+  const selectedRange = dateTo === today ? matchReportQuickRange(dateFrom, dateTo) : null;
   root.querySelectorAll("[data-report-days]").forEach((button) => {
-    const isActive = Number(button.dataset.reportDays) === selectedDays;
+    const isActive = Number(button.dataset.reportDays) === selectedRange?.days;
     button.classList.toggle("is-active", isActive);
     button.setAttribute("aria-pressed", String(isActive));
   });
 }
 
-function applyFilters(root) {
+function applyFilters(root, periodOverride = null) {
   const dateFrom = root.querySelector("[data-report-from]").value;
   const dateTo = root.querySelector("[data-report-to]").value;
   if (!dateFrom || !dateTo || dateFrom > dateTo) { notifyError("Vui lòng chọn khoảng ngày hợp lệ."); return; }
   if ((Date.parse(`${dateTo}T00:00:00`) - Date.parse(`${dateFrom}T00:00:00`)) / 86400000 > 730) { notifyError("Khoảng báo cáo tối đa là 731 ngày."); return; }
+  const periodControl = root.querySelector("[data-report-period]");
+  if (periodOverride) periodControl.value = periodOverride;
   syncQuickRangeSelection(root, dateFrom, dateTo);
-  state.query = { dateFrom, dateTo, period: root.querySelector("[data-report-period]").value };
+  state.query = { dateFrom, dateTo, period: periodControl.value };
   void loadReport(root);
 }
 
 async function loadReport(root) {
+  const query = { ...state.query };
   const requestId = ++state.requestId;
   const status = root.querySelector("[data-report-status]");
-  state.report = { period: { dateFrom: state.query.dateFrom, dateTo: state.query.dateTo }, trend: [], products: { bestSelling: [], slowSelling: [], byBrand: [], byCategory: [] }, customers: { top: [], total: 0, returning: 0, repeatRate: 0 }, inventory: [] };
+  state.report = { period: { dateFrom: query.dateFrom, dateTo: query.dateTo }, trend: [], products: { bestSelling: [], slowSelling: [], byBrand: [], byCategory: [] }, customers: { top: [], total: 0, returning: 0, repeatRate: 0 }, inventory: [] };
   status.hidden = false; status.className = "reports-status is-loading";
   status.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Đang đồng bộ báo cáo…';
   setSectionLoading(root);
@@ -74,7 +78,7 @@ async function loadReport(root) {
   const sections = ["overview", "products", "operations"];
   await Promise.all(sections.map(async (section) => {
     try {
-      const result = await apiClient.get("/admin/reports", { params: { ...state.query, section }, showLoading: false, showErrorToast: false });
+      const result = await apiClient.get("/admin/reports", { params: { ...query, section }, showLoading: false, showErrorToast: false });
       if (!root.isConnected || requestId !== state.requestId) return;
       state.report = { ...state.report, ...result.data };
       renderReport(root, state.report, section);
@@ -209,7 +213,6 @@ function currency(value) { return new Intl.NumberFormat("vi-VN", { style: "curre
 function shortCurrency(value) { return new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 }).format(Number(value || 0)); }
 function number(value) { return new Intl.NumberFormat("vi-VN").format(Number(value || 0)); }
 function localDate(date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
-function shiftDate(value, amount) { const date = new Date(`${value}T00:00:00`); date.setDate(date.getDate() + amount); return localDate(date); }
 function formatDateOnly(value) { return new Date(`${value}T00:00:00`).toLocaleDateString("vi-VN"); }
 function csvCell(value) { let text = String(value ?? ""); if (/^[\s]*[=+@]/.test(text) || /^[\s]*-[^\d]/.test(text)) text = `'${text}`; return `"${text.replaceAll('"', '""')}"`; }
 function escape(value) { return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[char])); }

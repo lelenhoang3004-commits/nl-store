@@ -2728,25 +2728,31 @@ body.theme-dark .dashboard-secondary .dashboard-ops-stat {
   }
 }
 
-/* Dashboard repair: keep the featured revenue total readable in the light theme. */
+/* Keep the total revenue KPI readable even if a theme override flattens its background. */
 body:not(.theme-dark) .dashboard-page .dashboard-kpi-group.is-revenue .dashboard-kpi-items > .stat-card:first-child {
-  border-color: #1f4ec1;
-  background: linear-gradient(120deg, #173c91 0%, #2459c9 58%, #307bf0 100%);
-  box-shadow: 0 16px 32px rgba(34, 85, 190, .2);
+  border-color: #cbdcf4;
+  background: linear-gradient(135deg, #edf5ff 0%, #ffffff 78%);
+  box-shadow: 0 12px 28px rgba(37, 99, 235, .09);
 }
 
 body:not(.theme-dark) .dashboard-page .dashboard-kpi-group.is-revenue .dashboard-kpi-items > .stat-card:first-child .stat-label {
-  color: rgba(255, 255, 255, .82);
+  color: #60748f;
 }
 
 body:not(.theme-dark) .dashboard-page .dashboard-kpi-group.is-revenue .dashboard-kpi-items > .stat-card:first-child .stat-value {
-  color: #fff;
+  color: #173b78;
 }
 
 body:not(.theme-dark) .dashboard-page .dashboard-kpi-group.is-revenue .dashboard-kpi-items > .stat-card:first-child .stat-icon {
-  color: #fff;
-  background: rgba(255, 255, 255, .16);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .17);
+  color: #2563eb;
+  background: #e4efff;
+  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, .08);
+}
+
+body:not(.theme-dark) .dashboard-page .dashboard-kpi-group.is-revenue .dashboard-kpi-items > .stat-card:first-child::after {
+  border-color: rgba(37, 99, 235, .1);
+  background: rgba(37, 99, 235, .025);
+  box-shadow: 0 0 0 18px rgba(37, 99, 235, .025), 0 0 0 38px rgba(37, 99, 235, .018);
 }
 
 .dashboard-secondary .dashboard-ops-overview {
