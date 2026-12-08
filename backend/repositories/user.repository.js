@@ -229,7 +229,7 @@ export class UserRepository extends BaseRepository {
     ];
 
     if (payload.passwordHash) {
-      fields.splice(4, 0, "password_hash = ?");
+      fields.splice(4, 0, "password_hash = ?", "auth_version = auth_version + 1", "refresh_token_hash = NULL", "refresh_token_expires_at = NULL");
       params.splice(4, 0, payload.passwordHash);
     }
 
@@ -322,6 +322,9 @@ export class UserRepository extends BaseRepository {
     await this.execute(
       `UPDATE users
       SET password_hash = ?,
+        auth_version = auth_version + 1,
+        refresh_token_hash = NULL,
+        refresh_token_expires_at = NULL,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND deleted_at IS NULL`,
       [passwordHash, id]

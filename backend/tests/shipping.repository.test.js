@@ -124,11 +124,12 @@ test("legacy shipper updates that omit service areas do not erase existing cover
   assert.equal(updated, true);
   assert.equal(calls.length, 2);
   assert.ok(calls.every(({ sql }) => !sql.includes("shipper_service_areas")));
-  assert.deepEqual(calls[0].params.slice(4, 6), [0, 0]);
+  assert.deepEqual(calls[0].params.slice(4, 7), [0, 0, 0]);
+  assert.match(calls[0].sql, /auth_version = auth_version \+ IF\(\?, 1, 0\)/);
   assert.match(calls[0].sql, /refresh_token_hash = IF\(\?, NULL, refresh_token_hash\)/);
 });
 
-test("changing a shipper password revokes its stored refresh session in the same update", async () => {
+test("changing a shipper password increments only its auth version and revokes its refresh session", async () => {
   const calls = [];
   const repository = new ShippingRepository({});
   const connection = { async execute(sql, params) { calls.push({ sql, params }); return [{ affectedRows: 1 }]; } };
@@ -140,7 +141,8 @@ test("changing a shipper password revokes its stored refresh session in the same
   }, connection);
 
   assert.match(calls[0].sql, /password_hash = COALESCE\(\?, password_hash\)/);
+  assert.match(calls[0].sql, /auth_version = auth_version \+ IF\(\?, 1, 0\)/);
   assert.match(calls[0].sql, /refresh_token_hash = IF\(\?, NULL, refresh_token_hash\)/);
   assert.match(calls[0].sql, /refresh_token_expires_at = IF\(\?, NULL, refresh_token_expires_at\)/);
-  assert.deepEqual(calls[0].params.slice(4, 6), [1, 1]);
+  assert.deepEqual(calls[0].params.slice(4, 7), [1, 1, 1]);
 });

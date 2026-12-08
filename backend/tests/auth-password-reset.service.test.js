@@ -56,7 +56,7 @@ test("email provider failures return the generic response and invalidate the und
   assert.equal(state.consumed, 1);
 });
 
-for (const role of ["CUSTOMER", "ADMIN"]) {
+for (const role of ["CUSTOMER", "ADMIN", "SHIPPER"]) {
   test(`password reset sends a one-time code and updates the ${role.toLowerCase()} password`, async () => {
     const { service, state } = createHarness({ user: activeUser(role) });
     await service.forgotPassword({ email: " QA@example.test " });

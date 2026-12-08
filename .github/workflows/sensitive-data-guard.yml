@@ -1,0 +1,41 @@
+name: Sensitive data guard
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  scan-commits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out commit history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Resolve commit range
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            echo "BASE_SHA=$PR_BASE_SHA" >> "$GITHUB_ENV"
+            echo "HEAD_SHA=$PR_HEAD_SHA" >> "$GITHUB_ENV"
+          else
+            echo "BASE_SHA=$PUSH_BEFORE" >> "$GITHUB_ENV"
+            echo "HEAD_SHA=$EVENT_SHA" >> "$GITHUB_ENV"
+          fi
+
+      - name: Scan every added or modified Git blob in the range
+        run: node scripts/security/pre-commit-guard.js --commit-range "$BASE_SHA" "$HEAD_SHA"

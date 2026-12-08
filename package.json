@@ -12,6 +12,9 @@
     "test:frontend": "node --test --test-concurrency=1 frontend/tests/*.test.js",
     "test:frontend:parallel": "node --test --test-concurrency=2 frontend/tests/*.test.js",
     "test:responsive": "node --test --test-concurrency=1 frontend/tests/responsive-viewport.test.js",
+    "build:pages": "node scripts/build-pages-version.js",
+    "security:scan": "node scripts/security/pre-commit-guard.js",
+    "security:install-hooks": "node scripts/security/install-hooks.js",
     "db:seed-test-ratings": "npm --prefix backend run db:seed-test-ratings --"
   },
   "keywords": [

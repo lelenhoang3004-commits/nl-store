@@ -1,0 +1,3 @@
+#!/bin/sh
+repo_root=$(git rev-parse --show-toplevel) || exit 1
+exec node "$repo_root/scripts/security/pre-commit-guard.js"

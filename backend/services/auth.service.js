@@ -305,9 +305,19 @@ export class AuthService extends BaseService {
   async issueTokenPair(user, remember = false) {
     const role = String(user.role || "").toUpperCase();
     const sessionAudience = role === AUTH_ROLES.SHIPPER ? "shipper" : [AUTH_ROLES.ADMIN, AUTH_ROLES.STAFF].includes(role) ? "admin" : "customer";
-    const accessToken = signAccessToken({ sub: String(user.id), role: user.role, permissions: user.permissions, sessionAudience });
+    const authVersion = Number(user.authVersion ?? user.auth_version ?? 0);
+    const accessToken = signAccessToken({
+      sub: String(user.id), role: user.role, permissions: user.permissions, sessionAudience,
+      authVersion
+    });
     const refreshToken = signRefreshToken({ sub: String(user.id), remember, sessionAudience }, remember);
-    await this.repository.saveRefreshToken(user.id, await hashPassword(refreshToken), this.createRefreshExpiresAt(remember));
+    const saved = await this.repository.saveRefreshToken(
+      user.id,
+      await hashPassword(refreshToken),
+      this.createRefreshExpiresAt(remember),
+      authVersion
+    );
+    if (!saved) throw new AppError("The account security state changed. Please sign in again.", 401, "AUTH_SESSION_CHANGED");
     return { user: user.toSafeJSON(), accessToken, refreshToken, tokenType: "Bearer", expiresIn: appConfig.jwtAccessExpiresIn, remember };
   }
 

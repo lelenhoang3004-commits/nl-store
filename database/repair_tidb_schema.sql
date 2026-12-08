@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `phone_verified_at` datetime DEFAULT NULL,
   `email_verified_at` datetime DEFAULT NULL,
   `password_hash` varchar(255) DEFAULT NULL,
+  `auth_version` int unsigned NOT NULL DEFAULT 0,
   `role` enum('ADMIN','STAFF','CUSTOMER','GUEST') DEFAULT 'CUSTOMER',
   `permissions` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL CHECK (json_valid(`permissions`)),
   `status` enum('active','inactive','locked') DEFAULT 'active',
@@ -746,6 +747,7 @@ ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `provider_id` varchar(191) DEFAULT 
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `phone_verified_at` datetime DEFAULT NULL;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `email_verified_at` datetime DEFAULT NULL;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `password_hash` varchar(255) DEFAULT NULL;
+ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `auth_version` int unsigned NOT NULL DEFAULT 0;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `role` enum('ADMIN','STAFF','CUSTOMER','GUEST') DEFAULT 'CUSTOMER';
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `permissions` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL;
 ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `status` enum('active','inactive','locked') DEFAULT 'active';

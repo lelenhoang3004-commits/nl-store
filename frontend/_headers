@@ -10,6 +10,9 @@
 /assets/js/app-config.js
   Cache-Control: no-cache, no-store, must-revalidate
 
+/frontend-build.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /assets/js/catalog-image-derivatives.js
   Cache-Control: no-cache, no-store, must-revalidate
 

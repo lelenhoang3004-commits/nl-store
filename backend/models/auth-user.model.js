@@ -15,6 +15,8 @@ export class AuthUser {
     this.status = rawUser.status;
     this.passwordHash = rawUser.passwordHash || rawUser.password_hash;
     this.password_hash = this.passwordHash;
+    const authVersion = Number(rawUser.authVersion ?? rawUser.auth_version ?? 0);
+    this.authVersion = Number.isSafeInteger(authVersion) && authVersion >= 0 ? authVersion : 0;
     this.hasPassword = Boolean(rawUser.hasPassword || rawUser.has_password || rawUser.password_hash);
     this.refreshTokenHash = rawUser.refreshTokenHash || rawUser.refresh_token_hash || null;
     this.permissions = normalizePermissions(rawUser.permissions, rawUser.role);

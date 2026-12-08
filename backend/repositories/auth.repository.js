@@ -2,7 +2,7 @@
 import { AuthUser } from "../models/auth-user.model.js";
 
 const AUTH_COLUMNS = `id, email, phone, full_name, avatar_url, provider, provider_id,
-  password_hash, role, permissions, status, refresh_token_hash`;
+  password_hash, auth_version, role, permissions, status, refresh_token_hash`;
 
 export class AuthRepository extends BaseRepository {
   async findByEmail(email) {
@@ -45,6 +45,13 @@ export class AuthRepository extends BaseRepository {
     return rows[0] ? new AuthUser(rows[0]) : null;
   }
 
+  async getAuthVersion(id) {
+    const [rows] = await this.client.getPool().execute(
+      "SELECT auth_version FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1", [id]
+    );
+    return rows[0] ? Number(rows[0].auth_version || 0) : null;
+  }
+
   async createOAuthUser({ email, fullName, avatarUrl, provider, providerId }) {
     const [result] = await this.client.getPool().execute(
       `INSERT INTO users (email, full_name, avatar_url, password_hash, role, permissions, status,
@@ -81,7 +88,10 @@ export class AuthRepository extends BaseRepository {
   async verifyPhoneAndSetPassword(userId, passwordHash = null) {
     await this.client.getPool().execute(
       `UPDATE users SET phone_verified_at = CURRENT_TIMESTAMP, password_hash = COALESCE(?, password_hash),
-       updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [passwordHash, userId]
+       auth_version = auth_version + IF(? IS NULL, 0, 1),
+       refresh_token_hash = IF(? IS NULL, refresh_token_hash, NULL),
+       refresh_token_expires_at = IF(? IS NULL, refresh_token_expires_at, NULL),
+       updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [passwordHash, passwordHash, passwordHash, passwordHash, userId]
     );
     return this.findById(userId);
   }
@@ -149,16 +159,19 @@ export class AuthRepository extends BaseRepository {
 
   async updatePasswordHash(userId, passwordHash) {
     await this.client.getPool().execute(
-      `UPDATE users SET password_hash = ?, refresh_token_hash = NULL, refresh_token_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      `UPDATE users SET password_hash = ?, auth_version = auth_version + 1,
+       refresh_token_hash = NULL, refresh_token_expires_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [passwordHash, userId]
     );
     return this.findById(userId);
   }
-  async saveRefreshToken(userId, refreshTokenHash, expiresAt) {
-    await this.client.getPool().execute(
-      `UPDATE users SET refresh_token_hash = ?, refresh_token_expires_at = ?, last_login_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [refreshTokenHash, expiresAt, userId]
+  async saveRefreshToken(userId, refreshTokenHash, expiresAt, expectedAuthVersion = 0) {
+    const [result] = await this.client.getPool().execute(
+      `UPDATE users SET refresh_token_hash = ?, refresh_token_expires_at = ?, last_login_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND deleted_at IS NULL AND auth_version = ?`,
+      [refreshTokenHash, expiresAt, userId, expectedAuthVersion]
     );
+    return Number(result.affectedRows || 0) === 1;
   }
 
   async revokeRefreshToken(userId) {

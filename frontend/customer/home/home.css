@@ -103,7 +103,7 @@
   width: 70%;
 }
 
-[data-reveal] {
+[data-reveal].reveal-pending:not(.is-visible) {
   opacity: 0;
   transform: translateY(18px);
   transition: opacity 420ms ease, transform 420ms ease;
@@ -112,6 +112,15 @@
 [data-reveal].is-visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal].reveal-pending:not(.is-visible),
+  [data-reveal].is-visible {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 
 .sr-only {

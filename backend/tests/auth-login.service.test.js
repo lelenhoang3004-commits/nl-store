@@ -25,7 +25,7 @@ for (const role of ["CUSTOMER", "ADMIN"]) {
     const repository = {
       async findByLogin() { return user; },
       async findById(id) { assert.equal(String(id), String(user.id)); return user; },
-      async saveRefreshToken() { storedRefreshToken = true; },
+      async saveRefreshToken() { storedRefreshToken = true; return true; },
       async revokeRefreshToken(id) { assert.equal(String(id), String(user.id)); revoked = true; }
     };
     const service = new AuthService(repository, {}, {}, async () => {});
@@ -91,7 +91,7 @@ for (const [role, wrongAudience, expectedCode] of [
     let refreshTokenRotated = false;
     const repository = {
       async findById(id) { assert.equal(String(id), String(user.id)); return user; },
-      async saveRefreshToken() { refreshTokenRotated = true; }
+      async saveRefreshToken() { refreshTokenRotated = true; return true; }
     };
     const service = new AuthService(repository, {}, {}, async () => {});
 

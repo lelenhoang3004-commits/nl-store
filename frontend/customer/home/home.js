@@ -59,6 +59,9 @@ const productCatalog = [
 const FALLBACK_PRODUCT_IMAGE =
   "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=80";
 
+let homeRevealObserver = null;
+const pendingHomeRevealNodes = new Set();
+
 function getListFromApiPayload(payload, key = "items") {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.data)) return payload.data;
@@ -369,6 +372,7 @@ function updateHomeCategories(target, categories = []) {
     initialVisible: 8
   });
   initCategoryShowcaseToggle(section);
+  setupRevealAnimation(section);
 }
 
 function updateHomeBrands(target, brands = []) {
@@ -380,6 +384,7 @@ function updateHomeBrands(target, brands = []) {
     brands
   });
   initBrandShowcaseSection(section);
+  setupRevealAnimation(section);
 }
 
 function updateHomeCms(target, cms = []) {
@@ -395,6 +400,7 @@ function updateHomeCms(target, cms = []) {
       initHeroComponent(target);
     }
   }
+  setupRevealAnimation(target);
 }
 
 function updateHomePromotions(target, promotions = []) {
@@ -1126,22 +1132,55 @@ window.handleProductGridPage = function handleProductGridPage(page) {
 };
 
 function setupRevealAnimation(root) {
-  const revealItems = root.querySelectorAll("[data-reveal]");
+  if (!root) return;
 
-  if (!("IntersectionObserver" in window)) {
-    revealItems.forEach((item) => item.classList.add("is-visible"));
+  const revealItems = [
+    ...(root.matches?.("[data-reveal]") ? [root] : []),
+    ...root.querySelectorAll("[data-reveal]")
+  ];
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const supportsObserver = typeof window.IntersectionObserver === "function";
+
+  if (reducedMotion || !supportsObserver) {
+    for (const item of revealItems) {
+      item.classList.remove("reveal-pending");
+      item.classList.add("is-visible");
+    }
     return;
   }
 
-  const observer = new IntersectionObserver((entries, currentObserver) => {
-    entries.forEach((entry) => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add("is-visible");
-        currentObserver.unobserve(entry.target);
+  if (!homeRevealObserver) {
+    try {
+      homeRevealObserver = new window.IntersectionObserver((entries, currentObserver) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.remove("reveal-pending");
+          entry.target.classList.add("is-visible");
+          pendingHomeRevealNodes.delete(entry.target);
+          currentObserver.unobserve(entry.target);
+        });
+      }, { threshold: 0.12 });
+    } catch {
+      for (const item of revealItems) {
+        item.classList.remove("reveal-pending");
+        item.classList.add("is-visible");
       }
-    });
-  }, { threshold: 0.12 });
+      return;
+    }
+  }
 
-  revealItems.forEach((item) => observer.observe(item));
+  for (const pending of pendingHomeRevealNodes) {
+    if (pending.isConnected) continue;
+    homeRevealObserver.unobserve(pending);
+    pendingHomeRevealNodes.delete(pending);
+  }
+
+  for (const item of revealItems) {
+    if (item.classList.contains("is-visible")) continue;
+    item.classList.add("reveal-pending");
+    if (pendingHomeRevealNodes.has(item)) continue;
+    pendingHomeRevealNodes.add(item);
+    homeRevealObserver.observe(item);
+  }
 }
 

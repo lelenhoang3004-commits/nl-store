@@ -17,7 +17,7 @@ backend/.env.*
 frontend/.env
 frontend/.env.*
 
-# Database backup
+# Database dumps and local recovery files. Migrations are explicitly allowlisted.
 *.sql
 !database/repair_tidb_schema.sql
 !database/migrations/20260722_notification_audience_reads.sql
@@ -35,8 +35,37 @@ frontend/.env.*
 !database/migrations/20261204_system_audit_log.sql
 !database/migrations/20261206_nl_size_assistant.sql
 !database/migrations/20261208_exchange_child_orders.sql
+!database/migrations/20261208_user_auth_version.sql
+!database/migrations/20261204_shipper_service_area.sql
+!database/migrations/20261204_shipper_service_regions.sql
+!database/migrations/20261204_shipping_delivery_estimates.sql
 n_l_shop.sql
 fashion_shop_backup.sql
+*.sql.gz
+*.dump
+*.bak
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+
+# Local credentials and customer-data exports
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+**/credentials*.json
+**/service-account*.json
+**/database/exports/
+**/database/backups/
+**/database/dumps/
+**/customer-data/
+**/customer-export.*
+**/user-export.*
+**/order-export.*
+**/payment-export.*
 
 # Logs
 *.log
@@ -66,6 +95,6 @@ ROOT_CAUSE_ANALYSIS_COMPLETE.md
 ROOT_CAUSE_SUMMARY.md
 
 test-results/
-!database/migrations/20261204_shipper_service_area.sql
-!database/migrations/20261204_shipper_service_regions.sql
-!database/migrations/20261204_shipping_delivery_estimates.sql
+
+# Production audit screenshots can contain customer-generated content.
+reports/evidence/current-20261208/
