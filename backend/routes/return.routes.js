@@ -35,7 +35,7 @@ router.post("/admin/:requestId/assign-pickup", authenticate, manage, validateReq
 router.post("/admin/:requestId/inspect", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnInspection), controller.inspect);
 router.post("/admin/:requestId/exchange-payment", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateExchangePaymentConfirmation), controller.confirmExchangePayment);
 router.post("/admin/:requestId/refunds", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRequestId), validateRequest(validateRefundPrepare), controller.prepareRefund);
-router.post("/admin/refunds/:refundId/complete", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRefundId), validateRequest(validateRefundCompletion), uploadRateLimiter, receiveRefundProof, controller.completeRefund);
+router.post("/admin/refunds/:refundId/complete", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnRefundId), uploadRateLimiter, receiveRefundProof, validateRequest(validateRefundCompletion), controller.completeRefund);
 router.post("/admin/:requestId/assign-exchange-delivery", authenticate, manage, validateRequest(validateReturnRequestId), validateRequest(validateReturnAssignment), controller.assignExchangeDelivery);
 router.post("/admin/tasks/:taskId/receive-exchange-return", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateReturnTaskId), controller.receiveExchangeReturn);
 router.get("/:requestId", ...customer, validateRequest(validateReturnRequestId), controller.customerDetail);

@@ -163,11 +163,12 @@ export class ReturnRepository {
   }
 
   async lockRequest(requestId, connection) {
-    const [ids] = await exec("SELECT order_id FROM return_requests WHERE id = ? LIMIT 1", [requestId], connection);
-    if (!ids[0]) return null;
-    const [orders] = await exec("SELECT id FROM orders WHERE id = ? LIMIT 1 FOR UPDATE", [ids[0].order_id], connection);
-    if (!orders[0]) return null;
     const [rows] = await exec(`${await this.getRequestDetailSelect(connection)} WHERE r.id = ? LIMIT 1 FOR UPDATE`, [requestId], connection);
+    return rows[0] || null;
+  }
+
+  async lockOrder(orderId, connection) {
+    const [rows] = await exec("SELECT id FROM orders WHERE id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE", [orderId], connection);
     return rows[0] || null;
   }
 
@@ -533,9 +534,11 @@ export class ReturnRepository {
   }
 
   async sumCompletedRefunds(orderId, connection) {
-    const [rows] = await exec(`SELECT COALESCE(SUM(rf.amount),0) AS total FROM return_refunds rf
-      JOIN return_requests r ON r.id = rf.request_id WHERE r.order_id = ? AND rf.status = 'completed'`, [orderId], connection);
-    return Number(rows[0]?.total || 0);
+    // Use a current locking read so a transaction waiting on the order lock
+    // sees refunds committed while it waited, even under REPEATABLE READ.
+    const [rows] = await exec(`SELECT rf.amount FROM return_refunds rf
+      JOIN return_requests r ON r.id = rf.request_id WHERE r.order_id = ? AND rf.status = 'completed' FOR UPDATE`, [orderId], connection);
+    return rows.reduce((total, row) => total + Number(row.amount || 0), 0);
   }
 
   async sumPreparedRefunds(orderId, connection) {
@@ -560,7 +563,8 @@ export class ReturnRepository {
   }
 
   async getRefund(refundId, connection = null) {
-    const [rows] = await exec("SELECT id, request_id, status, transaction_reference FROM return_refunds WHERE id = ? LIMIT 1", [refundId], connection);
+    const [rows] = await exec(`SELECT rf.id, rf.request_id, r.order_id, rf.status, rf.transaction_reference
+      FROM return_refunds rf JOIN return_requests r ON r.id = rf.request_id WHERE rf.id = ? LIMIT 1`, [refundId], connection);
     return rows[0] || null;
   }
 

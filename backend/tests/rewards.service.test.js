@@ -16,17 +16,17 @@ function fixture({ account = {}, order = null, pending = null, refundTotal = 0, 
   const state = {
     account: { user_id: 17, tier_code: "member", lifetime_spend: 0, available_points: 0, pending_points: 0, points_debt: 0, ...account },
     order: order && { id: 44, customer_id: 17, status: "completed", payment_status: "paid", loyalty_points_redeemed: 0, loyalty_points_earned: 0, loyalty_eligible_amount: 0, ...order },
-    pending: pending && { id: 81, user_id: 17, points_delta: 0, eligible_spend_delta: 0, policy_snapshot: { pointExpiryDays: 365 }, ...pending },
-    ledgers: new Map(), calls: [], queries: [], refundTotal, reversed
+    pending: pending && { id: 81, user_id: 17, status: "pending", points_delta: 0, eligible_spend_delta: 0, policy_snapshot: { pointExpiryDays: 365 }, ...pending },
+    ledgers: new Map(), calls: [], queries: [], accountUserIds: [], refundTotal, reversed
   };
   const repository = {
-    getAccount: async () => ({ ...state.account }),
+    getAccount: async (userId) => { state.accountUserIds.push(Number(userId)); return { ...state.account }; },
     getPolicy: async () => policy,
     calculateLifetimeSpend: async () => Number(state.account.lifetime_spend || 0),
     getLedger: async () => ({ items: [], total: 0 }),
     listTierVouchers: async () => [],
     expiredLots: async () => [],
-    updateAccount: async (_userId, changes) => { Object.assign(state.account, changes); state.calls.push(["updateAccount", { ...changes }]); },
+    updateAccount: async (userId, changes) => { state.accountUserIds.push(Number(userId)); Object.assign(state.account, changes); state.calls.push(["updateAccount", { ...changes }]); },
     consumeLots: async (_userId, points) => { state.calls.push(["consumeLots", points]); },
     insertLedger: async (entry) => {
       if (state.ledgers.has(entry.idempotencyKey)) return false;
@@ -36,7 +36,7 @@ function fixture({ account = {}, order = null, pending = null, refundTotal = 0, 
     },
     linkRedemptionToOrder: async (key, orderId) => state.calls.push(["linkRedemptionToOrder", key, orderId]),
     findOrder: async () => state.order && { ...state.order },
-    pendingAward: async () => state.pending && state.pending.status !== "posted" ? { ...state.pending } : null,
+    pendingAward: async () => state.pending?.status === "pending" ? { ...state.pending } : null,
     postPendingAward: async (id, expiry, remaining) => {
       state.pending.status = "posted";
       state.pending.expiresAt = expiry;
@@ -191,6 +191,25 @@ test("settlement posts pending points once and advances spend tier only for comp
   const unpaid = fixture({ order: { status: "completed", payment_status: "unpaid" }, pending: { points_delta: 100, eligible_spend_delta: 10_000 } });
   await unpaid.service.syncOrderSettlement(44);
   assert.equal(unpaid.state.calls.some(([name]) => name === "postPendingAward"), false);
+});
+
+test("Customer cancellation accepts camelCase Order fields and reverses pending and redeemed points exactly once", async () => {
+  const { service, state, connection } = fixture({
+    account: { available_points: 5, pending_points: 40 },
+    order: { customerId: 17, loyaltyPointsRedeemed: 30, status: "cancelled", payment_status: "failed" },
+    pending: { points_delta: 40, status: "pending" }
+  });
+
+  await service.cancelOrderRewards({ id: 44, customerId: 17, loyaltyPointsRedeemed: 30 }, connection, 17);
+  await service.cancelOrderRewards({ id: 44, customerId: 17, loyaltyPointsRedeemed: 30 }, connection, 17);
+
+  assert.equal(state.pending.status, "void");
+  assert.equal(state.account.pending_points, 0);
+  assert.equal(state.account.available_points, 35);
+  assert.equal(state.calls.filter(([name]) => name === "voidPendingAward").length, 1);
+  assert.equal(state.ledgers.get("order:44:cancel-refund").pointsDelta, 30);
+  assert.equal(state.calls.filter(([name, entry]) => name === "insertLedger" && entry.idempotencyKey === "order:44:cancel-refund").length, 1);
+  assert.ok(state.accountUserIds.every((userId) => userId === 17));
 });
 
 test("eligible spend still advances tier progress when a small order rounds earned points down to zero", async () => {

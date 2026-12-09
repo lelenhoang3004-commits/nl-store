@@ -353,7 +353,9 @@ export class OrderService extends BaseService {
           note: reason,
           changedBy: customerId
         }, connection);
-        await this.rewardsService?.cancelOrderRewards(order, connection, customerId);
+        // Reload the persisted order in this transaction so Rewards receives
+        // canonical customer and loyalty fields rather than the Order model.
+        await this.rewardsService?.syncOrderSettlement(id, connection, customerId);
         await this.flashSaleService.releaseOrderReservations(id, connection);
         await this.auditRepository?.recordEvent({ actorId: customerId, actorRole: "CUSTOMER", module: "order", action: "order.cancel", entityType: "order", entityId: id, entityLabel: order.orderCode || String(id), severity: "warning", summary: returnAfterPickup ? "Khách hủy đơn sau khi lấy hàng; đơn chuyển sang hoàn về kho." : "Khách đã hủy đơn; tồn kho được hoàn trong cùng giao dịch.", changes: { status: `${order.status} -> cancelled`, returnAfterPickup } }, connection);
       });

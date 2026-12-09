@@ -414,27 +414,40 @@ export class ReturnService {
     const uploaded = await this.uploadFiles([proofFile], true);
     try {
       const result = await this.transactionRunner(async (connection) => {
-        const preview = await this.repository.getRefund(refundId, connection);
-        if (!preview) throw notFound("Prepared refund was not found.", "RETURN_REFUND_NOT_FOUND");
-        const request = await this.repository.lockRequest(preview.request_id, connection);
+        // Lock the shared order before any refund/request row. This keeps all
+        // completions for an order on the same lock path and avoids deadlocks
+        // with the current-read completed-refund scan below.
+        const target = await this.repository.getRefund(refundId, connection);
+        if (!target) throw notFound("Prepared refund was not found.", "RETURN_REFUND_NOT_FOUND");
+        if (!await this.repository.lockOrder(target.order_id, connection)) throw notFound("Order was not found.", "ORDER_NOT_FOUND");
         const refund = await this.repository.findRefundForUpdate(refundId, connection);
+        if (!refund) throw notFound("Prepared refund was not found.", "RETURN_REFUND_NOT_FOUND");
+        if (Number(refund.request_id) !== Number(target.request_id) || Number(refund.order_id) !== Number(target.order_id)) {
+          throw new AppError("Refund order linkage changed during confirmation.", 409, "RETURN_REFUND_CONFLICT");
+        }
+        const request = await this.repository.lockRequest(refund.request_id, connection);
+        if (!request) throw notFound("Return request was not found.", "RETURN_REQUEST_NOT_FOUND");
         if (refund.status === "completed") {
           if (String(refund.transaction_reference || "") !== reference) throw new AppError("This refund has already been completed with another reference.", 409, "RETURN_REFUND_ALREADY_COMPLETED");
           return { replayed: true, requestId: Number(refund.request_id), refundId };
         }
         if (refund.status !== "prepared") throw new AppError("Only a prepared refund can be confirmed.", 409, "RETURN_REFUND_NOT_PREPARED");
         const proof = uploaded[0];
-        await this.repository.updateRefundCompleted(refundId, { reference, proofUrl: proof.url, proofObjectKey: proof.objectKey, actorId: actor.id }, connection);
         if (request.request_type === "exchange") {
+          await this.repository.updateRefundCompleted(refundId, { reference, proofUrl: proof.url, proofObjectKey: proof.objectKey, actorId: actor.id }, connection);
           await this.repository.updateExchangeSurplusStatus(refund.request_id, "paid", connection);
           await this.repository.recordEvent({ requestId: refund.request_id, actorId: actor.id, actorRole: "ADMIN", type: "exchange_surplus_refunded", from: request.status, to: request.status, note: `Đã hoàn phần tiền thừa ${Number(refund.amount).toLocaleString("vi-VN")}đ · ${reference}.`, metadata: { refundId, amount: Number(refund.amount), method: refund.method, transactionReference: reference, proofUrl: proof.url } }, connection);
           await this.auditRepository?.recordEvent({ actorId: actor?.id, actorRole: actor?.role || "ADMIN", module: "payment", action: "exchange.surplus.complete", entityType: "refund", entityId: refundId, entityLabel: request.request_code || String(refund.request_id), summary: "Đã xác nhận hoàn phần chênh lệch của yêu cầu đổi hàng.", changes: { status: "prepared -> completed" } }, connection);
           return { replayed: false, requestId: Number(refund.request_id), refundId };
         }
         const paid = Math.max(0, Number(request.paid_amount || 0));
-        const completed = await this.repository.sumCompletedRefunds(request.order_id, connection);
-        if (Number(refund.amount) > paid - completed) throw new AppError("The order has insufficient remaining paid balance for this refund.", 409, "RETURN_REFUND_AMOUNT_EXCEEDED");
-        const fullyRefunded = completed + Number(refund.amount) >= paid - 0.009;
+        // The current refund is still prepared here. The locked order serializes
+        // balance checks for all refunds belonging to the same order.
+        const completedBefore = await this.repository.sumCompletedRefunds(request.order_id, connection);
+        const refundAmount = Number(refund.amount);
+        if (refundAmount > paid - completedBefore) throw new AppError("The order has insufficient remaining paid balance for this refund.", 409, "RETURN_REFUND_AMOUNT_EXCEEDED");
+        const fullyRefunded = completedBefore + refundAmount >= paid - 0.009;
+        await this.repository.updateRefundCompleted(refundId, { reference, proofUrl: proof.url, proofObjectKey: proof.objectKey, actorId: actor.id }, connection);
         await this.repository.updateRefundOrderPayment(request.order_id, fullyRefunded ? "refunded" : request.payment_status, actor.id, `Refund ${reference} confirmed for ${Number(refund.amount).toFixed(2)}. ${note}`.slice(0, 500), connection);
         await this.repository.updateRequestStatus(refund.request_id, request.status, "resolved", actor.id, note || `Refund confirmed with transaction ${reference}.`, connection);
         await this.rewardsService?.applyCompletedRefund({ refundId, orderId: Number(request.order_id), amount: Number(refund.amount), actorId: actor.id, connection });

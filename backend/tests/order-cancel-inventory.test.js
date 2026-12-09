@@ -64,6 +64,26 @@ test("customer cancellation before pickup stops the shipment and safely restores
   assert.deepEqual(shippingCalls, ["status:failed", "event:customer_cancelled", "void-cod"]);
 });
 
+test("Customer cancellation reconciles Rewards from the persisted order within the same transaction", async () => {
+  const repository = makeOrderRepository();
+  const connection = { transaction: "qa" };
+  const rewardsCalls = [];
+  const rewardsService = {
+    async syncOrderSettlement(orderId, tx, actorId) { rewardsCalls.push({ orderId, tx, actorId }); },
+    async cancelOrderRewards() { assert.fail("Customer cancellation must reload the persisted order through settlement sync"); }
+  };
+  const service = new OrderService(
+    repository,
+    async (callback) => callback(connection),
+    {}, false, {}, null, null, rewardsService
+  );
+
+  await service.cancelCustomerOrder(8, 12, { reason: "QA cancellation" });
+
+  assert.deepEqual(rewardsCalls, [{ orderId: 8, tx: connection, actorId: 12 }]);
+  assert.ok(repository.calls.includes("cancel"));
+});
+
 test("customer cancellation after pickup starts a return and defers stock restoration until receipt", async () => {
   const repository = makeOrderRepository({
     async findByIdForUpdate() { return { id: 8, customerId: 12, status: "shipping", paymentStatus: "unpaid" }; }

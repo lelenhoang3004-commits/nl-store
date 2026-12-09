@@ -221,53 +221,55 @@ export class RewardsService {
   }
 
   async cancelOrderRewards(order, connection, actorId = null) {
-    const userId = Number(order.customer_id);
-    if (!userId) return;
-    const pending = await this.repository.pendingAward(order.id, connection, true);
+    const userId = orderCustomerId(order);
+    const orderId = Number(order?.id);
+    if (!userId || !orderId) return;
+    const pending = await this.repository.pendingAward(orderId, connection, true);
     if (pending) {
       await this.repository.voidPendingAward(pending.id, connection);
       const account = await this.repository.getAccount(userId, connection, true);
       await this.repository.updateAccount(userId, { pending_points: Math.max(0, Number(account.pending_points || 0) - Number(pending.points_delta || 0)) }, connection);
     }
-    const points = Number(order.loyalty_points_redeemed || 0);
+    const points = orderRedeemedPoints(order);
     if (!points) return;
-    const key = `order:${order.id}:cancel-refund`;
+    const key = `order:${orderId}:cancel-refund`;
     if (await this.repository.findLedgerByKey(key, connection)) return;
     const account = await this.repository.getAccount(userId, connection, true);
-    await this.creditPoints({ userId, orderId: Number(order.id), points, eventType: "cancellation_refund", reason: "Hoàn điểm do đơn hàng bị hủy", key, actorId, account, connection });
+    await this.creditPoints({ userId, orderId, points, eventType: "cancellation_refund", reason: "Hoàn điểm do đơn hàng bị hủy", key, actorId, account, connection });
   }
 
   async applyCompletedRefund({ refundId, orderId, amount, actorId, connection }) {
     const order = await this.repository.findOrder(orderId, connection, true);
-    if (!order || !Number(order.customer_id)) return;
+    if (!order || !orderCustomerId(order)) return;
+    const userId = orderCustomerId(order);
     const key = `refund:${refundId}:rewards`;
     if (await this.repository.findLedgerByKey(key, connection)) return;
     const [[refunds]] = await connection.execute(`SELECT COALESCE(SUM(rr.amount),0) AS total FROM return_refunds rr JOIN return_requests r ON r.id=rr.request_id WHERE r.order_id=? AND rr.status='completed'`, [orderId]);
     const refundTotal = Math.max(0, Number(refunds.total || amount || 0));
     const merchandiseCash = Math.max(1, Number(order.loyalty_eligible_amount || 0));
     const ratio = Math.min(1, refundTotal / merchandiseCash);
-    const account = await this.repository.getAccount(Number(order.customer_id), connection, true);
+    const account = await this.repository.getAccount(userId, connection, true);
     const [[reversed]] = await connection.execute(`SELECT COALESCE(SUM(CASE WHEN event_type='refund_reversal' THEN -points_delta ELSE 0 END),0) AS earned_reversed,
       COALESCE(SUM(CASE WHEN event_type='cancellation_refund' THEN points_delta ELSE 0 END),0) AS redeemed_returned,
       COALESCE(-SUM(CASE WHEN event_type='refund_reversal' AND eligible_spend_delta < 0 THEN eligible_spend_delta ELSE 0 END),0) AS spend_reversed FROM loyalty_points_ledger WHERE order_id=? AND status='posted'`, [orderId]);
     const earnedTarget = Math.floor(Number(order.loyalty_points_earned || 0) * ratio);
-    const redeemedTarget = Math.floor(Number(order.loyalty_points_redeemed || 0) * ratio);
+    const redeemedTarget = Math.floor(orderRedeemedPoints(order) * ratio);
     const spendTarget = Math.floor(Number(order.loyalty_eligible_amount || 0) * ratio);
     const earnedDelta = Math.max(0, earnedTarget - Number(reversed.earned_reversed || 0));
     const redeemedDelta = Math.max(0, redeemedTarget - Number(reversed.redeemed_returned || 0));
     const spendDelta = Math.max(0, spendTarget - Number(reversed.spend_reversed || 0));
     const policy = await this.repository.getPolicy(connection);
-    if (earnedDelta) await this.debitPoints({ userId: Number(order.customer_id), orderId: Number(order.id), points: earnedDelta, eventType: "refund_reversal", reason: "Thu hồi điểm tích lũy theo số tiền hoàn", key: `${key}:earned`, account, connection });
-    if (redeemedDelta) await this.creditPoints({ userId: Number(order.customer_id), orderId: Number(order.id), points: redeemedDelta, eventType: "cancellation_refund", reason: "Hoàn lại điểm đã dùng theo số tiền hoàn", key: `${key}:redeemed`, account: await this.repository.getAccount(Number(order.customer_id), connection, true), connection });
+    if (earnedDelta) await this.debitPoints({ userId, orderId: Number(order.id), points: earnedDelta, eventType: "refund_reversal", reason: "Thu hồi điểm tích lũy theo số tiền hoàn", key: `${key}:earned`, account, connection });
+    if (redeemedDelta) await this.creditPoints({ userId, orderId: Number(order.id), points: redeemedDelta, eventType: "cancellation_refund", reason: "Hoàn lại điểm đã dùng theo số tiền hoàn", key: `${key}:redeemed`, account: await this.repository.getAccount(userId, connection, true), connection });
     if (spendDelta) {
-      await this.repository.insertLedger({ userId: Number(order.customer_id), orderId: Number(order.id), eventType: "refund_reversal", status: "posted", pointsDelta: 0, eligibleSpendDelta: -spendDelta, idempotencyKey: `${key}:spend`, reason: "Điều chỉnh chi tiêu hợp lệ theo khoản hoàn", actorId }, connection);
-      const latest = await this.repository.getAccount(Number(order.customer_id), connection, true);
+      await this.repository.insertLedger({ userId, orderId: Number(order.id), eventType: "refund_reversal", status: "posted", pointsDelta: 0, eligibleSpendDelta: -spendDelta, idempotencyKey: `${key}:spend`, reason: "Điều chỉnh chi tiêu hợp lệ theo khoản hoàn", actorId }, connection);
+      const latest = await this.repository.getAccount(userId, connection, true);
       const lifetimeSpend = Math.max(0, Number(latest.lifetime_spend || 0) - spendDelta);
       const nextTier = resolveTier(policy.tiers, lifetimeSpend);
-      await this.repository.updateAccount(Number(order.customer_id), { lifetime_spend: lifetimeSpend, tier_code: nextTier?.tierCode || "member" }, connection);
+      await this.repository.updateAccount(userId, { lifetime_spend: lifetimeSpend, tier_code: nextTier?.tierCode || "member" }, connection);
     }
     // A zero-point marker makes repeated refund confirmations idempotent even before later partial refund deltas are calculated.
-    await this.repository.insertLedger({ userId: Number(order.customer_id), orderId: Number(order.id), eventType: "refund_reversal", status: "posted", pointsDelta: 0, idempotencyKey: key, reason: `Refund ${refundId} rewards reconciliation`, actorId }, connection);
+    await this.repository.insertLedger({ userId, orderId: Number(order.id), eventType: "refund_reversal", status: "posted", pointsDelta: 0, idempotencyKey: key, reason: `Refund ${refundId} rewards reconciliation`, actorId }, connection);
   }
 
   async adminDashboard() {
@@ -512,6 +514,8 @@ export class RewardsService {
   }
 }
 
+function orderCustomerId(order = {}) { return Number(order.customerId ?? order.customer_id) || 0; }
+function orderRedeemedPoints(order = {}) { return Math.max(0, Number(order.loyaltyPointsRedeemed ?? order.loyalty_points_redeemed) || 0); }
 function safeMoney(value) { const n = Number(value); return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0; }
 function positiveInt(value, min, max, fallback) { const n = Number(value); return Number.isSafeInteger(n) && n >= min && n <= max ? n : fallback; }
 function resolveTier(tiers, spend) { return [...tiers].filter((tier) => tier.isActive && tier.minimumSpend <= spend).sort((a, b) => b.minimumSpend - a.minimumSpend)[0] || tiers.find((tier) => tier.tierCode === "member"); }

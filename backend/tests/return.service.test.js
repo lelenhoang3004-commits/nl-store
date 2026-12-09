@@ -199,6 +199,193 @@ test("replaying an assigned exchange delivery cannot create another order or dec
   assert.equal(harness.getEnsureExchangeOrderCalls(), 1);
 });
 
+function createRefundCompletionHarness({ paidAmount = 1000, refunds, requests, failPaymentUpdate = false } = {}) {
+  const refundRows = new Map(refunds.map((refund) => [refund.id, { method: "bank_transfer", ...refund }]));
+  const requestRows = new Map(requests.map((request) => [request.id, {
+    order_id: 31, request_type: "refund", status: "refund_prepared", payment_status: "paid",
+    paid_amount: paidAmount, grand_total: paidAmount, ...request
+  }]));
+  const state = { orderPaymentStatus: "paid", calls: [], deletedUploads: [], rewards: [] };
+  const connection = {};
+  const repository = {
+    async getRefund(refundId) {
+      const refund = refundRows.get(refundId);
+      const request = refund && requestRows.get(refund.request_id);
+      state.calls.push("preview-refund-target");
+      return refund && request ? { id: refundId, request_id: refund.request_id, order_id: request.order_id } : null;
+    },
+    async lockOrder(orderId) {
+      state.calls.push(`lock-order:${orderId}`);
+      return { id: orderId };
+    },
+    async findRefundForUpdate(refundId) {
+      state.calls.push("lock-refund");
+      const refund = refundRows.get(refundId);
+      const request = refund && requestRows.get(refund.request_id);
+      return refund && request ? { ...refund, order_id: request.order_id, request_type: request.request_type } : null;
+    },
+    async lockRequest(requestId) { state.calls.push("lock-request"); return requestRows.get(requestId) || null; },
+    async sumCompletedRefunds(orderId) {
+      state.calls.push("sum-completed");
+      return [...refundRows.values()].reduce((sum, refund) => {
+        const request = requestRows.get(refund.request_id);
+        return sum + (request?.order_id === orderId && refund.status === "completed" ? Number(refund.amount) : 0);
+      }, 0);
+    },
+    async updateRefundCompleted(refundId, values) {
+      state.calls.push("mark-completed");
+      Object.assign(refundRows.get(refundId), { status: "completed", transaction_reference: values.reference, proof_url: values.proofUrl });
+    },
+    async updateRefundOrderPayment(orderId, status) {
+      state.calls.push("update-order-payment");
+      if (failPaymentUpdate) throw new Error("payment history write failed");
+      state.orderPaymentStatus = status;
+    },
+    async updateRequestStatus(requestId, _from, status) {
+      state.calls.push("update-request-status");
+      requestRows.get(requestId).status = status;
+    },
+    async applyCompletedRefund() {},
+    async updateExchangeSurplusStatus() {},
+    async recordEvent(event) { state.calls.push(`event:${event.type}`); },
+    async getRequest(requestId) { return requestRows.get(requestId) || null; },
+    async listRequestItems() { return []; },
+    async listMedia() { return []; },
+    async listEvents() { return []; },
+    async listTasks() { return []; },
+    async listRefunds(requestId) { return [...refundRows.values()].filter((refund) => refund.request_id === requestId); }
+  };
+  let transactionQueue = Promise.resolve();
+  const transactionRunner = async (callback) => {
+    const previous = transactionQueue;
+    let release;
+    transactionQueue = new Promise((resolve) => { release = resolve; });
+    await previous;
+    const refundSnapshot = structuredClone([...refundRows]);
+    const requestSnapshot = structuredClone([...requestRows]);
+    const paymentSnapshot = state.orderPaymentStatus;
+    const callsSnapshot = [...state.calls];
+    try {
+      return await callback(connection);
+    } catch (error) {
+      refundRows.clear();
+      requestRows.clear();
+      for (const [id, refund] of refundSnapshot) refundRows.set(id, refund);
+      for (const [id, request] of requestSnapshot) requestRows.set(id, request);
+      state.orderPaymentStatus = paymentSnapshot;
+      state.calls.splice(0, state.calls.length, ...callsSnapshot);
+      throw error;
+    } finally {
+      release();
+    }
+  };
+  const uploadService = {
+    async createReturnMediaPayload(_file) { return { url: "local-qa://refund-proof", objectKey: "qa/refund-proof" }; },
+    async deleteReturnMedia(key) { state.deletedUploads.push(key); }
+  };
+  const rewardsService = { async applyCompletedRefund(args) { state.rewards.push(args); } };
+  return {
+    service: new ReturnService(repository, {}, uploadService, transactionRunner, rewardsService),
+    state, refundRows, requestRows,
+    async complete(refundId, reference = `BANK-${refundId}-001`) {
+      return this.service.completeRefund(refundId, { transactionReference: reference }, { id: 9, role: "ADMIN" }, {
+        originalname: "qa-proof.png", mimetype: "image/png", size: 8,
+        buffer: Buffer.from("89504e470d0a1a0a", "hex")
+      });
+    }
+  };
+}
+
+test("refund completion excludes its prepared amount from completed balance and allows the paid remainder", async () => {
+  const harness = createRefundCompletionHarness({
+    refunds: [
+      { id: 20, request_id: 4, amount: 400, status: "completed", transaction_reference: "BANK-OLD-001" },
+      { id: 21, request_id: 5, amount: 600, status: "prepared" }
+    ],
+    requests: [{ id: 4, status: "resolved" }, { id: 5 }]
+  });
+
+  const result = await harness.complete(21);
+
+  assert.equal(result.replayed, false);
+  assert.equal(harness.refundRows.get(21).status, "completed");
+  assert.equal(harness.state.orderPaymentStatus, "refunded");
+  assert.equal(harness.requestRows.get(5).status, "resolved");
+  assert.deepEqual(harness.state.calls.slice(0, 7), ["preview-refund-target", "lock-order:31", "lock-refund", "lock-request", "sum-completed", "mark-completed", "update-order-payment"]);
+  assert.equal(harness.state.rewards.length, 1);
+});
+
+test("partial refunds can complete in sequence up to the received amount and replays do not repeat ledger work", async () => {
+  const harness = createRefundCompletionHarness({
+    refunds: [
+      { id: 31, request_id: 7, amount: 250, status: "prepared" },
+      { id: 32, request_id: 8, amount: 750, status: "prepared" }
+    ],
+    requests: [{ id: 7 }, { id: 8 }]
+  });
+
+  await harness.complete(31, "BANK-PART-001");
+  assert.equal(harness.state.orderPaymentStatus, "paid");
+  const result = await harness.complete(32, "BANK-PART-002");
+  const replay = await harness.complete(32, "BANK-PART-002");
+
+  assert.equal(result.replayed, false);
+  assert.equal(replay.replayed, true);
+  assert.equal(harness.state.orderPaymentStatus, "refunded");
+  assert.equal(harness.state.rewards.length, 2);
+  assert.equal(harness.state.deletedUploads.length, 1);
+  assert.equal([...harness.refundRows.values()].filter((refund) => refund.status === "completed").reduce((sum, refund) => sum + refund.amount, 0), 1000);
+});
+
+test("refund completion rejects amounts above the remaining received balance without recording them", async () => {
+  const harness = createRefundCompletionHarness({
+    refunds: [
+      { id: 40, request_id: 9, amount: 500, status: "completed" },
+      { id: 41, request_id: 10, amount: 501, status: "prepared" }
+    ],
+    requests: [{ id: 9, status: "resolved" }, { id: 10 }]
+  });
+
+  await assert.rejects(harness.complete(41), (error) => error.code === "RETURN_REFUND_AMOUNT_EXCEEDED");
+
+  assert.equal(harness.refundRows.get(41).status, "prepared");
+  assert.equal(harness.state.orderPaymentStatus, "paid");
+  assert.equal(harness.state.rewards.length, 0);
+  assert.deepEqual(harness.state.deletedUploads, ["qa/refund-proof"]);
+});
+
+test("concurrent prepared refunds serialize against one order balance", async () => {
+  const harness = createRefundCompletionHarness({
+    refunds: [
+      { id: 51, request_id: 11, amount: 700, status: "prepared" },
+      { id: 52, request_id: 12, amount: 700, status: "prepared" }
+    ],
+    requests: [{ id: 11 }, { id: 12 }]
+  });
+
+  const results = await Promise.allSettled([harness.complete(51), harness.complete(52)]);
+
+  assert.equal(results.filter((item) => item.status === "fulfilled").length, 1);
+  assert.equal(results.filter((item) => item.status === "rejected" && item.reason.code === "RETURN_REFUND_AMOUNT_EXCEEDED").length, 1);
+  assert.equal([...harness.refundRows.values()].filter((refund) => refund.status === "completed").reduce((sum, refund) => sum + refund.amount, 0), 700);
+  assert.equal(harness.state.rewards.length, 1);
+});
+
+test("a failure after refund status update rolls back the refund and order payment state", async () => {
+  const harness = createRefundCompletionHarness({
+    refunds: [{ id: 61, request_id: 13, amount: 1000, status: "prepared" }],
+    requests: [{ id: 13 }], failPaymentUpdate: true
+  });
+
+  await assert.rejects(harness.complete(61), /payment history write failed/);
+
+  assert.equal(harness.refundRows.get(61).status, "prepared");
+  assert.equal(harness.state.orderPaymentStatus, "paid");
+  assert.equal(harness.requestRows.get(13).status, "refund_prepared");
+  assert.equal(harness.state.rewards.length, 0);
+  assert.deepEqual(harness.state.deletedUploads, ["qa/refund-proof"]);
+});
+
 test("a shipper cannot update a return task assigned to another account", async () => {
   const connection = { async execute() { return [[{ request_id: 4 }], []]; } };
   let changed = false;

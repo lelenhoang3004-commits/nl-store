@@ -49,7 +49,8 @@ export class AuthService extends BaseService {
         wardName: payload.shippingAddress?.wardName || null,
         country: "Vietnam"
       }, password: payload.password,
-      role: AUTH_ROLES.CUSTOMER, permissions: [], status: "active"
+      // Public registration owns only the role; UserService supplies safe defaults.
+      role: AUTH_ROLES.CUSTOMER
     });
     if (this.addressService?.ensureDefaultFromRegistration) {
       try {
