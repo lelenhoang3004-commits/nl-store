@@ -119,13 +119,28 @@ function fetchAndStore(key, cached, options, cacheable, isRevalidation = false) 
 
 function isPublicCatalogUrl(value) {
   try {
-    const url = new URL(value, globalThis.location?.href || "https://localhost/");
-    const configuredApi = globalThis.FASHION_API_BASE_URL || "";
-    const apiOrigin = globalThis.FASHION_API_ORIGIN || (configuredApi ? configuredApi.replace(/\/api\/v1\/?$/i, "") : "");
-    const allowedOrigin = apiOrigin ? new URL(apiOrigin, globalThis.location?.href || "https://localhost/").origin : "";
-    return (!allowedOrigin || url.origin === allowedOrigin)
-      && !/\/admin\//i.test(url.pathname)
-      && (/\/products(?:\/[^/]+)?\/?$/i.test(url.pathname) || /\/categories\/?$/i.test(url.pathname) || /^\/api\/v1\/cms\/?$/i.test(url.pathname))
+    const baseUrl = globalThis.location?.href || "https://localhost/";
+    const url = new URL(value, baseUrl);
+    const configuredApiBase = globalThis.FASHION_API_BASE_URL || "";
+    const configuredApiOrigin = globalThis.FASHION_API_ORIGIN || (configuredApiBase ? configuredApiBase.replace(/\/api\/v1\/?$/i, "") : "");
+    const allowedOrigins = new Set();
+    let apiBasePath = "/api/v1";
+
+    if (configuredApiBase) {
+      const parsedApiBase = new URL(configuredApiBase, baseUrl);
+      allowedOrigins.add(parsedApiBase.origin);
+      apiBasePath = parsedApiBase.pathname.replace(/\/+$/, "") || "/api/v1";
+    }
+    if (configuredApiOrigin) allowedOrigins.add(new URL(configuredApiOrigin, baseUrl).origin);
+
+    const resourcePath = url.pathname.startsWith(`${apiBasePath}/`)
+      ? url.pathname.slice(apiBasePath.length)
+      : "";
+
+    return (!allowedOrigins.size || allowedOrigins.has(url.origin))
+      && resourcePath !== ""
+      && !/\/admin\//i.test(resourcePath)
+      && (/^\/products(?:\/[^/]+)?\/?$/i.test(resourcePath) || /^\/categories\/?$/i.test(resourcePath) || /^\/cms\/?$/i.test(resourcePath))
       && !url.searchParams.has("userId")
       && !url.searchParams.has("customerId");
   } catch {

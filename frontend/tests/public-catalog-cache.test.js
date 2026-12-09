@@ -87,6 +87,31 @@ test("simultaneous public catalog consumers share one in-flight request and omit
   assert.equal(localStorage.length, 1);
 });
 
+test("same-origin Pages API proxy shares public CMS and category requests when backend origin differs", async () => {
+  configureCacheEnvironment();
+  globalThis.FASHION_API_BASE_URL = "https://nl-store.pages.dev/api/v1";
+  globalThis.FASHION_API_ORIGIN = "https://nl-store.onrender.com";
+  const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=pages-proxy-public-cache");
+  const urls = [
+    "https://nl-store.pages.dev/api/v1/categories?page=1&limit=100&sortBy=sortOrder&sortOrder=asc",
+    "https://nl-store.pages.dev/api/v1/cms"
+  ];
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url: String(url), credentials: options.credentials });
+    return { ok: true, json: async () => ({ data: { items: [] } }) };
+  };
+
+  await Promise.all(urls.flatMap((url) => [
+    getCachedPublicJson(url, { ttlMs: 1000 }),
+    getCachedPublicJson(url, { ttlMs: 1000 })
+  ]));
+
+  assert.equal(requests.length, 2, "each public proxy URL should be fetched once for concurrent callers");
+  assert.deepEqual(requests.map((request) => request.credentials), ["omit", "omit"]);
+  assert.equal(localStorage.length, 2, "only public CMS and category payloads should be persisted");
+});
+
 test("stale catalog renders immediately and refreshes in the background", async () => {
   configureCacheEnvironment();
   const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=stale");
