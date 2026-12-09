@@ -12,6 +12,7 @@ import { withTransaction } from "../utils/database.util.js";
 import { NotificationService } from "./notification.service.js";
 import { createPaymentProviderAdapter } from "./payment-providers/index.js";
 import { RewardsService } from "./rewards.service.js";
+import { verifyMomoIpnSignature } from "../utils/momo-ipn-signature.util.js";
 
 const PAYMENT_METHOD_TYPE = Object.freeze({
   COD: "cod",
@@ -561,8 +562,8 @@ export class PaymentService extends BaseService {
   }
 
   async handleMomoIpn(payload = {}) {
-    const verification = verifyMomoIpnSignature(payload);
-    if (!verification.verified) {
+    const signatureVerified = verifyMomoIpnSignature(payload);
+    if (!signatureVerified) {
       throw new AppError("Invalid MoMo IPN signature.", 400, "INVALID_MOMO_SIGNATURE");
     }
 
@@ -784,32 +785,6 @@ function sanitizePaymentGuideForMetadata(guide) {
 
 function sanitizePaymentGuideForClient(guide) {
   return sanitizePaymentGuideForMetadata(guide);
-}
-
-function verifyMomoIpnSignature(payload = {}) {
-  const secretKey = process.env.MOMO_SECRET_KEY || "";
-  if (!secretKey || !payload.signature) return { verified: false };
-  const rawSignature = [
-    "accessKey=" + (process.env.MOMO_ACCESS_KEY || ""),
-    "amount=" + String(payload.amount ?? ""),
-    "extraData=" + String(payload.extraData ?? ""),
-    "message=" + String(payload.message ?? ""),
-    "orderId=" + String(payload.orderId ?? ""),
-    "orderInfo=" + String(payload.orderInfo ?? ""),
-    "orderType=" + String(payload.orderType ?? ""),
-    "partnerCode=" + String(payload.partnerCode ?? ""),
-    "payType=" + String(payload.payType ?? ""),
-    "requestId=" + String(payload.requestId ?? ""),
-    "responseTime=" + String(payload.responseTime ?? ""),
-    "resultCode=" + String(payload.resultCode ?? ""),
-    "transId=" + String(payload.transId ?? "")
-  ].join("&");
-  const expected = crypto.createHmac("sha256", secretKey).update(rawSignature).digest("hex");
-  try {
-    return { verified: crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(payload.signature))) };
-  } catch {
-    return { verified: false };
-  }
 }
 
 function sanitizeMomoIpnForMetadata(payload = {}) {

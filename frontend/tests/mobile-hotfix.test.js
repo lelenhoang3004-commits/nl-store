@@ -249,6 +249,7 @@ test("mobile chatbot avoids auto-focus, iOS input zoom, and keyboard overlap", a
     });
     await page.route("https://nl-store.onrender.com/**", async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/security/csrf-token")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
       if (url.pathname.endsWith("/chatbot/message/stream")) {
         sentMessages.push(JSON.parse(route.request().postData() || "{}").message);
         const events = [
@@ -365,6 +366,7 @@ test("chatbot product cards show grounded variants and refresh price and stock o
     await page.addInitScript(() => sessionStorage.setItem("newsletterPopupClosed", "true"));
     await page.route("https://nl-store.onrender.com/**", async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/security/csrf-token")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
       if (url.pathname.endsWith("/chatbot/message/stream")) {
         const events = [
           ["delta", { text: "Mình tìm thấy áo thun phù hợp." }],

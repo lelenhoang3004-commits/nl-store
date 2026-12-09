@@ -72,3 +72,37 @@ test("OAuth callback accepts the state cookie issued to the initiating browser",
   assert.equal(callbackResponse.clearedCookie[0], "fashion_oauth_google_state");
   assert.match(callbackResponse.redirects[0], /#auth-callback/);
 });
+
+test("OAuth success redirects contain the access token but logs never record the redirect or token", async () => {
+  const logs = [];
+  const originalLog = console.log;
+  let issuedState = "";
+  const controller = new AuthController({
+    getOAuthAuthorization(_provider, state) {
+      issuedState = state;
+      return "https://provider.example/authorize";
+    },
+    async handleOAuthCallback() {
+      return {
+        user: { id: 7, email: "qa@example.invalid" }, accessToken: "oauth-access-token-secret",
+        refreshToken: "oauth-refresh-token-secret", tokenType: "Bearer", expiresIn: 900
+      };
+    }
+  });
+  await controller.oauthStart("google")({}, responseStub(), assert.fail);
+  const response = responseStub();
+  console.log = (line) => logs.push(String(line));
+  try {
+    await controller.oauthCallback("google")({
+      query: { code: "oauth-authorization-code-secret", state: issuedState },
+      signedCookies: { fashion_oauth_google_state: issuedState }
+    }, response, assert.fail);
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.match(response.redirects[0], /oauth-access-token-secret/);
+  const logText = logs.join("\n");
+  assert.doesNotMatch(logText, /oauth-access-token-secret|oauth-refresh-token-secret|oauth-authorization-code-secret|qa@example\.invalid/);
+  assert.match(logText, /\[Google OAuth\] callback completed/);
+});

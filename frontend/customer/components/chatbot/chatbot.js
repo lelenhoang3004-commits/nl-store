@@ -1,7 +1,7 @@
 import { customerAuth } from "../../assets/js/customer-auth.js?v=20261207-customer-session-v1";
 import { customerCart } from "../../assets/js/customer-cart.js?v=20261206-mix-match-v1";
 import { notifyError, notifySuccess, notifyWarning } from "../../../assets/js/notify.js";
-import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
+import { fetchWithCsrf } from "../../../assets/js/csrf-token.js?v=20261209-csrf-v2";
 
 const STORAGE_KEY = "nl-store-chatbot-history";
 const CONVERSATION_KEY = "nl-store-chatbot-conversation-id";
@@ -487,9 +487,7 @@ async function requestChatbotStream(payload, signal) {
   const headers = { Accept: "text/event-stream", "Content-Type": "application/json" };
   const token = isChatbotAuthenticated() ? customerAuth.getAccessToken?.() : "";
   if (token) headers.Authorization = `Bearer ${token}`;
-  const csrf = await getCsrfToken(apiBaseUrl);
-  if (csrf) headers["X-CSRF-Token"] = csrf;
-  const response = await fetch(`${apiBaseUrl}/chatbot/message/stream`, {
+  const response = await fetchWithCsrf(apiBaseUrl, `${apiBaseUrl}/chatbot/message/stream`, {
     method: "POST",
     headers,
     credentials: "include",

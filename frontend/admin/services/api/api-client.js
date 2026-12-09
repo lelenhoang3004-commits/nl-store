@@ -1,6 +1,6 @@
 import { globalErrorManager } from "../../errors/index.js";
 import { API_CONFIG } from "./api.config.js?v=20261202-csrf-v1";
-import { getCsrfToken } from "./csrf.service.js?v=20261202-csrf-v1";
+import { fetchWithCsrf } from "../../../assets/js/csrf-token.js?v=20261209-csrf-v2";
 import { normalizeApiError } from "./api-error.js";
 import { interceptors, runErrorInterceptors, runRequestInterceptors, runResponseInterceptors } from "./interceptors.js";
 import { refreshAccessToken } from "./refresh-token.service.js";
@@ -120,13 +120,16 @@ export class ApiClient {
       } else {
         routeSignal?.addEventListener("abort", abortFromRoute, { once: true });
       }
-      return await fetch(requestConfig.url, {
+      const fetchOptions = {
         method: requestConfig.method,
         headers: requestConfig.headers,
         body: requestConfig.body,
         signal: controller.signal,
         credentials: requestConfig.credentials
-      });
+      };
+      return requestConfig.requiresCsrf
+        ? await fetchWithCsrf(this.config.baseURL, requestConfig.url, fetchOptions, { headerName: this.config.csrf.headerName })
+        : await fetch(requestConfig.url, fetchOptions);
     } catch (error) {
       if (routeSignal?.aborted) {
         const canceled = new Error("Request cancelled after route change.", { cause: error });
@@ -162,13 +165,7 @@ export class ApiClient {
       delete headers["Content-Type"];
     }
 
-    if (shouldAttachCsrfToken(options.method ?? "GET", this.config.csrf)) {
-      const csrfToken = await getCsrfToken();
-
-      if (csrfToken) {
-        headers[this.config.csrf.headerName] = csrfToken;
-      }
-    }
+    const requiresCsrf = shouldAttachCsrfToken(options.method ?? "GET", this.config.csrf);
 
     const method = options.method ?? "GET";
     const routeSignal = method.toUpperCase() === "GET" ? window.__ADMIN_ROUTE_READ_SIGNAL__ : undefined;
@@ -177,6 +174,7 @@ export class ApiClient {
       url: buildUrl(this.config.baseURL, url, options.params),
       timeout: options.timeout ?? this.config.timeout,
       method,
+      requiresCsrf,
       headers,
       body: createBody(options.data, isFormData),
       credentials: options.credentials ?? "include",

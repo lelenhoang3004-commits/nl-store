@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { chromium, webkit } from "playwright";
+import { chromium, firefox, webkit } from "playwright";
 import { VIETNAM_ADMINISTRATIVE_2025 } from "../assets/data/vietnam-administrative-2025.js";
 import { startFrontendTestServer } from "./helpers/frontend-test-server.js";
 
@@ -161,14 +161,16 @@ before(async () => {
     frontendServer = await startFrontendTestServer();
     baseUrl = frontendServer.baseUrl;
   }
-  const useWebKit = process.env.UI_TEST_BROWSER === "webkit";
-  const engine = useWebKit ? webkit : chromium;
+  const selectedBrowser = process.env.UI_TEST_BROWSER;
+  const useWebKit = selectedBrowser === "webkit";
+  const useFirefox = selectedBrowser === "firefox";
+  const engine = useWebKit ? webkit : useFirefox ? firefox : chromium;
   const executablePath = [
     process.env.CHROMIUM_PATH,
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   ].filter(Boolean).find((candidate) => existsSync(candidate));
-  browser = await engine.launch({ headless: true, ...(!useWebKit && executablePath ? { executablePath } : {}) });
+  browser = await engine.launch({ headless: true, ...(!useWebKit && !useFirefox && executablePath ? { executablePath } : {}) });
 });
 after(async () => {
   try { await browser?.close(); } finally { await frontendServer?.close(); }
@@ -181,6 +183,7 @@ test("customer login keeps its label stable and exposes busy state without a spi
   const loginGate = new Promise((resolve) => { releaseLogin = resolve; });
   await page.route(`${apiBase}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/security/csrf-token")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/auth/login")) {
       await loginGate;
       return route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ success: false, message: "Mock credentials rejected" }) });
@@ -234,6 +237,7 @@ test("add-to-cart responds optimistically, rolls back failures, and sends no car
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products")) payload = { data: { products: [product, otherProduct], pagination: { page: 1, totalPages: 1, total: 2 } } };
@@ -323,6 +327,7 @@ test("wishlist toggles immediately and rolls back only after a rejected write", 
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/wishlist/11") && request.method() === "POST") {
       wishlistWrites += 1;
       await wishlistWriteGate;
@@ -377,6 +382,7 @@ test("a late wishlist read cannot overwrite a confirmed optimistic toggle", asyn
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/wishlist") && request.method() === "GET") {
       wishlistReadStarted = true;
       await wishlistReadGate;
@@ -434,6 +440,7 @@ test("variant cards route to selection without POST and add only after size and 
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products/41")) {
@@ -511,6 +518,7 @@ test("concurrent add responses cannot let an older cart snapshot overwrite a new
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products")) {
@@ -577,6 +585,7 @@ test("a late initial cart read cannot overwrite a confirmed add-to-cart response
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     let payload = {};
     if (url.pathname.endsWith("/products")) payload = { data: { products: [product], pagination: { page: 1, totalPages: 1, totalItems: 1 } } };
     else if (url.pathname.endsWith("/categories")) payload = { data: { categories: [], pagination: { page: 1, totalPages: 1, totalItems: 0 } } };
@@ -634,6 +643,7 @@ test("invalid one-dimension variants and sold-out variants never send a cart POS
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     const productMatch = url.pathname.match(/\/products\/(\d+)$/);
     let payload = {};
     if (productMatch) {
@@ -683,6 +693,7 @@ test("Buy Now opens checkout before product verification completes and submits o
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products/11")) {
@@ -738,6 +749,7 @@ test("checkout form accepts input while cart verification runs and preserves it"
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     calls.push({ path: url.pathname, method: request.method() });
     let payload = {};
     if (url.pathname.endsWith("/products")) payload = { data: { products: [product, otherProduct], pagination: { page: 1, totalPages: 1, total: 2 } } };
@@ -1061,6 +1073,15 @@ test("legacy checkout recovery restores only the order returned for its stored k
 test("another tab automatically recovers the same in-flight checkout attempt", async () => {
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   await context.addInitScript(() => {
+    window.__qaCheckoutStorageEvents = [];
+    window.addEventListener("storage", (event) => {
+      if (!event.key?.includes("checkout")) return;
+      let value = null;
+      try { value = JSON.parse(event.newValue || event.oldValue || "null"); } catch {}
+      let sessionIntent = null;
+      try { sessionIntent = JSON.parse(sessionStorage.getItem("cart_checkout_intent") || "null")?.checkoutIntentId || null; } catch {}
+      window.__qaCheckoutStorageEvents.push({ key: event.key, status: value?.status || null, attemptId: value?.attemptId || null, intentId: value?.intentId || null, checkoutIntentId: value?.checkoutIntentId || null, sessionIntent });
+    });
     localStorage.setItem("fashion-customer-access-token", "qa-token");
     localStorage.setItem("fashion-customer-user", JSON.stringify({ id: 999, name: "QA shopper", fullName: "QA shopper", email: "qa@example.invalid" }));
   });
@@ -1071,12 +1092,16 @@ test("another tab automatically recovers the same in-flight checkout attempt", a
   let attemptKey = "";
   let recoveryGets = 0;
   let recoveryAttemptId = "";
+  let releaseCheckoutResponse;
+  const checkoutResponseGate = new Promise((resolve) => { releaseCheckoutResponse = resolve; });
   await context.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/cart/checkout") && request.method() === "POST") {
       checkoutPosts += 1;
       attemptKey = request.headers()["idempotency-key"];
+      await checkoutResponseGate;
       return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ data: fixture }) });
     }
     if (/\/orders\/my\/checkout-attempts\/[^/]+$/.test(url.pathname) && request.method() === "GET") {
@@ -1106,17 +1131,53 @@ test("another tab automatically recovers the same in-flight checkout attempt", a
       pageOne.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false),
       pageTwo.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === false)
     ]);
+    const intentsBeforeSubmit = await Promise.all([pageOne, pageTwo].map((page) => page.evaluate(() => ({
+      sessionIntent: JSON.parse(sessionStorage.getItem("cart_checkout_intent") || "null")?.checkoutIntentId || null,
+      activeIntent: JSON.parse(localStorage.getItem("nl-checkout-active-intent-v1:999") || "null")?.checkoutIntentId || null,
+      hasWebLocks: Boolean(navigator.locks?.request)
+    }))));
+    assert.ok(intentsBeforeSubmit[0].sessionIntent, "the first tab has a checkout intent before submitting");
+    assert.equal(intentsBeforeSubmit[0].sessionIntent, intentsBeforeSubmit[0].activeIntent, "the shared active pointer matches the submitting tab");
+    assert.equal(intentsBeforeSubmit[1].sessionIntent, intentsBeforeSubmit[0].sessionIntent, "both tabs use the same active checkout intent");
     await fillCheckoutDetails(pageOne, "cod");
     await pageOne.locator("[data-checkout-submit]").click();
+    await pageTwo.waitForFunction(() => document.querySelector("[data-checkout-submit]")?.disabled === true);
+    await pageTwo.evaluate(() => document.querySelector("[data-checkout-submit]")?.click());
+    assert.equal(checkoutPosts, 1, "a second tab cannot submit while the shared checkout is in flight");
+    releaseCheckoutResponse();
     await pageOne.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
-    await pageTwo.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" });
+    await pageTwo.locator('[data-order-success-modal][data-modal-state="success"]').waitFor({ state: "visible" }).catch(async (error) => {
+      const browserState = await pageTwo.evaluate((expectedAttemptKey) => {
+        const parse = (key) => {
+          try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
+        };
+        const attemptKeys = Object.keys(localStorage).filter((key) => key.startsWith("nl-checkout-attempt-v1:") || key.startsWith("nl-checkout-attempt-v2:"));
+        const attemptRecords = attemptKeys.map((key) => {
+          const value = parse(key);
+          return { prefix: key.slice(0, 34), status: value?.status || null, attemptMatches: value?.attemptId === expectedAttemptKey, intentId: value?.intentId || null };
+        });
+        let sessionIntent = null;
+        try { sessionIntent = JSON.parse(sessionStorage.getItem("cart_checkout_intent") || "null")?.checkoutIntentId || null; } catch {}
+        return {
+          sessionIntent,
+          activeIntent: parse("nl-checkout-active-intent-v1:999")?.checkoutIntentId || null,
+          attemptRecords,
+          storageEvents: window.__qaCheckoutStorageEvents || [],
+          successModalState: document.querySelector("[data-order-success-modal]")?.dataset.modalState || null
+        };
+      }, attemptKey);
+      throw new Error(`${error.message}; crossTabDiagnostics=${JSON.stringify({ checkoutPosts, recoveryGets, recoveryAttemptMatches: recoveryAttemptId === attemptKey, intentsBeforeSubmit, browserState })}`);
+    });
 
     assert.equal(checkoutPosts, 1, "the second tab performs no checkout POST");
+    assert.equal(attemptKey, intentsBeforeSubmit[0].sessionIntent, "the idempotency key is bound to the shared checkout intent");
     assert.ok(recoveryGets >= 1);
     assert.equal(recoveryAttemptId, attemptKey);
     assert.match(await pageTwo.locator("[data-order-success-modal]").textContent(), /ORD-QA-505/);
     assert.equal(await pageTwo.locator("[data-order-success-modal]").getAttribute("data-order-id"), "505");
+    assert.equal(await pageTwo.locator("[data-checkout-submit]").isDisabled(), true, "a recovered order cannot be submitted again in the second tab");
   } finally {
+    releaseCheckoutResponse?.();
     await context.close();
   }
 });
@@ -1158,6 +1219,7 @@ test("QR checkout has no interim modal and preserves unselected cart items durin
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/cart/checkout") && request.method() === "POST") {
       checkoutAttempts += 1;
       checkoutSucceeded = true;
@@ -1765,6 +1827,7 @@ test("slow logout clears private state immediately and ignores a late profile re
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     authRequests.push(`${request.method()} ${url.pathname}`);
     if (url.pathname.endsWith("/auth/logout")) {
       logoutRequestSeen = true;

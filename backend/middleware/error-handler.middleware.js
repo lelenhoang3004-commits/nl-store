@@ -6,6 +6,7 @@ import { appConfig } from "../config/app.config.js";
 import { ApiResponse } from "../utils/api-response.util.js";
 import { AppError } from "../utils/app-error.util.js";
 import { logger } from "../utils/logger.util.js";
+import { redactLogSecrets, safeRequestPath } from "../utils/request-log.util.js";
 
 export function errorHandler(error, request, response, next) {
   const isNotFound = Number(error?.statusCode || error?.status) === 404;
@@ -21,8 +22,8 @@ export function errorHandler(error, request, response, next) {
     : null;
 
   logger.error(normalizedError.message, {
-    message: error?.message || normalizedError.message,
-    stack: error?.stack,
+    message: redactLogSecrets(error?.message || normalizedError.message),
+    stack: appConfig.isProduction ? undefined : redactLogSecrets(error?.stack || ""),
     code: error?.code || normalizedError.code,
     sqlMessage: error?.sqlMessage,
     sql: error?.sql,
@@ -32,7 +33,7 @@ export function errorHandler(error, request, response, next) {
     origin: normalizedError.code === "CORS_ORIGIN_FORBIDDEN" ? request.get("origin") : undefined,
     statusCode: normalizedError.statusCode,
     method: request.method,
-    originalUrl: request.originalUrl
+    path: safeRequestPath(request)
   });
 
   return response

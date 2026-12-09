@@ -1,4 +1,4 @@
-﻿import crypto from "node:crypto";
+import crypto from "node:crypto";
 import { appConfig } from "../config/app.config.js";
 import { BaseController } from "./base.controller.js";
 import { AuthService } from "../services/auth.service.js";
@@ -93,15 +93,9 @@ export class AuthController extends BaseController {
       });
 
       if (provider === "google") {
-        logger.info("[Google OAuth] token created", {
+        logger.info("[Google OAuth] callback completed", {
           userId: result.user?.id,
-          email: result.user?.email
-        });
-        logger.info("[Google OAuth] callback url", {
-          redirectUrl: redactOAuthToken(redirectUrl)
-        });
-        logger.info("[Google OAuth] redirect url", {
-          redirectUrl: redactOAuthToken(redirectUrl)
+          provider
         });
       }
 
@@ -109,8 +103,8 @@ export class AuthController extends BaseController {
     } catch (error) {
       if (provider === "google") {
         logger.error("[Google OAuth] callback failed", {
-          message: error?.message,
-          code: error?.code
+          errorType: error?.name || "Error",
+          code: error?.code || null
         });
       }
       return redirectOAuthError(res, error.message || "Đăng nhập OAuth thất bại.", provider);
@@ -241,8 +235,3 @@ function redirectOAuthError(res, message, provider = "google") {
   url.hash = `login?${params.toString()}`;
   return res.redirect(url.toString());
 }
-
-function redactOAuthToken(redirectUrl) {
-  return redirectUrl.replace(/([?&]token=)[^&]+/i, "$1[REDACTED]");
-}
-

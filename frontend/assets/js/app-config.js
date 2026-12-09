@@ -1,4 +1,10 @@
-window.FASHION_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+const NL_STORE_BACKEND_API_BASE_URL = "https://nl-store.onrender.com/api/v1";
+const NL_STORE_PAGES_API_PROXY_HOST = "nl-store.pages.dev";
+const NL_STORE_USE_SAME_ORIGIN_API = globalThis.location?.hostname?.toLowerCase() === NL_STORE_PAGES_API_PROXY_HOST;
+
+window.FASHION_API_BASE_URL = NL_STORE_USE_SAME_ORIGIN_API
+  ? `${window.location.origin}/api/v1`
+  : NL_STORE_BACKEND_API_BASE_URL;
 window.FASHION_API_ORIGIN = "https://nl-store.onrender.com";
 
 window.FASHION_IMAGE_PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='750' viewBox='0 0 600 750'%3E%3Crect width='600' height='750' fill='%23f1f5f9'/%3E%3Cpath d='M210 330h180v140H210z' fill='%23e2e8f0'/%3E%3Ccircle cx='270' cy='385' r='28' fill='%23cbd5e1'/%3E%3Cpath d='m230 450 55-55 38 38 28-28 45 45z' fill='%2394a3b8'/%3E%3C/svg%3E";

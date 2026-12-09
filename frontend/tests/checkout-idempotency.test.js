@@ -83,8 +83,8 @@ test("checkout attempts and idempotency keys are isolated by purchase intent", (
   const storage = createStorage();
   const intentA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const intentB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  const keyA = "12345678-1234-4234-8234-123456789012";
-  const keyB = "87654321-4321-4321-8321-210987654321";
+  const keyA = intentA;
+  const keyB = intentB;
 
   assert.equal(setCheckoutAttemptStatus(9, "unknown", storage, keyA, 2, intentA), true);
   assert.equal(setCheckoutAttemptStatus(9, "in_flight", storage, keyB, 2, intentB), true);
@@ -92,8 +92,8 @@ test("checkout attempts and idempotency keys are isolated by purchase intent", (
   assert.equal(getCheckoutAttemptDetails(9, storage, intentB).attemptId, keyB);
   assert.equal(getCheckoutAttemptDetails(9, storage), null, "scoped attempts do not overwrite the legacy account-wide slot");
 
-  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => keyA }, intentA), keyA);
-  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => keyB }, intentB), keyB);
+  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => "12345678-1234-4234-8234-123456789012" }, intentA), keyA);
+  assert.equal(getCheckoutIdempotencyKey(9, storage, { randomUUID: () => "87654321-4321-4321-8321-210987654321" }, intentB), keyB);
   assert.equal(getStoredCheckoutIdempotencyKey(9, storage, intentA), keyA);
   assert.equal(getStoredCheckoutIdempotencyKey(9, storage, intentB), keyB);
   assert.equal(getStoredCheckoutIdempotencyKey(9, storage), null);

@@ -71,6 +71,7 @@ test("non-variant adds are immediate, preserve repeated clicks, and do not wait 
       await page.route(`${apiBase}/**`, async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
         requests.push({ path: url.pathname, method: request.method() });
         if (url.pathname.endsWith("/products/11")) {
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { product } }) });
@@ -217,6 +218,7 @@ test("unknown variant metadata never guesses that a product is variant-free", as
     await page.route(`${apiBase}/**`, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
       if (url.pathname.endsWith("/products/14")) {
         detailReads += 1;
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { product: variantProduct } }) });
@@ -251,6 +253,7 @@ test("a failed add restores the exact cached quantity and existing cart lines", 
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
       return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Temporary cart failure" }) });
     }
@@ -299,6 +302,7 @@ test("an add already sent for an old account cannot populate the next account's 
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     if (url.pathname.endsWith("/cart/items") && request.method() === "POST") {
       addStarted.resolve();
       await addGate.promise;

@@ -1,7 +1,7 @@
 import { ROLES } from "../permissions/roles.js";
 import { tokenService } from "../services/api/token.service.js";
 import { refreshAdminTokens } from "../services/api/admin-refresh-coordinator.js";
-import { getCsrfToken } from "../services/api/csrf.service.js?v=20261202-csrf-v1";
+import { fetchWithCsrf } from "../../assets/js/csrf-token.js?v=20261209-csrf-v2";
 import { ADMIN_SESSION_DURATION, extendAdminSessionLifetimes, renewAdminSessionAfterRefresh } from "./session-policy.js";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
@@ -36,10 +36,8 @@ export async function loginAdminAccount({ email, password, remember }) {
   const normalizedEmail = String(email ?? "").trim().toLowerCase();
   let payload;
   try {
-    const csrfToken = await getCsrfToken();
     const headers = { "Content-Type": "application/json", Accept: "application/json", "X-Auth-Audience": "admin" };
-    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
-    const response = await fetch(`${API_BASE_URL}/auth/login`, {
+    const response = await fetchWithCsrf(API_BASE_URL, `${API_BASE_URL}/auth/login`, {
       method: "POST",
       headers,
       credentials: "include",
@@ -114,10 +112,9 @@ export function logoutAdminAccount(reason = "logout") {
 
 function requestAdminServerLogout() {
   if (serverLogoutPromise) return serverLogoutPromise;
-  serverLogoutPromise = getCsrfToken().then((csrfToken) => {
+  serverLogoutPromise = Promise.resolve().then(() => {
     const headers = { Accept: "application/json", "X-Auth-Audience": "admin" };
-    if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
-    return fetch(`${API_BASE_URL}/auth/logout`, {
+    return fetchWithCsrf(API_BASE_URL, `${API_BASE_URL}/auth/logout`, {
       method: "POST",
       headers,
       credentials: "include"

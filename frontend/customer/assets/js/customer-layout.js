@@ -4692,6 +4692,10 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
   if (!form) return;
   const accountId = getCheckoutAccountId();
   const checkoutIntentId = checkoutSummary?.checkoutIntentId || null;
+  const sharedCartIntentId = checkoutSummary?.checkoutMode === "cart"
+    ? readActiveCheckoutIntent(accountId, "cart")
+    : null;
+  const staleCartIntent = Boolean(sharedCartIntentId && sharedCartIntentId !== checkoutIntentId);
   const scopeKey = createCheckoutIntentScopeKey(accountId, checkoutIntentId);
   const active = activeCheckoutSubmissionAccounts.has(scopeKey);
   const attempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, checkoutIntentId);
@@ -4703,6 +4707,7 @@ function syncCheckoutSubmitButtonState(form, checkoutSummary) {
 
   if (button) {
     button.disabled = !isCheckoutSummaryReady(checkoutSummary)
+      || staleCartIntent
       || active
       || recovering
       || attempt?.status === "in_flight"
@@ -4921,7 +4926,26 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
   const form = container.querySelector("[data-checkout-form]");
   const submitButton = container.querySelector("[data-checkout-submit]");
   const checkoutAccountId = getCheckoutAccountId();
-  const checkoutIntentId = checkoutSummary?.checkoutIntentId || null;
+  let checkoutIntentId = checkoutSummary?.checkoutIntentId || null;
+  if (form) form.__checkoutSummary = checkoutSummary;
+  const syncSharedCartIntent = (nextIntentId) => {
+    if (checkoutSummary.checkoutMode !== "cart" || !isCheckoutIntentId(nextIntentId) || form?.dataset.isSubmitting === "true" || form?.dataset.orderSubmitted === "true") return false;
+    const currentAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
+    if (currentAttempt?.attemptId) return false;
+    checkoutIntentId = nextIntentId;
+    checkoutSummary.checkoutIntentId = nextIntentId;
+    layoutState.checkoutIntentId = nextIntentId;
+    try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify({ checkoutIntentId: nextIntentId, created_at: Date.now() })); } catch {}
+    syncCheckoutSubmitButtonState(form, checkoutSummary);
+    return true;
+  };
+  form?.addEventListener("nl:cart-checkout-intent-sync", (event) => {
+    syncSharedCartIntent(event.detail?.checkoutIntentId);
+  });
+  const sharedCartIntentId = checkoutSummary.checkoutMode === "cart"
+    ? readActiveCheckoutIntent(checkoutAccountId, "cart")
+    : null;
+  if (sharedCartIntentId && sharedCartIntentId !== checkoutIntentId) syncSharedCartIntent(sharedCartIntentId);
   const paymentCards = container.querySelectorAll(".customer-payment-card");
   const provinceSelect = container.querySelector("[data-province-select]");
   const wardSelect = container.querySelector("[data-ward-select]");
@@ -5146,6 +5170,17 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
       return;
     }
     if (form.dataset.orderSubmitted === "true" || form.dataset.isSubmitting === "true") return;
+    if (checkoutSummary.checkoutMode === "cart") {
+      const sharedIntentId = readActiveCheckoutIntent(checkoutAccountId, "cart");
+      if (sharedIntentId && sharedIntentId !== checkoutIntentId && !syncSharedCartIntent(sharedIntentId)) {
+        const sharedAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, sharedIntentId);
+        if (sharedAttempt?.attemptId) {
+          void recoverCheckoutAttempt(checkoutAccountId, sharedAttempt.attemptId, { form, checkoutSummary, checkoutIntentId: sharedIntentId }, { force: sharedAttempt.status === "in_flight" });
+        }
+        syncCheckoutSubmitButtonState(form, checkoutSummary);
+        return;
+      }
+    }
     const scopeKey = createCheckoutIntentScopeKey(checkoutAccountId, checkoutIntentId);
     const savedAttempt = getCheckoutAttemptDetails(checkoutAccountId, globalThis.localStorage, checkoutIntentId);
     const attemptRecoveryKey = createCheckoutRecoveryKey(checkoutAccountId, savedAttempt?.attemptId, checkoutIntentId);
@@ -5271,6 +5306,14 @@ function initCheckoutForm(container, checkoutSummary, { savedAddressesPromise = 
       }
       clearCheckoutAttemptStatus(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
       clearCheckoutIdempotencyKey(checkoutAccountId, globalThis.localStorage, idempotencyKey, checkoutIntentId);
+      if (requestError.code === "MOMO_PAYMENT_GUIDE_FAILED") {
+        const nextIntentId = rotateCheckoutIntentAfterConfirmedRollback(checkoutAccountId, checkoutSummary.checkoutMode, checkoutIntentId);
+        if (nextIntentId) {
+          checkoutIntentId = nextIntentId;
+          checkoutSummary.checkoutIntentId = nextIntentId;
+          layoutState.checkoutIntentId = nextIntentId;
+        }
+      }
       syncCheckoutSubmitButtonState(form, checkoutSummary);
       openCheckoutFailureModal(requestError);
       return;
@@ -5433,11 +5476,41 @@ function presentConfirmedCheckout({ response, accountId, attemptId, form = null,
 
 window.addEventListener("storage", (event) => {
   const accountId = getCheckoutAccountId();
-  const checkoutIntentId = layoutState.checkoutIntentId || null;
-  if (event.key !== getCheckoutAttemptStorageKey(accountId, checkoutIntentId)) return;
+  const activeIntentStorageKey = `${ACTIVE_CHECKOUT_INTENT_PREFIX}${accountId}`;
+  if (event.key === activeIntentStorageKey) {
+    let pointer = null;
+    try { pointer = JSON.parse(event.newValue || "null"); } catch {}
+    if (pointer?.checkoutMode === "cart" && isCheckoutIntentId(pointer.checkoutIntentId)) {
+      document.querySelector("[data-checkout-form]")?.dispatchEvent(new CustomEvent("nl:cart-checkout-intent-sync", {
+        detail: { checkoutIntentId: pointer.checkoutIntentId }
+      }));
+    }
+    return;
+  }
+
+  const legacyAttemptStorageKey = `${LEGACY_CHECKOUT_ATTEMPT_PREFIX}${accountId}`;
+  const scopedAttemptPrefix = `${INTENT_CHECKOUT_ATTEMPT_PREFIX}${accountId}:`;
+  let checkoutIntentId = null;
+  if (event.key === legacyAttemptStorageKey) {
+    checkoutIntentId = null;
+  } else if (typeof event.key === "string" && event.key.startsWith(scopedAttemptPrefix)) {
+    checkoutIntentId = event.key.slice(scopedAttemptPrefix.length);
+    if (!isCheckoutIntentId(checkoutIntentId)) return;
+  } else {
+    return;
+  }
+
   const attempt = parseCheckoutAttemptDetails(event.newValue) || parseCheckoutAttemptDetails(event.oldValue);
+  if (attempt?.intentId && attempt.intentId !== checkoutIntentId) return;
   if (!attempt?.attemptId || activeCheckoutSubmissionAccounts.has(createCheckoutIntentScopeKey(accountId, checkoutIntentId))) return;
-  void recoverCheckoutAttempt(accountId, attempt.attemptId, { checkoutIntentId }, { force: !event.newValue });
+  const activeIntentId = readActiveCheckoutIntent(accountId);
+  if (activeIntentId && activeIntentId !== checkoutIntentId) return;
+  const form = document.querySelector("[data-checkout-form]");
+  const checkoutSummary = form?.__checkoutSummary || null;
+  if (checkoutIntentId && activeIntentId === checkoutIntentId && checkoutSummary?.checkoutMode === "cart" && checkoutSummary.checkoutIntentId !== checkoutIntentId) {
+    form.dispatchEvent(new CustomEvent("nl:cart-checkout-intent-sync", { detail: { checkoutIntentId } }));
+  }
+  void recoverCheckoutAttempt(accountId, attempt.attemptId, { checkoutIntentId, form, checkoutSummary }, { force: !event.newValue });
 });
 
 window.addEventListener("focus", () => {
@@ -7515,6 +7588,8 @@ function createProductCardBuyNowItem(product, button) {
 const PENDING_CHECKOUT_KEY = "pending_checkout_intent";
 const BUY_NOW_CHECKOUT_KEY = "buy_now_checkout";
 const CART_CHECKOUT_INTENT_KEY = "cart_checkout_intent";
+const LEGACY_CHECKOUT_ATTEMPT_PREFIX = "nl-checkout-attempt-v1:";
+const INTENT_CHECKOUT_ATTEMPT_PREFIX = "nl-checkout-attempt-v2:";
 const ACTIVE_CHECKOUT_INTENT_PREFIX = "nl-checkout-active-intent-v1:";
 const PENDING_CHECKOUT_TTL_MS = 30 * 60 * 1000;
 
@@ -7580,11 +7655,17 @@ function readCartCheckoutIntent() {
 async function ensureCartCheckoutIntent(accountId, { fresh = false } = {}) {
   if (!fresh) {
     const existingIntent = readCartCheckoutIntent();
+    const activeIntentId = readActiveCheckoutIntent(accountId, "cart");
     if (existingIntent) {
-      setActiveCheckoutIntent(accountId, existingIntent.checkoutIntentId, "cart");
+      const existingAttempt = getCheckoutAttemptDetails(accountId, globalThis.localStorage, existingIntent.checkoutIntentId);
+      if (activeIntentId && activeIntentId !== existingIntent.checkoutIntentId && !existingAttempt?.attemptId) {
+        const sharedIntent = { ...existingIntent, checkoutIntentId: activeIntentId };
+        try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify(sharedIntent)); } catch {}
+        return sharedIntent;
+      }
+      if (!activeIntentId) setActiveCheckoutIntent(accountId, existingIntent.checkoutIntentId, "cart");
       return existingIntent;
     }
-    const activeIntentId = readActiveCheckoutIntent(accountId, "cart");
     if (activeIntentId) {
       const intent = { checkoutIntentId: activeIntentId, created_at: Date.now() };
       try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify(intent)); } catch {}
@@ -7625,6 +7706,33 @@ function ensureBuyNowCheckoutIntent(payload) {
   try { sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify(nextPayload)); } catch {}
   setActiveCheckoutIntent(accountId, nextPayload.checkoutIntentId, "buy_now");
   return nextPayload;
+}
+
+function rotateCheckoutIntentAfterConfirmedRollback(accountId, checkoutMode, previousIntentId) {
+  if (!isCheckoutIntentId(previousIntentId)) return null;
+  const activeIntentId = readActiveCheckoutIntent(accountId, checkoutMode);
+  if (checkoutMode === "cart" && activeIntentId && activeIntentId !== previousIntentId) {
+    return activeIntentId;
+  }
+
+  const nextIntentId = createCheckoutIntentId();
+  if (activeIntentId === previousIntentId) clearActiveCheckoutIntent(accountId, previousIntentId);
+
+  if (checkoutMode === "cart") {
+    setActiveCheckoutIntent(accountId, nextIntentId, "cart");
+    try { sessionStorage.setItem(CART_CHECKOUT_INTENT_KEY, JSON.stringify({ checkoutIntentId: nextIntentId, created_at: Date.now() })); } catch {}
+    return nextIntentId;
+  }
+
+  if (checkoutMode === "buy_now") {
+    const savedCheckout = readBuyNowCheckout();
+    if (!savedCheckout) return null;
+    try { sessionStorage.setItem(BUY_NOW_CHECKOUT_KEY, JSON.stringify({ ...savedCheckout, checkoutIntentId: nextIntentId })); } catch {}
+    if (!activeIntentId || activeIntentId === previousIntentId) setActiveCheckoutIntent(accountId, nextIntentId, "buy_now");
+    return nextIntentId;
+  }
+
+  return null;
 }
 
 function startCartCheckoutIntent(accountId) {

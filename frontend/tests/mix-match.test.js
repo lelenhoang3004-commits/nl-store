@@ -85,6 +85,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   await page.route(`${apiBase}/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname.endsWith("/security/csrf-token") && request.method() === "GET") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, data: { csrfToken: "a".repeat(64) } }) });
     const productMatch = url.pathname.match(/\/products\/(\d+)$/);
     if (productMatch && request.method() === "GET") {
       const found = products.find((item) => item.id === Number(productMatch[1]));

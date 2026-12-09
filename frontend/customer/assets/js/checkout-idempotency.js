@@ -51,7 +51,10 @@ export function getCheckoutIdempotencyKey(userId, storage = globalThis.localStor
     if (existing && KEY_PATTERN.test(existing)) return existing;
   } catch {}
 
-  const key = createKey(cryptoProvider);
+  // A purchase intent is already a cryptographically random, cross-tab shared
+  // identifier. Reuse it as the idempotency key so simultaneous tabs cannot
+  // race while independently creating different keys for the same intent.
+  const key = KEY_PATTERN.test(String(intentId || "")) ? String(intentId) : createKey(cryptoProvider);
   try { storage?.setItem(storageKey, key); } catch {}
   return key;
 }

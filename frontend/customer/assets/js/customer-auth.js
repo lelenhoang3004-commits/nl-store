@@ -1,4 +1,4 @@
-import { getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
+import { fetchWithCsrf, getCsrfToken } from "../../../assets/js/csrf-token.js?v=20261209-csrf-v2";
 
 const API_BASE_URL = globalThis.FASHION_API_BASE_URL ?? (
   ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname)
@@ -17,19 +17,12 @@ const ACCESS_REFRESH_RETRY_MS = 60 * 1000;
 let accessTokenMemory = readStoredAccessToken();
 let refreshPromise = null;
 let accessTokenRefreshTimer = null;
-let csrfTokenPromise = null;
 let lastRefreshFailureReason = null;  // Track why refresh last failed
 let authEpoch = 0;
 const activeCustomerRequests = new Set();
 
 function prepareCsrfToken() {
-  if (!csrfTokenPromise) {
-    csrfTokenPromise = getCsrfToken(API_BASE_URL).catch((error) => {
-      csrfTokenPromise = null;
-      throw error;
-    });
-  }
-  return csrfTokenPromise;
+  return getCsrfToken(API_BASE_URL);
 }
 
 // Fetch the safe bootstrap token before the customer reaches checkout or submits a form.
@@ -205,10 +198,8 @@ export const customerAuth = {
     if (refreshPromise) return refreshPromise;
     const refreshEpoch = authEpoch;
     const pendingRefresh = runWithCustomerRefreshLock(async () => {
-      const csrfToken = await prepareCsrfToken();
       if (refreshEpoch !== authEpoch) return null;
       const headers = { ...jsonHeaders(), "X-Auth-Audience": "customer" };
-      if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
       const response = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
         method: "POST",
         headers,
@@ -325,9 +316,8 @@ export async function customerApi(path, options = {}) {
   const requestOptions = createRequestOptions(options);
   const method = String(requestOptions.method || "GET").toUpperCase();
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
-    const csrfToken = await prepareCsrfToken();
+    await prepareCsrfToken();
     if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
-    if (csrfToken) requestOptions.headers["X-CSRF-Token"] = csrfToken;
   }
   if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
   const isRouteRead = method === "GET" && !options.signal && options.routeScoped !== false;
@@ -340,7 +330,7 @@ export async function customerApi(path, options = {}) {
   else routeSignal?.addEventListener("abort", abortFromSource, { once: true });
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { ...requestOptions, signal: controller.signal });
+    response = await fetchWithCsrf(API_BASE_URL, `${API_BASE_URL}${path}`, { ...requestOptions, signal: controller.signal });
   } catch (error) {
     if (requiresCurrentSession && requestAuthEpoch !== authEpoch) throw createAuthChangedError();
     if (routeSignal?.aborted) {
@@ -452,7 +442,7 @@ async function fetchWithTimeout(url, options, timeoutMs = 90000) {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...options, signal: controller.signal });
+    return await fetchWithCsrf(API_BASE_URL, url, { ...options, signal: controller.signal });
   } finally {
     window.clearTimeout(timeoutId);
   }

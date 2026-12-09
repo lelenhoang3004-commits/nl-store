@@ -1,4 +1,4 @@
-import { getCsrfToken } from "../assets/js/csrf-token.js?v=20261202-csrf-v1";
+import { fetchWithCsrf } from "../assets/js/csrf-token.js?v=20261209-csrf-v2";
 
 const API = globalThis.FASHION_API_BASE_URL || "https://nl-store.onrender.com/api/v1";
 const TOKEN_KEY = "nl_shipper_access_token_v1";
@@ -235,9 +235,8 @@ async function request(path, options = {}) {
   let body;
   if (options.formData) body = options.formData;
   else if (options.data !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(options.data); }
-  if (!["GET", "HEAD", "OPTIONS"].includes(method)) { const csrf = await getCsrfToken(API); if (csrf) headers["X-CSRF-Token"] = csrf; }
   const url = new URL(`${API}${path}`); Object.entries(options.params || {}).forEach(([key, value]) => { if (value !== undefined && value !== "") url.searchParams.set(key, value); });
-  const response = await fetch(url, { method, headers, body, credentials: "include" });
+  const response = await fetchWithCsrf(API, url, { method, headers, body, credentials: "include" });
   let payload; try { payload = await response.json(); } catch { payload = {}; }
   if (!response.ok || payload.success === false) { const error = new Error(payload.message || payload.error?.message || `Yêu cầu thất bại (${response.status}).`); error.status = response.status; throw error; }
   return payload;

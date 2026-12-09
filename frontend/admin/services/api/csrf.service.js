@@ -1,7 +1,5 @@
 import { API_CONFIG } from "./api.config.js?v=20261202-csrf-v1";
-import { clearCsrfToken as clearSharedCsrfToken, getCsrfToken as getSharedCsrfToken } from "../../../assets/js/csrf-token.js?v=20261202-csrf-v1";
-
-let csrfTokenPromise = null;
+import { clearCsrfToken as clearSharedCsrfToken, getCsrfToken as getSharedCsrfToken } from "../../../assets/js/csrf-token.js?v=20261209-csrf-v2";
 
 // CSRF token bootstrap for cookie-backed unsafe requests.
 export async function getCsrfToken() {
@@ -9,17 +7,10 @@ export async function getCsrfToken() {
     return "";
   }
 
-  if (!csrfTokenPromise) {
-    csrfTokenPromise = getSharedCsrfToken(API_CONFIG.baseURL).catch((error) => {
-      csrfTokenPromise = null;
-      throw error;
-    });
-  }
-  return csrfTokenPromise;
+  return getSharedCsrfToken(API_CONFIG.baseURL);
 }
 
 export function clearCsrfToken() {
-  csrfTokenPromise = null;
   clearSharedCsrfToken(API_CONFIG.baseURL);
 }
 

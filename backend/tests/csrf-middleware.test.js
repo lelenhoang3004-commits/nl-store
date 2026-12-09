@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { securityConfig } from "../config/security.config.js";
-import { issueCsrfToken } from "../middleware/csrf.middleware.js";
+process.env.CSRF_ENABLED = "true";
+const { securityConfig } = await import("../config/security.config.js");
+const { csrfProtection, issueCsrfToken } = await import("../middleware/csrf.middleware.js");
 
 function createResponseStub() {
   const cookies = [];
@@ -29,7 +30,7 @@ test("CSRF token issuance creates a signed cookie when the browser has no valid 
   assert.equal(response.cookies[0][0], securityConfig.csrf.cookieName);
   assert.equal(response.cookies[0][1], issued);
   assert.equal(response.cookies[0][2].signed, true);
-  assert.equal(response.cookies[0][2].httpOnly, false);
+  assert.equal(response.cookies[0][2].httpOnly, true);
 });
 
 test("an invalid signed-cookie value is replaced with a fresh CSRF token", () => {
@@ -39,4 +40,40 @@ test("an invalid signed-cookie value is replaced with a fresh CSRF token", () =>
   assert.match(issued, /^[a-f0-9]{64}$/i);
   assert.notEqual(issued, "invalid");
   assert.equal(response.cookies.length, 1);
+});
+
+test("unsafe requests require matching signed cookie and CSRF header", () => {
+  const token = "b".repeat(64);
+  let rejected;
+  csrfProtection({ method: "POST", signedCookies: {}, headers: {} }, {}, (error) => { rejected = error; });
+  assert.equal(rejected?.code, "CSRF_TOKEN_INVALID");
+
+  rejected = null;
+  csrfProtection({
+    method: "POST",
+    signedCookies: { [securityConfig.csrf.cookieName]: token },
+    headers: { [securityConfig.csrf.headerName]: "c".repeat(64) }
+  }, {}, (error) => { rejected = error; });
+  assert.equal(rejected?.code, "CSRF_TOKEN_INVALID");
+
+  let passed = false;
+  csrfProtection({
+    method: "PATCH",
+    signedCookies: { [securityConfig.csrf.cookieName]: token },
+    headers: { [securityConfig.csrf.headerName]: token }
+  }, {}, (error) => { assert.ifError(error); passed = true; });
+  assert.equal(passed, true);
+});
+
+test("a remembered header cannot be reused after the signed CSRF cookie expires", () => {
+  const expiredHeader = "d".repeat(64);
+  let rejected;
+  csrfProtection({
+    method: "POST",
+    signedCookies: {},
+    headers: { [securityConfig.csrf.headerName]: expiredHeader }
+  }, {}, (error) => { rejected = error; });
+
+  assert.equal(rejected?.statusCode, 403);
+  assert.equal(rejected?.code, "CSRF_TOKEN_INVALID");
 });

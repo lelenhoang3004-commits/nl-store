@@ -9,6 +9,7 @@ import { appConfig } from "./config/app.config.js";
 import { applySecurityMiddleware } from "./middleware/security.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 import { csrfProtection } from "./middleware/csrf.middleware.js";
+import { authenticateMomoIpnSignature } from "./middleware/momo-ipn-signature.middleware.js";
 import { notFoundHandler } from "./middleware/not-found.middleware.js";
 import { errorHandler } from "./middleware/error-handler.middleware.js";
 import { sanitizeRequest } from "./middleware/sanitize-request.middleware.js";
@@ -23,6 +24,7 @@ app.use(express.json({ limit: appConfig.requestBodyLimit }));
 app.use(express.urlencoded({ extended: true, limit: appConfig.requestBodyLimit }));
 app.use(cookieParser(appConfig.cookieSecret));
 app.use(sanitizeRequest);
+app.use(`${appConfig.apiPrefix}/payments/momo/ipn`, authenticateMomoIpnSignature);
 app.use(csrfProtection);
 app.use(requestLogger);
 app.use("/public", express.static(appConfig.publicPath, {
