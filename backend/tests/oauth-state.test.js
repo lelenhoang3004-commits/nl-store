@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AuthController } from "../controllers/auth.controller.js";
+import { appConfig } from "../config/app.config.js";
 
 function responseStub() {
   return {
@@ -31,6 +32,14 @@ test("OAuth callback rejects a valid signed state that is not bound to the initi
 
   assert.equal(startResponse.cookies[0][0], "fashion_oauth_google_state");
   assert.equal(startResponse.cookies[0][1], issuedState);
+  assert.deepEqual(startResponse.cookies[0][2], {
+    httpOnly: true,
+    secure: appConfig.isProduction,
+    sameSite: "lax",
+    signed: true,
+    maxAge: 10 * 60 * 1000,
+    path: "/api/v1/auth/google/callback"
+  });
 
   const callbackResponse = responseStub();
   await controller.oauthCallback("google")({
@@ -70,6 +79,35 @@ test("OAuth callback accepts the state cookie issued to the initiating browser",
 
   assert.equal(callbackCount, 1);
   assert.equal(callbackResponse.clearedCookie[0], "fashion_oauth_google_state");
+  assert.match(callbackResponse.redirects[0], /#auth-callback/);
+});
+
+test("OAuth state remains verifiable after the backend controller is recreated", async () => {
+  let issuedState = "";
+  let callbackCount = 0;
+  const initialInstance = new AuthController({
+    getOAuthAuthorization() { return "https://provider.example/authorize"; }
+  });
+  const startResponse = responseStub();
+  await initialInstance.oauthStart("google")({}, startResponse, assert.fail);
+  issuedState = startResponse.cookies[0][1];
+
+  const restartedInstance = new AuthController({
+    async handleOAuthCallback() {
+      callbackCount += 1;
+      return {
+        user: { id: 2 }, accessToken: "access", refreshToken: "refresh",
+        tokenType: "Bearer", expiresIn: 900
+      };
+    }
+  });
+  const callbackResponse = responseStub();
+  await restartedInstance.oauthCallback("google")({
+    query: { code: "synthetic-authorization-code", state: issuedState },
+    signedCookies: { fashion_oauth_google_state: issuedState }
+  }, callbackResponse, assert.fail);
+
+  assert.equal(callbackCount, 1);
   assert.match(callbackResponse.redirects[0], /#auth-callback/);
 });
 

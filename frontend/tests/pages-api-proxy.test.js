@@ -101,6 +101,39 @@ test("Pages API proxy returns redirects without following OAuth destinations", a
   assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
 });
 
+test("Pages OAuth start preserves the same-origin callback and host-only state cookie", async (context) => {
+  const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorizationUrl.searchParams.set("redirect_uri", `${PAGES_ORIGIN}/api/v1/auth/google/callback`);
+  authorizationUrl.searchParams.set("state", "synthetic-state-value");
+  withFetchMock(context, async () => {
+    const headers = new Headers({ Location: authorizationUrl.toString() });
+    headers.append(
+      "Set-Cookie",
+      "fashion_oauth_google_state=s%3Asynthetic-state.signed; Domain=nl-store.onrender.com; Max-Age=600; Path=/api/v1/auth/google/callback; HttpOnly; Secure; SameSite=Lax"
+    );
+    return new Response(null, { status: 302, headers });
+  });
+
+  const response = await onRequest({
+    request: new Request(`${PAGES_ORIGIN}/api/v1/auth/google`),
+    env: {}
+  });
+  const location = new URL(response.headers.get("location"));
+  const stateCookies = response.headers.getSetCookie();
+
+  assert.equal(response.status, 302);
+  assert.equal(location.hostname, "accounts.google.com");
+  assert.equal(location.searchParams.get("redirect_uri"), `${PAGES_ORIGIN}/api/v1/auth/google/callback`);
+  assert.equal(location.searchParams.get("state"), "synthetic-state-value");
+  assert.equal(stateCookies.length, 1);
+  assert.match(stateCookies[0], /^fashion_oauth_google_state=/);
+  assert.match(stateCookies[0], /Max-Age=600/);
+  assert.match(stateCookies[0], /Path=\/api\/v1\/auth\/google\/callback/);
+  assert.match(stateCookies[0], /HttpOnly; Secure; SameSite=Lax/);
+  assert.equal(/;\s*Domain=/i.test(stateCookies[0]), false);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+});
+
 test("Pages API proxy streams SSE and preserves upstream status and headers", async (context) => {
   let enqueueChunk;
   const stream = new ReadableStream({

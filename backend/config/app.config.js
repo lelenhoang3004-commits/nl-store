@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
 import { resolvePublicBackendOrigin } from "./public-backend-origin.js";
+import { resolveGoogleOAuthCallbackUrl } from "./google-oauth-callback.js";
 import { parseDurationToMs } from "../utils/duration.util.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,10 +79,11 @@ export const appConfig = Object.freeze({
   authRateLimitMaxRequests: Number(process.env.AUTH_RATE_LIMIT_MAX_REQUESTS || 20),
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
-  googleCallbackUrl: resolveOAuthCallbackUrl(
-    process.env.GOOGLE_CALLBACK_URL,
-    "/api/v1/auth/google/callback"
-  ),
+  googleCallbackUrl: resolveGoogleOAuthCallbackUrl(process.env.GOOGLE_CALLBACK_URL, {
+    isProduction: process.env.NODE_ENV === "production",
+    frontendOrigin: productionFrontendOrigin(),
+    localFallbackOrigin: publicBackendOrigin
+  }),
   geminiApiKey: process.env.GEMINI_API_KEY || "",
   geminiChatbotEnabled: process.env.GEMINI_CHATBOT_ENABLED === "true",
   geminiFreeTierConfirmed: process.env.GEMINI_FREE_TIER_CONFIRMED === "true",
