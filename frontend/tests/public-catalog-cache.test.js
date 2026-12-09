@@ -60,6 +60,33 @@ test("published CMS GET data is cached to avoid duplicate public content request
   assert.equal(localStorage.key(0).includes("/api/v1/cms"), true);
 });
 
+test("simultaneous public catalog consumers share one in-flight request and omit same-origin cookies", async () => {
+  configureCacheEnvironment();
+  const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=inflight-cookie-isolation");
+  const url = "https://api.test/api/v1/cms";
+  let requests = 0;
+  let release;
+  globalThis.fetch = async (_url, options) => {
+    requests += 1;
+    if (requests === 1) {
+      assert.equal(options.credentials, "omit", "public cache requests must not vary by account cookies");
+      return new Promise((resolve) => { release = () => resolve({ ok: true, json: async () => ({ data: { items: [] } }) }); });
+    }
+    return { ok: true, json: async () => ({ data: { items: [] } }) };
+  };
+
+  const first = getCachedPublicJson(url, { fetchOptions: { headers: { Accept: "application/json" } } });
+  const second = getCachedPublicJson(url, { fetchOptions: { headers: { Accept: "application/json" } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests, 1);
+  release();
+  assert.deepEqual(await Promise.all([first, second]), [{ data: { items: [] } }, { data: { items: [] } }]);
+
+  await getCachedPublicJson(url, { fetchOptions: { credentials: "same-origin" } });
+  assert.equal(requests, 2, "explicit credentialed reads bypass shared persistent caching");
+  assert.equal(localStorage.length, 1);
+});
+
 test("stale catalog renders immediately and refreshes in the background", async () => {
   configureCacheEnvironment();
   const { getCachedPublicJson } = await import("../customer/assets/js/public-catalog-cache.js?test=stale");

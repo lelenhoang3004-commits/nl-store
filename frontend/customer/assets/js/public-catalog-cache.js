@@ -83,7 +83,7 @@ function startRefresh(key, cached, options, cacheable) {
 function fetchAndStore(key, cached, options, cacheable, isRevalidation = false) {
   if (cached?.promise && !cached.signal?.aborted) return cached.promise;
 
-  const promise = fetch(key, options.fetchOptions || {})
+  const promise = fetch(key, { ...options.fetchOptions, credentials: "omit" })
     .then(async (response) => {
       if (!response.ok) throw new Error(`Public request failed with status ${response.status}`);
       return response.json();
@@ -146,7 +146,7 @@ if (typeof globalThis.addEventListener === "function") {
 
 function isPublicRequest(fetchOptions = {}) {
   const method = String(fetchOptions.method || "GET").toUpperCase();
-  if (method !== "GET" || fetchOptions.credentials === "include") return false;
+  if (method !== "GET" || (fetchOptions.credentials && fetchOptions.credentials !== "omit")) return false;
   const headers = new Headers(fetchOptions.headers || {});
   return !headers.has("authorization");
 }

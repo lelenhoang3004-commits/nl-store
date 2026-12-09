@@ -8,7 +8,7 @@ import { renderFlashSalesPage } from "../../components/flash-sale/flash-sale.js?
 import { customerApi, customerAuth, showCustomerMessage } from "./customer-auth.js?v=20261207-customer-session-v1";
 import { customerAddressBook } from "./customer-address-book.js?v=20261205-logout-security-v1";
 import { resolveAdministrativeAddress } from "./administrative-address.js";
-import { getCheckoutErrorMessage } from "./cart-error-message.js?v=20261202-checkout-stock-v1";
+import { getCheckoutErrorMessage } from "./cart-error-message.js";
 import { getCachedPublicJson, getCachedPublicJsonSnapshot } from "./public-catalog-cache.js";
 import { createEmptyCart, customerCart, getCartErrorMessage } from "./customer-cart.js?v=20261206-mix-match-v1";
 import {

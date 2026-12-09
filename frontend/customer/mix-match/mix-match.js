@@ -69,13 +69,16 @@ export async function renderMixMatchPage(root, signal = null) {
   renderBoard(state);
   renderCatalog(state);
   try {
-    const results = await Promise.allSettled([loadProducts(state), loadCollections(state), loadTryOnAssets(state)]);
+    const results = await Promise.allSettled([loadProducts(state), loadPublicCms(state)]);
     if (signal?.aborted) return;
     state.loading = false;
     if (results[0].status === "rejected") {
       state.loadError = true;
       setStatus(state, "Chưa thể tải danh mục sản phẩm. Vui lòng thử lại.");
     }
+    const cmsItems = results[1].status === "fulfilled" ? listFrom(results[1].value, "items") : [];
+    state.collections = cmsItems.filter((item) => item?.type === "mix_match_collection" && item.contentKey);
+    state.tryOnAssets = cmsItems.filter((item) => item?.type === "mix_match_tryon").map(normalizeTryOnAsset).filter(Boolean);
     renderCatalog(state);
     renderCollections(state);
     await loadSharedOutfit(state);
@@ -534,21 +537,11 @@ async function loadProducts(state, search = "") {
   renderCollections(state);
 }
 
-async function loadCollections(state) {
-  const payload = await getCachedPublicJson(`${API_BASE_URL}/cms?type=mix_match_collection`, {
+async function loadPublicCms(state) {
+  return getCachedPublicJson(`${API_BASE_URL}/cms`, {
     ttlMs: 60_000, maxStaleMs: 10 * 60_000, staleWhileRevalidate: true,
     fetchOptions: { headers: { Accept: "application/json" }, credentials: "omit", signal: state.signal || undefined }
   });
-  state.collections = listFrom(payload, "items").filter((item) => item?.contentKey);
-  renderCollections(state);
-}
-
-async function loadTryOnAssets(state) {
-  const payload = await getCachedPublicJson(`${API_BASE_URL}/cms?type=mix_match_tryon`, {
-    ttlMs: 60_000, maxStaleMs: 10 * 60_000, staleWhileRevalidate: true,
-    fetchOptions: { headers: { Accept: "application/json" }, credentials: "omit", signal: state.signal || undefined }
-  });
-  state.tryOnAssets = listFrom(payload, "items").map(normalizeTryOnAsset).filter(Boolean);
 }
 
 function renderCatalog(state) {

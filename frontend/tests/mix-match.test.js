@@ -31,6 +31,7 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
   });
   const page = await context.newPage();
   const bundleRequests = [];
+  const cmsRequests = [];
   await page.route("https://nl-store.onrender.com/uploads/**", async (route) => route.fulfill({
     status: 200,
     contentType: "image/svg+xml",
@@ -80,6 +81,10 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     type: "mix_match_tryon", title: `Try-on ${productId}`, imageUrl: `https://nl-store.onrender.com/uploads/images/tryon-${productId}-${variantId || "base"}.png`,
     content: { productId, variantId, gender, zone, x, y, width, height, rotation: 0, zIndex }
   }));
+  const cmsItems = [
+    ...tryOnAssets,
+    { type: "mix_match_collection", contentKey: "qa-curated-look", title: "QA Curated Look", content: { looks: [{ key: "qa-look", name: "QA Look", productIds: [912] }] } }
+  ];
   const transparentPixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/n2cAAAAASUVORK5CYII=", "base64");
   await page.route("https://nl-store.onrender.com/uploads/images/tryon-*.png", async (route) => route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: transparentPixel }));
   await page.route(`${apiBase}/**`, async (route) => {
@@ -95,7 +100,8 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { products, pagination: { page: 1, totalPages: 1, totalItems: products.length } } }) });
     }
     if (url.pathname.endsWith("/cms") && request.method() === "GET") {
-      const items = url.searchParams.get("type") === "mix_match_tryon" ? tryOnAssets : [];
+      cmsRequests.push(url.search);
+      const items = url.searchParams.get("type") ? cmsItems.filter((item) => item.type === url.searchParams.get("type")) : cmsItems;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ data: { items } }) });
     }
     if (url.pathname.endsWith("/cart/items/bundle") && request.method() === "POST") {
@@ -112,6 +118,8 @@ test("Mix & Match uses the live catalog, lets customers choose a variant, and ad
     page.setDefaultTimeout(6000);
     await page.goto(`${frontendServer.baseUrl}/customer/#mix-match`, { waitUntil: "domcontentloaded" });
     assert.equal(await page.locator("[data-mix-gender='male']").getAttribute("aria-pressed"), "true");
+    await page.locator("[data-mix-curated-section] .mix-curated-card").waitFor({ state: "visible" });
+    assert.deepEqual(cmsRequests, [""], "published Mix & Match collections and try-on assets use one unfiltered public CMS request");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the fitting room should fit a phone viewport without horizontal page overflow");
     const modelBounds = await page.locator("[data-mix-mannequin] svg.mix-mannequin-svg").boundingBox();
     assert.ok(modelBounds?.height > 300, "the fitting room should show a full-body mannequin");
