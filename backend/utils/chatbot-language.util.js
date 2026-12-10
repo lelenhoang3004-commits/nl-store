@@ -7,7 +7,7 @@ const PRODUCT_GROUPS = Object.freeze([
   { key: "dress", label: "váy/đầm", aliases: ["chân váy", "chan vay", "váy", "vay", "đầm", "dam", "dress", "skirt"] },
   { key: "watch", label: "đồng hồ", aliases: ["đồng hồ", "dong ho", "watch"] },
   { key: "shoes", label: "giày dép", aliases: ["giày", "giay", "dép", "dep", "sneaker", "shoes"] },
-  { key: "hat", label: "mũ/nón", aliases: ["mũ", "mu", "nón", "non", "cap", "hat"] },
+  { key: "hat", label: "mũ/nón", aliases: ["mũ", "mu", "nón", "non", "cap", "baseball cap", "hat"] },
   { key: "jewelry", label: "trang sức", aliases: ["trang sức", "trang suc", "dây chuyền", "day chuyen", "vòng tay", "vong tay", "nhẫn", "nhan", "jewelry"] },
   { key: "accessories", label: "phụ kiện", aliases: ["phụ kiện", "phu kien", "kính", "kinh", "túi", "tui", "bag", "glasses"] },
   { key: "top", label: "áo", aliases: ["áo", "ao", "top"] }
@@ -74,8 +74,10 @@ export function parseBodyMeasurements(value) {
 }
 
 export function detectProductGroups(value) {
-  const normalized = ` ${normalizeChatText(value)} `;
+  const normalizedText = normalizeChatText(value);
+  const normalized = ` ${normalizedText} `;
   const matches = PRODUCT_GROUPS.filter((group) => group.aliases.some((alias) => {
+    if (group.key === "hat" && alias === "cap" && /\bcao\s+cap\b/.test(normalizedText)) return false;
     const candidate = ` ${normalizeChatText(alias)} `;
     return normalized.includes(candidate);
   }));
@@ -103,7 +105,7 @@ export function extractShoppingContext(message, history = []) {
   const effectivePriceMax = priceMax || (cheaper && priorPrices.length ? Math.max(1, Math.min(...priorPrices) - 1) : null);
   const allColors = Object.entries(COLOR_ALIASES).flatMap(([key, aliases]) => aliases.map((alias) => ({ key, alias: normalizeChatText(alias) })));
   const colorMatch = allColors.find(({ alias }) => new RegExp(`(?:mau|doi sang|sang)\\s+${escapeRegex(alias)}\\b`).test(normalizedCurrent));
-  const sizeMatch = normalizedCurrent.match(/\b(?:size\s*)?(xxl|xxl|2xl|3xl|xl|xs|s|m|l)\b/);
+  const sizeMatch = normalizedCurrent.match(/\bsize\s*(xxl|2xl|3xl|xl|xs|s|m|l)\b|\b(xxl|2xl|3xl|xl|xs)\b/);
   const combinedNormalized = normalizeChatText(combined);
   const heightMatch = parseBodyMeasurements(combined);
   const normalizedAll = normalizeChatText(combined);
@@ -120,7 +122,7 @@ export function extractShoppingContext(message, history = []) {
     groups,
     keywordGroups: groups.map((group) => group.aliases),
     color: colorMatch?.key || "",
-    size: sizeMatch?.[1] || "",
+    size: sizeMatch?.[1] || sizeMatch?.[2] || "",
     priceMin,
     priceMax: effectivePriceMax,
     hasBudget: budget || Boolean(priceMin || priceMax),

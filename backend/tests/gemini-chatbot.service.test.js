@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ChatbotService } from "../services/chatbot.service.js";
 import { GeminiChatbotService, redactPrivateText } from "../services/gemini-chatbot.service.js";
 
 function makeFallback(overrides = {}) {
@@ -152,6 +153,53 @@ test("size advice resolved locally bypasses Gemini so derived body data is never
   assert.equal(result.sizeAdvice.results[0].recommendation.size, "M");
 });
 
+test("catalog size-information wording reaches Gemini without filtering variants or inventing a size", async () => {
+  const message = "\u00C1o hoodie cao c\u1EA5p c\u1EE7a N&L Store, size ch\u1EC9 khi catalog c\u00F3 th\u00F4ng tin size";
+  const product = { id: 8, name: "Ao hoodie cao cap", categoryName: "Ao nam", price: 250000, salePrice: 199999, finalPrice: 199999, stock: 9 };
+  const variants = [
+    { id: 1, productId: 8, size: "M", color: "Trang", price: 250000, salePrice: 199999, stock: 4, status: "active" },
+    { id: 2, productId: 8, size: "S", color: "Trang", price: 250000, salePrice: 199999, stock: 2, status: "active" },
+    { id: 3, productId: 8, size: "S", color: "Den", price: 250000, salePrice: 199999, stock: 1, status: "active" }
+  ];
+  const catalogService = new ChatbotService({
+    searchProducts: async () => [product],
+    getActiveProductSamples: async () => [product],
+    getRecentOrdersByCustomer: async () => []
+  }, {
+    sizeAssistantRepository: { findChartForProduct: async () => null },
+    variantRepository: { findByProductIds: async () => new Map([[product.id, variants]]) }
+  });
+  let generated = 0;
+  let request;
+  const service = new GeminiChatbotService({
+    fallbackService: catalogService,
+    apiKey: "test-key",
+    enabled: true,
+    freeTierConfirmed: true,
+    usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async (parameters) => {
+      request = parameters;
+      generated += 1;
+      return (async function* () { yield { text: "Verified product facts only." }; })();
+    })
+  });
+
+  const result = await service.replyToMessage({ message, user: null });
+  const promptPayload = JSON.parse(request?.contents?.[0]?.parts?.[0]?.text || "{}");
+  const groundedData = promptPayload.relevantStoreData;
+
+  assert.equal(generated, 1);
+  assert.equal(result.aiUsed, true);
+  assert.equal(result.model, "gemini-3.5-flash-lite");
+  assert.equal(result.sizeAdvice.status, "insufficient_data");
+  assert.equal(result.products[0].stock, 7);
+  assert.deepEqual([...new Set(result.products[0].variants.map((variant) => variant.size))].sort(), ["M", "S"]);
+  assert.equal(groundedData.products[0].stock, 7);
+  assert.deepEqual([...new Set(groundedData.products[0].variants.map((variant) => variant.size))].sort(), ["M", "S"]);
+  assert.equal(groundedData.sizeGuides.status, "insufficient_data");
+  assert.doesNotMatch(JSON.stringify(groundedData), /bodyMeasurements|userId|availablePoints/);
+});
+
 test("order lookups stay in the authenticated backend and never reach Gemini", async () => {
   let generated = 0;
   const fallback = makeFallback({
@@ -214,7 +262,12 @@ test("falls back to the verified backup model when the primary generation fails"
     usageRepository: makeUsageRepository(),
     clientFactory: () => makeClient(async ({ model }) => {
       models.push(model);
-      if (model === "gemini-3.5-flash-lite") throw new Error("model unavailable");
+      if (model === "gemini-3.5-flash-lite") {
+        const error = new Error("provider unavailable");
+        error.status = 503;
+        error.code = "ServiceUnavailable";
+        throw error;
+      }
       return (async function* () { yield { text: "Câu trả lời dự phòng." }; })();
     })
   });
@@ -222,7 +275,17 @@ test("falls back to the verified backup model when the primary generation fails"
   const result = await service.replyToMessage({ message: "Tìm áo xanh", user: null });
   assert.equal(result.aiUsed, true);
   assert.deepEqual(models, ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
-  assert.equal((await service.getStatus()).usage.requestsToday, 2);
+  const status = await service.getStatus();
+  assert.equal(status.usage.requestsToday, 2);
+  assert.equal(status.diagnostics.scope, "current_process");
+  assert.deepEqual(status.diagnostics.lastExecution, {
+    outcome: "success",
+    reason: "backup_model_succeeded",
+    model: "gemini-3.1-flash-lite",
+    errorCode: "503",
+    occurredAt: status.diagnostics.lastExecution.occurredAt
+  });
+  assert.doesNotMatch(JSON.stringify(status), /test-key|provider unavailable/);
 });
 
 test("enforces request and token budgets lower than the supplied provider quota", async () => {
@@ -258,6 +321,76 @@ test("admin runtime config survives a service restart through the durable config
   const status = await restarted.getStatus();
   assert.equal(status.requestedEnabled, true);
   assert.equal(status.systemInstruction, "Trả lời ngắn gọn.");
+});
+
+test("database runtime disablement overrides the environment default and is diagnosable", async () => {
+  const usageRepository = makeUsageRepository();
+  usageRepository.getRuntimeConfig = async () => ({ enabled: false, systemInstruction: "" });
+  let generated = 0;
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    apiKey: "test-key",
+    enabled: true,
+    freeTierConfirmed: true,
+    usageRepository,
+    clientFactory: () => makeClient(async () => { generated += 1; return (async function* () { yield { text: "must not run" }; })(); })
+  });
+
+  const result = await service.replyToMessage({ message: "find blue shirt", user: null });
+  const status = await service.getStatus();
+
+  assert.equal(result.aiUsed, false);
+  assert.equal(generated, 0);
+  assert.equal(status.requestedEnabled, false);
+  assert.equal(status.diagnostics.lastExecution.reason, "runtime_disabled");
+  assert.doesNotMatch(JSON.stringify(status), /test-key|must not run|find blue shirt/);
+});
+
+test("quota denials remain fail-closed and expose only a safe diagnostic code", async () => {
+  const usageRepository = makeUsageRepository();
+  usageRepository.reserveRequest = async () => ({ allowed: false, reason: "minute_request_limit" });
+  let generated = 0;
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    apiKey: "test-key",
+    enabled: true,
+    freeTierConfirmed: true,
+    usageRepository,
+    clientFactory: () => makeClient(async () => { generated += 1; return (async function* () { yield { text: "must not run" }; })(); })
+  });
+
+  const result = await service.replyToMessage({ message: "find blue shirt", user: null });
+  const status = await service.getStatus();
+
+  assert.equal(result.aiUsed, false);
+  assert.equal(generated, 0);
+  assert.equal(status.diagnostics.lastExecution.reason, "quota_limit_reached");
+  assert.equal(status.diagnostics.lastExecution.errorCode, "minute_request_limit");
+  assert.doesNotMatch(JSON.stringify(status), /test-key|must not run|find blue shirt/);
+});
+
+test("provider diagnostics redact unrecognized error codes", async () => {
+  const service = new GeminiChatbotService({
+    fallbackService: makeFallback(),
+    apiKey: "test-key",
+    enabled: true,
+    freeTierConfirmed: true,
+    primaryModel: "gemini-3.5-flash-lite",
+    fallbackModel: "gemini-3.5-flash-lite",
+    usageRepository: makeUsageRepository(),
+    clientFactory: () => makeClient(async () => {
+      const error = new Error("provider failure");
+      error.code = "secret-shaped-provider-detail";
+      throw error;
+    })
+  });
+
+  const result = await service.replyToMessage({ message: "find blue shirt", user: null });
+  const status = await service.getStatus();
+
+  assert.equal(result.aiUsed, false);
+  assert.equal(status.diagnostics.lastExecution.errorCode, "provider_error");
+  assert.doesNotMatch(JSON.stringify(status), /test-key|secret-shaped-provider-detail|provider failure|find blue shirt/);
 });
 
 test("redacts emails, phones, order references and addresses", () => {

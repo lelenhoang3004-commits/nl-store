@@ -44,3 +44,20 @@ test("a follow-up color change uses the newly requested category", () => {
   assert.deepEqual(context.groups.map((group) => group.key), ["top"]);
   assert.equal(context.color, "trang");
 });
+
+test("does not parse size/category from premium product wording or the N&L brand", () => {
+  const context = extractShoppingContext("\u00C1o hoodie cao c\u1EA5p c\u1EE7a N&L Store, size ch\u1EC9 khi catalog c\u00F3 th\u00F4ng tin size");
+
+  assert.deepEqual(context.groups.map((group) => group.key), ["outerwear"]);
+  assert.equal(context.size, "");
+  assert.equal(context.asksSize, true);
+  assert.deepEqual(detectProductGroups("cap").map((group) => group.key), ["hat"]);
+  assert.deepEqual(detectProductGroups("baseball cap").map((group) => group.key), ["hat"]);
+});
+
+test("parses one-letter sizes only when explicitly labelled", () => {
+  assert.equal(extractShoppingContext("ao hoodie size M").size, "m");
+  assert.equal(extractShoppingContext("ao hoodie size S").size, "s");
+  assert.equal(extractShoppingContext("ao hoodie size L").size, "l");
+  assert.equal(extractShoppingContext("N&L Store").size, "");
+});
