@@ -175,10 +175,12 @@ export class AdminOrderService extends BaseService {
       const normalizedPaymentStatus = String(order.paymentStatus || "").trim().toLowerCase();
       const payments = await this.repository.findPaymentByOrderId(orderId, connection);
       const hasSuccessfulPayment = payments.some((payment) => ["paid", "success", "completed", "succeeded"].includes(String(payment.status || "").trim().toLowerCase()));
+      const storeCreditAppliedAmount = Number(order.storeCreditAppliedAmount || 0);
+      const externallyPaidAmount = Math.max(0, Number(order.paidAmount || 0) - storeCreditAppliedAmount);
       const paidEntirelyWithStoreCredit = String(order.paymentMethod || "").toLowerCase() === "store_credit"
-        && Number(order.storeCreditAppliedAmount || 0) >= Number(order.grandTotal || 0) - 0.009;
+        && storeCreditAppliedAmount >= Number(order.grandTotal || 0) - 0.009;
       if (!paidEntirelyWithStoreCredit && (["paid", "success", "completed", "succeeded"].includes(normalizedPaymentStatus)
-        || Number(order.paidAmount || 0) > 0
+        || externallyPaidAmount > 0.009
         || hasSuccessfulPayment)) {
         throw new AppError("Paid orders must use the refund flow before cancellation.", 409, "ORDER_PAID_CANNOT_BE_CANCELLED");
       }

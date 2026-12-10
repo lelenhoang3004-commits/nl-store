@@ -13,7 +13,7 @@ export class StoreCreditRepository {
       ["customer_store_credit_wallets", "customer_store_credit_ledger"],
       connection
     );
-    const tableNames = new Set(rows.map((row) => String(row.table_name).toLowerCase()));
+    const tableNames = new Set(rows.map((row) => String(row.table_name ?? row.TABLE_NAME).toLowerCase()));
     if (!tableNames.has("customer_store_credit_wallets") || !tableNames.has("customer_store_credit_ledger")) return false;
 
     return hasDatabaseColumn(

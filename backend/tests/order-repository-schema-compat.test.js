@@ -137,3 +137,20 @@ test("wallet checkout readiness requires its tables and the order settlement col
   includeColumn = true;
   assert.equal(await repository.isSchemaAvailable(connection), true);
 });
+
+test("wallet checkout readiness handles MySQL uppercase information_schema metadata", async () => {
+  const repository = new StoreCreditRepository();
+  const connection = {
+    async execute(sql) {
+      if (sql.includes("information_schema.tables")) {
+        return [[
+          { TABLE_NAME: "customer_store_credit_wallets" },
+          { TABLE_NAME: "customer_store_credit_ledger" }
+        ], []];
+      }
+      return [[{ exists: 1 }], []];
+    }
+  };
+
+  assert.equal(await repository.isSchemaAvailable(connection), true);
+});

@@ -34,3 +34,14 @@ test("review schema health requires a nullable rating and an independent review 
     { column_name: "rating", is_nullable: "NO" }
   ]), ["product_reviews.rating (must be nullable)", "product_reviews.review_status"]);
 });
+
+test("review schema health handles MySQL information_schema's uppercase metadata names", () => {
+  assert.deepEqual(findMissingProductRatingColumns([
+    { COLUMN_NAME: "rating_average", IS_NULLABLE: "YES" },
+    { COLUMN_NAME: "rating_count", IS_NULLABLE: "NO" }
+  ]), []);
+  assert.deepEqual(findMissingSplitReviewColumns([
+    { COLUMN_NAME: "rating", IS_NULLABLE: "YES" },
+    { COLUMN_NAME: "review_status", IS_NULLABLE: "NO" }
+  ]), []);
+});

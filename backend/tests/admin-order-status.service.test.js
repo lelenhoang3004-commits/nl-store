@@ -4,7 +4,7 @@ import { AdminOrderService } from "../services/admin-order.service.js";
 
 function createService(initialStatus = "pending", options = {}) {
   const state = {
-    order: { id: 10, orderCode: "NL0010", status: initialStatus, paymentStatus: options.paymentStatus || "unpaid", paymentMethod: "cod", grandTotal: 125000, customerId: 17, shippingAddress: { wardCode: "26732", provinceCode: "79" }, paidAmount: options.paidAmount || 0, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
+    order: { id: 10, orderCode: "NL0010", status: initialStatus, paymentStatus: options.paymentStatus || "unpaid", paymentMethod: options.paymentMethod || "cod", grandTotal: 125000, customerId: 17, shippingAddress: { wardCode: "26732", provinceCode: "79" }, paidAmount: options.paidAmount || 0, storeCreditAppliedAmount: options.storeCreditAppliedAmount || 0, toJSON() { return { id: this.id, orderCode: this.orderCode, status: this.status }; } },
     histories: [],
     events: [],
     failOnStatus: options.failOnStatus || null
@@ -12,7 +12,7 @@ function createService(initialStatus = "pending", options = {}) {
   const repository = {
     async findById() { return state.order; },
     async findItemsByOrderId() { return []; },
-    async findPaymentByOrderId() { return []; },
+    async findPaymentByOrderId() { return options.payments || []; },
     async findHistoriesByOrderId() { return state.histories.map((item, index) => ({ ...item, id: index + 1, toJSON() { return this; } })); },
     async updateStatus(orderId, status) {
       if (status === state.failOnStatus) throw new Error(`failed at ${status}`);
@@ -35,7 +35,7 @@ function createService(initialStatus = "pending", options = {}) {
     }
   };
   const notifications = { notifyAdmin: async () => {} };
-  return { service: new AdminOrderService(repository, notifications, transactionRunner, null, options.shippingRepository || null), state };
+  return { service: new AdminOrderService(repository, notifications, transactionRunner, null, options.shippingRepository || null, null, null, options.storeCreditRepository || null), state };
 }
 
 test("admin confirmation automatically assigns a ward shipper and sets a 2-to-4 business-day estimate", async () => {
@@ -120,6 +120,38 @@ test("admin cancellation rejects paid orders and leaves their state unchanged", 
   await assert.rejects(service.cancelOrder(10, "cancel", { id: 7 }), (error) => error.code === "ORDER_PAID_CANNOT_BE_CANCELLED");
   assert.equal(state.order.status, "pending");
   assert.deepEqual(state.events, []);
+});
+
+test("admin cancellation restores partial Store Credit on an unpaid COD order", async () => {
+  const creditCalls = [];
+  const storeCreditRepository = { async applyDelta(args) { creditCalls.push(args); } };
+  const { service, state } = createService("pending", {
+    paymentMethod: "cod", paymentStatus: "unpaid", paidAmount: 50000,
+    storeCreditAppliedAmount: 50000, storeCreditRepository
+  });
+
+  const detail = await service.cancelOrder(10, "QA cancellation", { id: 7 });
+
+  assert.equal(detail.order.status, "cancelled");
+  assert.equal(creditCalls.length, 1);
+  assert.equal(creditCalls[0].amountDelta, 50000);
+  assert.equal(creditCalls[0].idempotencyKey, "order:10:store-credit-reversal");
+  assert.equal(state.order.status, "cancelled");
+});
+
+test("admin cancellation still rejects partial Store Credit orders with external payment", async () => {
+  const creditCalls = [];
+  const { service, state } = createService("pending", {
+    paymentMethod: "cod", paymentStatus: "paid", paidAmount: 75000,
+    storeCreditAppliedAmount: 50000,
+    payments: [{ status: "paid" }],
+    storeCreditRepository: { async applyDelta(args) { creditCalls.push(args); } }
+  });
+
+  await assert.rejects(service.cancelOrder(10, "cancel", { id: 7 }), (error) => error.code === "ORDER_PAID_CANNOT_BE_CANCELLED");
+  assert.equal(state.order.status, "pending");
+  assert.deepEqual(state.events, []);
+  assert.deepEqual(creditCalls, []);
 });
 
 test("admin cancellation rolls back when inventory cannot be restored", async () => {

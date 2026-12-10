@@ -84,7 +84,7 @@ export class DatabaseClient {
 
       const [ratingColumns] = await withTimeout(
         this.getPool().execute(
-          `SELECT LOWER(column_name) AS column_name, is_nullable FROM information_schema.columns
+          `SELECT LOWER(column_name) AS column_name, LOWER(is_nullable) AS is_nullable FROM information_schema.columns
            WHERE table_schema = ? AND table_name = 'products' AND column_name IN ('rating_average', 'rating_count')`,
           [this.config.database]
         ),
@@ -103,7 +103,7 @@ export class DatabaseClient {
 
       const [reviewColumns] = await withTimeout(
         this.getPool().execute(
-          `SELECT LOWER(column_name) AS column_name, is_nullable FROM information_schema.columns
+          `SELECT LOWER(column_name) AS column_name, LOWER(is_nullable) AS is_nullable FROM information_schema.columns
            WHERE table_schema = ? AND table_name = 'product_reviews' AND column_name IN ('rating', 'review_status')`,
           [this.config.database]
         ),
@@ -191,7 +191,10 @@ export function findMissingRequiredTables(rows, requiredTables = getRequiredSche
 }
 
 export function findMissingProductRatingColumns(rows) {
-  const columns = new Map(rows.map((row) => [String(row.column_name).toLowerCase(), String(row.is_nullable || "NO").toUpperCase()]));
+  const columns = new Map(rows.map((row) => [
+    String(row.column_name ?? row.COLUMN_NAME).toLowerCase(),
+    String(row.is_nullable ?? row.IS_NULLABLE ?? "NO").toUpperCase()
+  ]));
   const missing = [];
   if (!columns.has("rating_average")) missing.push("products.rating_average");
   else if (columns.get("rating_average") !== "YES") missing.push("products.rating_average (must be nullable)");
@@ -200,7 +203,10 @@ export function findMissingProductRatingColumns(rows) {
 }
 
 export function findMissingSplitReviewColumns(rows) {
-  const columns = new Map(rows.map((row) => [String(row.column_name).toLowerCase(), String(row.is_nullable || "NO").toUpperCase()]));
+  const columns = new Map(rows.map((row) => [
+    String(row.column_name ?? row.COLUMN_NAME).toLowerCase(),
+    String(row.is_nullable ?? row.IS_NULLABLE ?? "NO").toUpperCase()
+  ]));
   const missing = [];
   if (!columns.has("rating")) missing.push("product_reviews.rating");
   else if (columns.get("rating") !== "YES") missing.push("product_reviews.rating (must be nullable)");

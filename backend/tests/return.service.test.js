@@ -199,6 +199,84 @@ test("replaying an assigned exchange delivery cannot create another order or dec
   assert.equal(harness.getEnsureExchangeOrderCalls(), 1);
 });
 
+function createStoreCreditSurplusHarness({ failSurplusStatusUpdate = false } = {}) {
+  const state = {
+    balance: 0,
+    ledger: new Map(),
+    requestStatus: "exchange_delivery_in_progress",
+    surplusStatus: "pending",
+    taskStatus: "picked_up",
+    childOrderStatus: "shipping",
+    events: []
+  };
+  const request = {
+    id: 4, order_id: 31, request_type: "exchange", status: "exchange_delivery_in_progress",
+    request_code: "RT-31", customer_id: 17, exchange_order_id: 91,
+    exchange_surplus_amount: 75000, exchange_surplus_method: "store_credit"
+  };
+  const task = { id: 12, task_type: "exchange_delivery", status: "picked_up", shipper_id: 8, proof_image_url: "local-qa://proof" };
+  const connection = { async execute() { return [[{ request_id: 4 }], []]; } };
+  const repository = {
+    async getTaskRequestId() { return 4; },
+    async lockRequest() { request.status = state.requestStatus; return request; },
+    async lockTask() { task.status = state.taskStatus; return task; },
+    async updateTask(_id, status) { state.taskStatus = status; task.status = status; },
+    async insertTaskEvent(event) { state.events.push(`task:${event.type}`); },
+    async updateExchangeChildOrderStatus(_id, status) { state.childOrderStatus = status; },
+    async updateRequestStatus(_id, _from, status) { state.requestStatus = status; request.status = status; },
+    async recordEvent(event) { state.events.push(event.type); },
+    async updateExchangeSurplusStatus(_id, status) {
+      state.surplusStatus = status;
+      if (failSurplusStatusUpdate) throw new Error("surplus status write failed");
+    }
+  };
+  const transactionRunner = async (callback) => {
+    const snapshot = structuredClone(state);
+    try { return await callback(connection); }
+    catch (error) { Object.assign(state, snapshot); request.status = snapshot.requestStatus; task.status = snapshot.taskStatus; throw error; }
+  };
+  const storeCreditRepository = {
+    async applyDelta(args) {
+      if (!state.ledger.has(args.idempotencyKey)) {
+        state.balance += Number(args.amountDelta);
+        state.ledger.set(args.idempotencyKey, { ...args });
+      }
+    }
+  };
+  const service = new ReturnService(repository, {}, {}, transactionRunner);
+  service.storeCreditRepository = storeCreditRepository;
+  return { service, state };
+}
+
+test("exchange surplus is credited to Store Credit once and cannot be repeated", async () => {
+  const harness = createStoreCreditSurplusHarness();
+  const result = await harness.service.updateShipperTask(12, { status: "delivered" }, { id: 8, role: "SHIPPER" });
+
+  assert.equal(result.status, "delivered");
+  assert.equal(harness.state.balance, 75000);
+  assert.equal(harness.state.ledger.size, 1);
+  assert.equal(harness.state.ledger.get("exchange-surplus:4:store-credit").amountDelta, 75000);
+  assert.equal(harness.state.surplusStatus, "credited");
+
+  await assert.rejects(harness.service.updateShipperTask(12, { status: "delivered" }, { id: 8, role: "SHIPPER" }), (error) => error.code === "RETURN_TASK_TRANSITION_INVALID");
+  assert.equal(harness.state.balance, 75000);
+  assert.equal(harness.state.ledger.size, 1);
+});
+
+test("Store Credit exchange surplus and delivery state roll back together on failure", async () => {
+  const harness = createStoreCreditSurplusHarness({ failSurplusStatusUpdate: true });
+
+  await assert.rejects(harness.service.updateShipperTask(12, { status: "delivered" }, { id: 8, role: "SHIPPER" }), /surplus status write failed/);
+
+  assert.equal(harness.state.balance, 0);
+  assert.equal(harness.state.ledger.size, 0);
+  assert.equal(harness.state.surplusStatus, "pending");
+  assert.equal(harness.state.requestStatus, "exchange_delivery_in_progress");
+  assert.equal(harness.state.taskStatus, "picked_up");
+  assert.equal(harness.state.childOrderStatus, "shipping");
+  assert.deepEqual(harness.state.events, []);
+});
+
 function createRefundCompletionHarness({ paidAmount = 1000, refunds, requests, failPaymentUpdate = false } = {}) {
   const refundRows = new Map(refunds.map((refund) => [refund.id, { method: "bank_transfer", ...refund }]));
   const requestRows = new Map(requests.map((request) => [request.id, {
