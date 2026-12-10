@@ -146,46 +146,16 @@ export class AuthService extends BaseService {
     return this.issueTokenPair(user, true);
   }
 
-  async sendPhoneOtp(rawPhone) {
-    const phone = normalizePhone(rawPhone);
-    const latest = await this.repository.getLatestOtp(phone);
-    if (latest) {
-      const elapsed = Number(latest.seconds_since_created || 0);
-      if (elapsed < appConfig.otpResendCooldownSeconds) {
-        throw new AppError(`Vui lòng chờ ${appConfig.otpResendCooldownSeconds - elapsed} giây trước khi gửi lại.`, 429, "OTP_RESEND_COOLDOWN");
-      }
-    }
-    const otp = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-    const otpHash = await hashPassword(otp);
-    const expiresAt = new Date(Date.now() + appConfig.otpExpiresInSeconds * 1000);
-    await this.repository.saveOtp(phone, otpHash, expiresAt);
-    const user = await this.repository.findByPhone(phone);
-    return { phone, expiresIn: appConfig.otpExpiresInSeconds, resendAfter: appConfig.otpResendCooldownSeconds, requiresPassword: !user?.passwordHash };
+  async sendPhoneOtp() {
+    // No SMS delivery adapter is configured. Fail before touching phone_otps so
+    // the API never claims a code was sent when the customer cannot receive it.
+    throw new AppError("Đăng nhập bằng OTP điện thoại hiện chưa khả dụng.", 503, "PHONE_OTP_UNAVAILABLE");
   }
 
-  async verifyPhoneOtp({ phone: rawPhone, otp, password }) {
-    const phone = normalizePhone(rawPhone);
-    const record = await this.repository.getLatestOtp(phone);
-    if (!record || record.consumed_at || new Date(record.expires_at).getTime() <= Date.now()) {
-      throw new AppError("Mã OTP không tồn tại hoặc đã hết hạn.", 422, "OTP_EXPIRED");
-    }
-    if (Number(record.attempts || 0) >= 5) {
-      throw new AppError("Bạn đã nhập sai OTP quá nhiều lần. Vui lòng gửi mã mới.", 429, "OTP_TOO_MANY_ATTEMPTS");
-    }
-    if (!await comparePassword(String(otp), record.otp_hash)) {
-      await this.repository.incrementOtpAttempts(record.id);
-      throw new AppError("Mã OTP không đúng.", 422, "OTP_INVALID");
-    }
-    const existingUser = await this.repository.findByPhone(phone);
-    if (existingUser && String(existingUser.role || "").toUpperCase() !== AUTH_ROLES.CUSTOMER) {
-      throw new AppError("Xác thực số điện thoại này cần dùng cổng đăng nhập phù hợp với vai trò tài khoản.", 403, "CUSTOMER_LOGIN_REQUIRED");
-    }
-    await this.repository.consumeOtp(record.id);
-    const passwordHash = password ? await hashPassword(password) : null;
-    const user = existingUser
-      ? await this.repository.verifyPhoneAndSetPassword(existingUser.id, passwordHash)
-      : await this.repository.createPhoneUser(phone, passwordHash);
-    return this.issueTokenPair(user, true);
+  async verifyPhoneOtp() {
+    // Reject legacy or guessed codes too; a valid OTP must never issue a
+    // session while the SMS delivery feature is disabled.
+    throw new AppError("Đăng nhập bằng OTP điện thoại hiện chưa khả dụng.", 503, "PHONE_OTP_UNAVAILABLE");
   }
 
 

@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AuthService } from "../services/auth.service.js";
-import { appConfig } from "../config/app.config.js";
 import { UserService } from "../services/user.service.js";
-import { hashPassword } from "../utils/password.util.js";
 import { validateRegisterRequest } from "../validators/auth.validator.js";
 
 function registrationHarness({ existingUser = null } = {}) {
@@ -97,91 +95,73 @@ test("registration validator rejects malformed signup data before service execut
   assert.ok(result.errors.some((error) => error.field === "confirmPassword"));
 });
 
-test("valid phone OTP is consumed once and creates only a Customer account", async () => {
+function createDisabledPhoneOtpService() {
   const calls = [];
-  const service = new AuthService({
-    async getLatestOtp() { return { id: 5, otp_hash: await hashPassword("123456"), expires_at: new Date(Date.now() + 60_000), attempts: 0 }; },
-    async findByPhone() { return null; },
-    async consumeOtp(id) { calls.push(["consume", id]); },
-    async createPhoneUser(phone, passwordHash) {
-      calls.push(["create", phone, Boolean(passwordHash)]);
-      return { id: 18, role: "CUSTOMER" };
+  const repository = new Proxy({}, {
+    get(_target, method) {
+      return async (...args) => { calls.push({ method, args }); };
     }
-  }, {}, {}, async () => {}, {});
-  service.issueTokenPair = async (user) => ({ user });
+  });
+  const service = new AuthService(repository, {}, {}, async () => {}, {});
+  return { service, calls };
+}
 
-  const result = await service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" });
+test("a valid legacy phone OTP cannot create a Customer session while delivery is unavailable", async () => {
+  const { service, calls } = createDisabledPhoneOtpService();
+  service.issueTokenPair = async () => { calls.push({ method: "issueTokenPair" }); };
 
-  assert.equal(result.user.role, "CUSTOMER");
-  assert.deepEqual(calls, [["consume", 5], ["create", "0901234567", true]]);
-});
-
-test("invalid phone OTP increments attempts without consuming the OTP or creating a user", async () => {
-  const calls = [];
-  const service = new AuthService({
-    async getLatestOtp() { return { id: 6, otp_hash: await hashPassword("123456"), expires_at: new Date(Date.now() + 60_000), attempts: 0 }; },
-    async incrementOtpAttempts(id) { calls.push(["attempt", id]); },
-    async findByPhone() { return null; },
-    async consumeOtp() { calls.push(["consume"]); },
-    async createPhoneUser() { calls.push(["create"]); }
-  }, {}, {}, async () => {}, {});
-
-  await assert.rejects(service.verifyPhoneOtp({ phone: "0901234567", otp: "000000" }), (error) => error.code === "OTP_INVALID");
-  assert.deepEqual(calls, [["attempt", 6]]);
-});
-
-test("phone OTP resend observes the cooldown and stores only a hashed, expiring code", async () => {
-  const saves = [];
-  const state = { latest: { id: 4, seconds_since_created: 0 } };
-  const service = new AuthService({
-    async getLatestOtp() { return state.latest; },
-    async saveOtp(phone, hash, expiresAt) {
-      saves.push({ phone, hash, expiresAt });
-      state.latest = { id: 5, seconds_since_created: 0 };
-    },
-    async findByPhone() { return null; }
-  }, {}, {}, async () => {}, {});
-
-  await assert.rejects(service.sendPhoneOtp("0901234567"), (error) => error.code === "OTP_RESEND_COOLDOWN");
-  assert.equal(saves.length, 0);
-
-  state.latest.seconds_since_created = appConfig.otpResendCooldownSeconds;
-  const before = Date.now();
-  const result = await service.sendPhoneOtp("0901234567");
-  assert.equal(saves.length, 1);
-  assert.match(saves[0].hash, /^\$2[aby]\$/);
-  assert.ok(saves[0].expiresAt.getTime() > before);
-  assert.ok(saves[0].expiresAt.getTime() <= before + appConfig.otpExpiresInSeconds * 1000 + 1000);
-  assert.equal("otp" in result, false);
-
-  await assert.rejects(service.sendPhoneOtp("0901234567"), (error) => error.code === "OTP_RESEND_COOLDOWN");
-  assert.equal(saves.length, 1);
-});
-
-test("expired phone OTP cannot create or update an account", async () => {
-  const calls = [];
-  const service = new AuthService({
-    async getLatestOtp() { return { id: 8, otp_hash: await hashPassword("123456"), expires_at: new Date(Date.now() - 1000), attempts: 0 }; },
-    async consumeOtp() { calls.push("consume"); },
-    async createPhoneUser() { calls.push("create"); }
-  }, {}, {}, async () => {}, {});
-
-  await assert.rejects(service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }), (error) => error.code === "OTP_EXPIRED");
+  await assert.rejects(
+    service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
   assert.deepEqual(calls, []);
 });
 
-test("a consumed phone OTP cannot be replayed", async () => {
-  let consumedAt = null;
+test("phone OTP verification rejects before querying or mutating state when disabled", async () => {
+  const { service, calls } = createDisabledPhoneOtpService();
+
+  await assert.rejects(
+    service.verifyPhoneOtp({ phone: "0901234567", otp: "000000" }),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("phone OTP send fails before reading or storing a code when SMS delivery is unavailable", async () => {
   const calls = [];
   const service = new AuthService({
-    async getLatestOtp() { return { id: 9, otp_hash: await hashPassword("123456"), expires_at: new Date(Date.now() + 60_000), consumed_at: consumedAt, attempts: 0 }; },
-    async consumeOtp(id) { calls.push(["consume", id]); consumedAt = new Date(); },
-    async findByPhone() { return null; },
-    async createPhoneUser(phone) { calls.push(["create", phone]); return { id: 19, role: "CUSTOMER" }; }
+    async getLatestOtp() { calls.push("read-latest"); return null; },
+    async saveOtp() { calls.push("save-otp"); },
+    async findByPhone() { calls.push("find-user"); return null; }
   }, {}, {}, async () => {}, {});
-  service.issueTokenPair = async (user) => ({ user });
 
-  await service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" });
-  await assert.rejects(service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }), (error) => error.code === "OTP_EXPIRED");
-  assert.deepEqual(calls, [["consume", 9], ["create", "0901234567"]]);
+  await assert.rejects(
+    service.sendPhoneOtp("0901234567"),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
+  assert.deepEqual(calls, [], "unavailable SMS must not read, create, or store OTP state");
+});
+
+test("legacy phone OTP cannot create or update an account while delivery is unavailable", async () => {
+  const { service, calls } = createDisabledPhoneOtpService();
+
+  await assert.rejects(
+    service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("replayed phone OTP attempts cannot issue a session while delivery is unavailable", async () => {
+  const { service, calls } = createDisabledPhoneOtpService();
+
+  await assert.rejects(
+    service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
+  await assert.rejects(
+    service.verifyPhoneOtp({ phone: "0901234567", otp: "123456", password: "NandL-QA-2026!" }),
+    (error) => error.statusCode === 503 && error.code === "PHONE_OTP_UNAVAILABLE"
+  );
+  assert.deepEqual(calls, []);
 });

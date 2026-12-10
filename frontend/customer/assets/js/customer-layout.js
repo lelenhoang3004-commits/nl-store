@@ -1103,7 +1103,10 @@ function renderRoute() {
 
     if (route === 'phone-login') {
       currentRoute = route;
-      renderPhoneLoginPage();
+      layoutState.main.innerHTML = renderPageShell(
+        "Đăng nhập bằng OTP điện thoại hiện chưa khả dụng",
+        '<p>Hãy đăng nhập bằng email hoặc số điện thoại và mật khẩu.</p><p><a href="#login">Quay lại đăng nhập</a></p>'
+      );
       return;
     }
 
@@ -1996,7 +1999,7 @@ function renderLoginPage() {
         <label class="auth-field"><span>Mật khẩu</span><div class="auth-input-shell"><i class="fa-solid fa-lock" aria-hidden="true"></i><input type="password" name="password" required autocomplete="current-password" placeholder="Nhập mật khẩu"></div><small data-field-error="password"></small></label>
         <div class="auth-row"><label class="auth-check"><input type="checkbox" name="remember" checked><span>Ghi nhớ đăng nhập</span></label><a href="#forgot-password">Quên mật khẩu?</a></div>
         <button class="customer-button auth-primary" type="submit"><span>Đăng nhập</span></button>
-        ${renderSocialButtons("tiếp tục", { includePhone: true })}
+        ${renderSocialButtons("tiếp tục")}
         <p class="auth-switch">Chưa có tài khoản? <a href="#register">Đăng ký</a></p>
       </form>
     </div>

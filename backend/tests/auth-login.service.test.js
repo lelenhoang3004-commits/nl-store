@@ -64,6 +64,31 @@ test("login rejects an incorrect password with a generic credentials error", asy
   await assert.rejects(service.login({ email: "qa@example.test", password: "wrong" }), (error) => error.code === "INVALID_CREDENTIALS");
 });
 
+test("customer can still log in with phone number and password while phone OTP is unavailable", async () => {
+  const password = "QA-Phone-Password-123!";
+  const passwordHash = await hashPassword(password);
+  const user = {
+    id: 43,
+    role: "CUSTOMER",
+    permissions: [],
+    status: "active",
+    passwordHash: true,
+    password_hash: passwordHash,
+    isActive: () => true,
+    toSafeJSON() { return { id: this.id, role: this.role }; }
+  };
+  let lookedUpIdentifier = null;
+  const service = new AuthService({
+    async findByLogin(identifier) { lookedUpIdentifier = identifier; return user; },
+    async saveRefreshToken() { return true; }
+  }, {}, {}, async () => {});
+
+  const result = await service.login({ identifier: "0901234567", password }, "customer");
+  assert.equal(lookedUpIdentifier, "0901234567");
+  assert.equal(result.user.role, "CUSTOMER");
+  assert.ok(result.accessToken);
+});
+
 test("login rejects cross-portal roles before issuing a session", async () => {
   const passwordHash = await hashPassword("QA-Login-Password-123!");
   const user = { id: 2, role: "ADMIN", permissions: [], status: "active", passwordHash: true, password_hash: passwordHash, isActive: () => true };
