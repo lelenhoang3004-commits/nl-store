@@ -22,6 +22,7 @@ const privateConfig = {
   r2PrivateAccessKeyId: "private-test-key",
   r2PrivateSecretAccessKey: "private-test-secret",
   r2PrivateBucketName: "nl-private-test",
+  privateMediaWritesEnabled: true,
   r2Endpoint: "https://r2.example.invalid",
   r2PublicUrl: "https://cdn.example.invalid",
   r2Region: "auto",
@@ -74,9 +75,112 @@ test("review, return, support, and shipping upload helpers never send private me
   }
 });
 
+test("private media writes are disabled by default and fail closed across all private upload categories", async () => {
+  let privateWrites = 0;
+  let publicWrites = 0;
+  const config = { ...privateConfig, privateMediaWritesEnabled: false };
+  const service = new UploadService({
+    config,
+    privateS3Client: { send: async () => { privateWrites += 1; return {}; } },
+    s3Client: { send: async () => { publicWrites += 1; return {}; } }
+  });
+  const image = { originalname: "synthetic.png", mimetype: "image/png", buffer: Buffer.from("synthetic"), size: 9 };
+  const attempts = [
+    () => service.createReviewMediaPayload(image, "image", 42, customerA),
+    () => service.createReturnMediaPayload(image, "image", 42, customerA),
+    () => service.createSupportMediaPayload(image, 42, customerA),
+    () => service.createShippingMediaPayload(image, 7, shipper),
+    () => service.uploadPrivateR2Object("private/support/42/test.webp", Buffer.from("synthetic"), "image/webp")
+  ];
+
+  for (const attempt of attempts) {
+    await assert.rejects(attempt(), (error) => error.statusCode === 503 && error.code === "PRIVATE_MEDIA_WRITES_DISABLED");
+  }
+  assert.equal(privateWrites, 0);
+  assert.equal(publicWrites, 0);
+});
+
+test("a forward-fix can enable private writes in a new process without changing the public bucket path", async () => {
+  const privateWrites = [];
+  let publicWrites = 0;
+  const privateS3Client = { send: async (command) => { privateWrites.push(command); return {}; } };
+  const s3Client = { send: async () => { publicWrites += 1; return {}; } };
+  const disabled = new UploadService({
+    config: { ...privateConfig, privateMediaWritesEnabled: false }, privateS3Client, s3Client
+  });
+  await assert.rejects(
+    disabled.createSupportMediaPayload({ mimetype: "image/png", buffer: await tinyPng() }, 42, customerA),
+    (error) => error.code === "PRIVATE_MEDIA_WRITES_DISABLED"
+  );
+
+  // Render reads environment configuration at process startup, so a forward-fix is represented by a new service instance.
+  const enabled = new UploadService({
+    config: { ...privateConfig, privateMediaWritesEnabled: true }, privateS3Client, s3Client
+  });
+  const uploaded = await enabled.createSupportMediaPayload({ mimetype: "image/png", buffer: await tinyPng() }, 42, customerA);
+
+  assert.match(uploaded.objectKey, /^private\/support\/42\//);
+  assert.equal(privateWrites.length, 1);
+  assert.equal(privateWrites[0].input.Bucket, "nl-private-test");
+  assert.equal(publicWrites, 0);
+});
+
+test("disabling private writes preserves private-media reads for a compatible rollback release", async () => {
+  const object = Buffer.from("synthetic private evidence");
+  const privateReads = [];
+  const config = { ...privateConfig, privateMediaWritesEnabled: false };
+  const service = new UploadService({
+    config,
+    privateS3Client: { send: async (command) => {
+      privateReads.push(command);
+      return { Body: Readable.from(object), ContentType: "image/webp", ContentLength: object.length, $metadata: { httpStatusCode: 200 } };
+    } }
+  });
+  const token = service.createPrivateMediaUrl("private/returns/42/77777777-7777-4777-8777-777777777777.webp", { principal: customerA }).split("/").at(-1);
+  const result = await service.getPrivateMedia(token, null, customerA);
+
+  assert.equal(privateReads.length, 1);
+  assert.equal(privateReads[0].input.Bucket, "nl-private-test");
+  assert.equal(result.contentLength, object.length);
+  assert.equal(config.privateMediaWritesEnabled, false);
+});
+
+test("disabling private writes preserves capability reads for legacy public media references", async () => {
+  const publicReads = [];
+  const service = new UploadService({
+    config: { ...privateConfig, privateMediaWritesEnabled: false },
+    s3Client: { send: async (command) => {
+      publicReads.push(command);
+      return { Body: Readable.from("legacy synthetic"), ContentType: "image/webp", ContentLength: 16, $metadata: { httpStatusCode: 200 } };
+    } }
+  });
+  const token = service.createPrivateMediaUrl("products/reviews/legacy-777.webp", { allowLegacy: true, principal: customerA }).split("/").at(-1);
+  const result = await service.getPrivateMedia(token, null, customerA);
+
+  assert.equal(publicReads.length, 1);
+  assert.equal(publicReads[0].input.Bucket, "nl-public-test");
+  assert.equal(result.contentLength, 16);
+});
+
+test("private R2 write errors fail closed and never fall back to the public bucket", async () => {
+  const storageError = new Error("synthetic R2 failure");
+  let publicWrites = 0;
+  const service = new UploadService({
+    config: privateConfig,
+    privateS3Client: { send: async () => { throw storageError; } },
+    s3Client: { send: async () => { publicWrites += 1; return {}; } }
+  });
+
+  await assert.rejects(
+    service.createSupportMediaPayload({ mimetype: "image/png", buffer: await tinyPng() }, 42, customerA),
+    (error) => error === storageError
+  );
+  assert.equal(publicWrites, 0);
+});
+
 test("public product images stay in the configured public bucket with immutable public cache", async () => {
   const sent = [];
-  const service = new UploadService({ config: privateConfig, s3Client: { send: async (command) => { sent.push(command); return {}; } } });
+  const service = new UploadService({ config: { ...privateConfig, privateMediaWritesEnabled: false }, s3Client: { send: async (command) => { sent.push(command); return {}; } } });
   const buffer = await tinyPng();
   const image = await service.createUploadedImagePayload({ originalname: "catalog.png", mimetype: "image/png", buffer, size: buffer.length });
   assert.equal(image.url.startsWith("https://cdn.example.invalid/products/"), true);

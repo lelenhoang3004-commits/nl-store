@@ -68,6 +68,9 @@ export const appConfig = Object.freeze({
   r2PrivateAccessKeyId: process.env.R2_PRIVATE_ACCESS_KEY_ID || "",
   r2PrivateSecretAccessKey: process.env.R2_PRIVATE_SECRET_ACCESS_KEY || "",
   r2PrivateBucketName: process.env.R2_PRIVATE_BUCKET_NAME || "",
+  // Private media writes are opt-in so the backend can be deployed in a read-compatible,
+  // no-new-private-references phase before storage and rollback gates are cleared.
+  privateMediaWritesEnabled: process.env.PRIVATE_MEDIA_WRITES_ENABLED === "true",
   r2Endpoint: process.env.R2_ENDPOINT || "",
   r2PublicUrl: process.env.R2_PUBLIC_URL || "",
   r2Region: process.env.R2_REGION || "auto",

@@ -33,6 +33,7 @@ const config = {
   r2PrivateAccessKeyId: "private-test-key",
   r2PrivateSecretAccessKey: "private-test-secret",
   r2PrivateBucketName: "nl-store-private",
+  privateMediaWritesEnabled: true,
   r2Endpoint: "https://r2.example.invalid",
   r2PublicUrl: "https://cdn.example.invalid",
   r2Region: "auto",

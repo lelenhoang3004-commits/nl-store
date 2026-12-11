@@ -154,6 +154,9 @@ export class UploadService extends BaseService {
   }
 
   ensurePrivateStorageConfigured() {
+    if (this.config.privateMediaWritesEnabled !== true) {
+      throw new AppError("Private media uploads are temporarily unavailable.", 503, "PRIVATE_MEDIA_WRITES_DISABLED");
+    }
     if (!this.privateS3Client || !isPrivateR2Configured(this.config)) throw new AppError("Private media storage is not configured.", 503, "PRIVATE_MEDIA_STORAGE_NOT_CONFIGURED");
   }
 
