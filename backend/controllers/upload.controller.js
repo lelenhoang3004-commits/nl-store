@@ -5,6 +5,7 @@
 import { BaseController } from "./base.controller.js";
 import { UploadService } from "../services/upload.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
+import { createReadStream } from "node:fs";
 
 export class UploadController extends BaseController {
   constructor(service = new UploadService()) {
@@ -37,9 +38,23 @@ export class UploadController extends BaseController {
   preview = asyncHandler(async (request, response) => {
     const preview = await this.service.getPreview(request.params.folder, request.params.fileName);
 
+    response.set("Cache-Control", "private, no-store, max-age=0");
+    response.set("X-Content-Type-Options", "nosniff");
     return this.sendSuccess(response, {
       file: preview
     }, "File preview retrieved successfully.");
+  });
+
+  download = asyncHandler(async (request, response) => {
+    const file = await this.service.getLocalDownload(request.params.folder, request.params.fileName);
+    response.status(200).set({
+      "Content-Type": file.mimeType,
+      "Content-Length": String(file.size),
+      "Cache-Control": "private, no-store, max-age=0",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `attachment; filename="${request.params.fileName.replace(/["\\\\\r\n]/g, "_")}"`
+    });
+    createReadStream(file.filePath).on("error", (error) => response.destroy(error)).pipe(response);
   });
 
   delete = asyncHandler(async (request, response) => {

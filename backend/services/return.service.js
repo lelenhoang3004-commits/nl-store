@@ -75,7 +75,7 @@ export class ReturnService {
     return this.repository.listExchangeCatalog(search);
   }
 
-  async createRequest(customerIdValue, payload = {}, files = []) {
+  async createRequest(customerIdValue, payload = {}, files = [], principal = null) {
     const customerId = positiveId(customerIdValue);
     if (!customerId) throw invalid("Customer session is invalid.");
     const orderId = positiveId(payload.orderId);
@@ -92,7 +92,7 @@ export class ReturnService {
     const exchangePaymentMethod = normalizeExchangePaymentMethod(payload.exchangePaymentMethod);
     const exchangeSurplusMethod = normalizeExchangeSurplusMethod(payload.exchangeSurplusMethod);
     const exchangeSurplusDetails = normalizeExchangeSurplusDetails(payload.exchangeSurplusDetails);
-    const media = await this.uploadFiles(files, false);
+    const media = await this.uploadFiles(files, false, customerId, principal);
     let uploaded = media;
 
     try {
@@ -411,7 +411,7 @@ export class ReturnService {
     const note = String(payload.note || "").trim().slice(0, 500);
     if (!refundId || reference.length < 4 || reference.length > 120) throw invalid("Enter a valid external transaction reference.");
     if (!proofFile) throw new AppError("Upload a payment confirmation image before marking the refund complete.", 422, "RETURN_REFUND_PROOF_REQUIRED");
-    const uploaded = await this.uploadFiles([proofFile], true);
+    const uploaded = await this.uploadFiles([proofFile], true, actor.id, actor);
     try {
       const result = await this.transactionRunner(async (connection) => {
         // Lock the shared order before any refund/request row. This keeps all
@@ -563,7 +563,7 @@ export class ReturnService {
     const taskId = positiveId(taskIdValue);
     if (!taskId || !file) throw invalid("Return task proof image is required.");
     validateMediaFiles([file], true);
-    const uploaded = await this.uploadFiles([file], true);
+    const uploaded = await this.uploadFiles([file], true, shipper.id, shipper);
     try {
       await this.transactionRunner(async (connection) => {
         const requestId = await this.getTaskRequestId(taskId, connection);
@@ -682,11 +682,11 @@ export class ReturnService {
     return rows[0] ? Number(rows[0].request_id) : null;
   }
 
-  async uploadFiles(files, imagesOnly) {
+  async uploadFiles(files, imagesOnly, ownerId, principal) {
     validateMediaFiles(files, imagesOnly);
     const uploaded = [];
     try {
-      for (const file of files) uploaded.push(await this.uploadService.createReturnMediaPayload(file, classifyMedia(file)));
+      for (const file of files) uploaded.push(await this.uploadService.createReturnMediaPayload(file, classifyMedia(file), ownerId, principal));
       return uploaded;
     } catch (error) { await this.deleteUploaded(uploaded); throw error; }
   }

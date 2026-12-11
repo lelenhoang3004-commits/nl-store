@@ -175,7 +175,8 @@ export class ShippingService {
     const failureReason = String(payload.reason || "").trim();
     if (!["accepted", "picked_up", "in_transit", "delivered", "failed"].includes(nextStatus)) throw new AppError("Trạng thái giao hàng không hợp lệ.", 422, "INVALID_SHIPMENT_STATUS");
     if (nextStatus === "failed" && failureReason.length < 5) throw new AppError("Vui lòng nhập lý do giao thất bại.", 422, "SHIPMENT_FAILURE_REASON_REQUIRED");
-    const proofImageUrl = normalizeProofUrl(payload.proofImageUrl);
+    if (payload.proofImageUrl) throw new AppError("Upload delivery evidence through the assigned shipment proof endpoint.", 422, "PRIVATE_MEDIA_UPLOAD_REQUIRED");
+    const proofImageUrl = null;
     return this.transactionRunner(async (connection) => {
       const shipment = await this.lockShipmentOrderFirst(shipmentId, connection, shipper.id);
       if (!shipment || Number(shipment.shipper_id) !== Number(shipper.id)) throw new AppError("Chuyến giao không được phân công cho tài khoản này.", 404, "SHIPMENT_NOT_FOUND");
@@ -251,13 +252,18 @@ export class ShippingService {
     const existing = await this.repository.getShipperShipment(positiveId(shipmentId), shipper.id);
     if (!existing) throw new AppError("Chuyến giao không được phân công cho tài khoản này.", 404, "SHIPMENT_NOT_FOUND");
     if (!["picked_up", "in_transit", "delivered"].includes(existing.status)) throw new AppError("Chỉ tải ảnh cho chuyến đã nhận hàng.", 409, "DELIVERY_PROOF_STATUS_INVALID");
-    const uploaded = await this.uploadService.createUploadedImagePayload(file);
-    await this.transactionRunner(async (connection) => {
+    const uploaded = await this.uploadService.createShippingMediaPayload(file, shipper.id, shipper);
+    try {
+      await this.transactionRunner(async (connection) => {
       const shipment = await this.lockShipmentOrderFirst(shipmentId, connection, shipper.id);
       if (!shipment || Number(shipment.shipper_id) !== Number(shipper.id)) throw new AppError("Chuyến giao không được phân công cho tài khoản này.", 404, "SHIPMENT_NOT_FOUND");
       await this.repository.saveShipmentProof(shipment.id, uploaded.url, connection);
       await this.repository.recordEvent({ shipmentId: shipment.id, orderId: shipment.order_id, actorId: shipper.id, actorRole: "SHIPPER", type: "proof_uploaded", from: shipment.status, to: shipment.status, note: "Shipper tải ảnh xác nhận giao hàng.", metadata: { proofImageUrl: uploaded.url } }, connection);
-    });
+      });
+    } catch (error) {
+      try { await this.uploadService.deletePrivateMedia(uploaded.objectKey, "shipping"); } catch { /* Cleanup may be retried from storage inventory. */ }
+      throw error;
+    }
     return { proofImageUrl: uploaded.url };
   }
 
@@ -470,12 +476,6 @@ function normalizeShipperServiceAreas(value) {
     throw new AppError("Không cần chọn phường/xã riêng khi đã chọn toàn tỉnh/thành.", 422, "INVALID_SHIPPER_SERVICE_AREAS");
   }
   return areas;
-}
-function normalizeProofUrl(value) {
-  const url = String(value || "").trim();
-  if (!url) return null;
-  if (url.length > 1000 || !(url.startsWith("/uploads/") || /^https:\/\//i.test(url))) throw new AppError("Ảnh xác nhận phải là URL HTTPS hợp lệ.", 422, "INVALID_DELIVERY_PROOF_URL");
-  return url;
 }
 function searchTerm(value) { return String(value || "").trim().slice(0, 150); }
 function regionCode(value) { const code = String(value || "").trim(); return /^\d{1,16}$/.test(code) ? code : ""; }

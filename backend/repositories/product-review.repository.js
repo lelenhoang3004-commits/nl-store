@@ -22,7 +22,7 @@ export class ProductReviewRepository {
       execute("SELECT rating, COUNT(*) AS total FROM product_reviews WHERE product_id = ? AND status = 'published' AND rating BETWEEN 1 AND 5 GROUP BY rating", [productId]),
       execute(`SELECT COUNT(*) AS total FROM product_reviews r WHERE r.product_id = ? AND r.review_status = 'published' AND ${HAS_REVIEW}`, [productId]),
       execute(`SELECT COUNT(*) AS total FROM product_reviews r WHERE ${where}`, params),
-      execute(`SELECT r.id, r.order_detail_id, r.rating, r.comment, r.review_status, r.store_reply, r.store_reply_at, r.created_at, r.updated_at,
+      execute(`SELECT r.id, r.customer_id, r.order_detail_id, r.rating, r.comment, r.review_status, r.store_reply, r.store_reply_at, r.created_at, r.updated_at,
           u.full_name AS customer_name, u.avatar_url,
           od.size, od.color
         FROM product_reviews r JOIN users u ON u.id = r.customer_id
@@ -41,7 +41,7 @@ export class ProductReviewRepository {
         distribution
       },
       reviews: reviewRows.map((row) => ({
-        id: Number(row.id), orderDetailId: Number(row.order_detail_id), rating: row.rating == null ? null : Number(row.rating), comment: row.comment || "",
+        id: Number(row.id), customerId: Number(row.customer_id), orderDetailId: Number(row.order_detail_id), rating: row.rating == null ? null : Number(row.rating), comment: row.comment || "",
         customerName: row.customer_name || "Khách hàng", avatarUrl: row.avatar_url || null,
         size: row.size || null, color: row.color || null, createdAt: row.created_at, updatedAt: row.updated_at,
         storeReply: row.store_reply || null, storeReplyAt: row.store_reply_at || null, media: mediaByReview.get(String(row.id)) || []
@@ -178,7 +178,7 @@ export class ProductReviewRepository {
     const where = whereParts.join(" AND ");
     const [[counts], [rows]] = await Promise.all([
       execute(`SELECT COUNT(*) AS total FROM product_reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.customer_id WHERE ${where}`, params),
-      execute(`SELECT r.id, r.product_id, p.name AS product_name, r.order_id, r.order_detail_id, r.rating, r.comment, r.status AS rating_status, r.review_status, r.store_reply, r.created_at, r.store_reply_at, u.full_name AS customer_name, u.avatar_url, od.size, od.color
+      execute(`SELECT r.id, r.customer_id, r.product_id, p.name AS product_name, r.order_id, r.order_detail_id, r.rating, r.comment, r.status AS rating_status, r.review_status, r.store_reply, r.created_at, r.store_reply_at, u.full_name AS customer_name, u.avatar_url, od.size, od.color
         FROM product_reviews r JOIN products p ON p.id=r.product_id JOIN users u ON u.id=r.customer_id JOIN order_details od ON od.id=r.order_detail_id WHERE ${where}
         ORDER BY r.created_at DESC, r.id DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params)
     ]);
@@ -186,7 +186,7 @@ export class ProductReviewRepository {
     return {
       kind,
       reviews: rows.map((row) => ({
-        id: Number(row.id), productId: Number(row.product_id), productName: row.product_name, orderId: Number(row.order_id), orderDetailId: Number(row.order_detail_id),
+        id: Number(row.id), customerId: Number(row.customer_id), productId: Number(row.product_id), productName: row.product_name, orderId: Number(row.order_id), orderDetailId: Number(row.order_detail_id),
         rating: row.rating == null ? null : Number(row.rating), comment: row.comment || "", status: kind === "rating" ? row.rating_status : row.review_status,
         ratingStatus: row.rating_status, reviewStatus: row.review_status, storeReply: row.store_reply || null, createdAt: row.created_at, storeReplyAt: row.store_reply_at,
         customerName: row.customer_name, avatarUrl: row.avatar_url, size: row.size || null, color: row.color || null, media: mediaByReview.get(String(row.id)) || []
@@ -226,7 +226,7 @@ export class ProductReviewRepository {
   async loadMedia(ids) {
     const map = new Map(ids.map((id) => [String(id), []]));
     if (!ids.length) return map;
-    const [rows] = await execute(`SELECT id, review_id, media_type, url, mime_type, size_bytes, sort_order FROM product_review_media WHERE review_id IN (${ids.map(() => "?").join(",")}) ORDER BY sort_order, id`, ids);
+    const [rows] = await execute(`SELECT id, review_id, media_type, url, object_key, mime_type, size_bytes, sort_order FROM product_review_media WHERE review_id IN (${ids.map(() => "?").join(",")}) ORDER BY sort_order, id`, ids);
     for (const media of rows) map.get(String(media.review_id))?.push(mapMedia(media));
     return map;
   }
@@ -235,4 +235,4 @@ export class ProductReviewRepository {
 function boundedInt(value, min, max, fallback) { const n = Number.parseInt(value, 10); return Number.isInteger(n) && n >= min && n <= max ? n : fallback; }
 function normalizeReviewFilter(value) { return ["comment", "image", "video"].includes(value) ? value : "all"; }
 function dbBoolean(value) { return value === true || value === 1 || value === "1"; }
-function mapMedia(row) { return { id: Number(row.id), type: row.media_type, url: row.url, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes) }; }
+function mapMedia(row) { return { id: Number(row.id), type: row.media_type, url: row.url, objectKey: row.object_key || null, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes) }; }

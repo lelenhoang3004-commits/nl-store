@@ -200,8 +200,8 @@ export class ReturnRepository {
   }
 
   async listMedia(requestId, connection = null) {
-    const [rows] = await exec("SELECT id, media_type, url, mime_type, size_bytes, sort_order, created_at FROM return_request_media WHERE request_id = ? ORDER BY sort_order, id", [requestId], connection);
-    return rows.map((row) => ({ id: Number(row.id), mediaType: row.media_type, url: row.url, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), sortOrder: Number(row.sort_order), createdAt: row.created_at }));
+    const [rows] = await exec("SELECT id, media_type, url, object_key, mime_type, size_bytes, sort_order, created_at FROM return_request_media WHERE request_id = ? ORDER BY sort_order, id", [requestId], connection);
+    return rows.map((row) => ({ id: Number(row.id), mediaType: row.media_type, url: row.url, objectKey: row.object_key || null, mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), sortOrder: Number(row.sort_order), createdAt: row.created_at }));
   }
 
   async listEvents(requestId, connection = null) {
@@ -624,7 +624,7 @@ function mapTaskWithOrder(row) {
 }
 
 function mapRefund(row) {
-  return { id: Number(row.id), requestId: Number(row.request_id), amount: Number(row.amount || 0), method: row.method, status: row.status, transactionReference: row.transaction_reference || null, proofUrl: row.proof_url || null, note: row.note || null, preparedBy: row.prepared_by ? Number(row.prepared_by) : null, preparedByName: row.prepared_by_name || null, completedBy: row.completed_by ? Number(row.completed_by) : null, completedByName: row.completed_by_name || null, preparedAt: row.prepared_at, completedAt: row.completed_at };
+  return { id: Number(row.id), requestId: Number(row.request_id), amount: Number(row.amount || 0), method: row.method, status: row.status, transactionReference: row.transaction_reference || null, proofUrl: row.proof_url || null, proofObjectKey: row.proof_object_key || null, note: row.note || null, preparedBy: row.prepared_by ? Number(row.prepared_by) : null, preparedByName: row.prepared_by_name || null, completedBy: row.completed_by ? Number(row.completed_by) : null, completedByName: row.completed_by_name || null, preparedAt: row.prepared_at, completedAt: row.completed_at };
 }
 
 function parseJson(value) { if (!value) return null; if (typeof value === "object") return value; try { return JSON.parse(value); } catch { return null; } }

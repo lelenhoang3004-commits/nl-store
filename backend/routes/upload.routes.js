@@ -6,6 +6,7 @@ import { Router } from "express";
 import { AUTH_PERMISSIONS, AUTH_ROLES } from "../config/auth.config.js";
 import { UploadController } from "../controllers/upload.controller.js";
 import { authenticate } from "../middleware/authentication.middleware.js";
+import { authorizeRoles } from "../middleware/role.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
 import { uploadRateLimiter } from "../middleware/rate-limit.middleware.js";
 import { handleUploadError, upload, uploadImage, validateUploadedFiles, validateUploadedImages } from "../middleware/upload.middleware.js";
@@ -38,8 +39,9 @@ router.post(
   handleUploadError,
   uploadController.uploadImages
 );
-router.post("/files", authenticate, uploadRateLimiter, upload.single("file"), validateUploadedFiles, handleUploadError, uploadController.uploadFile);
-router.get("/preview/:folder/:fileName", authenticate, validateRequest(validateUploadParams), uploadController.preview);
-router.delete("/:folder/:fileName", authenticate, validateRequest(validateUploadParams), uploadController.delete);
+router.post("/files", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), uploadRateLimiter, upload.single("file"), validateUploadedFiles, handleUploadError, uploadController.uploadFile);
+router.get("/download/:folder/:fileName", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateUploadParams), uploadController.download);
+router.get("/preview/:folder/:fileName", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateUploadParams), uploadController.preview);
+router.delete("/:folder/:fileName", authenticate, authorizeRoles(AUTH_ROLES.ADMIN), validateRequest(validateUploadParams), uploadController.delete);
 
 export default router;

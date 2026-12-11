@@ -10,7 +10,7 @@ export class ReturnController extends BaseController {
   customerStoreCredit = asyncHandler(async (req, res) => this.sendSuccess(res, await this.service.customerStoreCredit(req.user.id), "Store credit loaded."));
   customerDetail = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.customerDetail(req.params.requestId, req.user.id) }, "Return request loaded."));
   catalog = asyncHandler(async (req, res) => this.sendSuccess(res, { items: await this.service.exchangeCatalog(req.query) }, "Exchange catalog loaded."));
-  create = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.createRequest(req.user.id, req.body, req.files || []) }, "Return request submitted.", 201));
+  create = asyncHandler(async (req, res) => this.sendSuccess(res, { request: await this.service.createRequest(req.user.id, req.body, req.files || [], req.user) }, "Return request submitted.", 201));
   dashboard = asyncHandler(async (req, res) => this.sendSuccess(res, { stats: await this.service.adminDashboard() }, "Return dashboard loaded."));
   adminShippers = asyncHandler(async (req, res) => this.sendSuccess(res, { items: await this.service.adminShippers(req.query) }, "Available shippers loaded."));
   adminList = asyncHandler(async (req, res) => {

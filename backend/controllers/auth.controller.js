@@ -3,7 +3,7 @@ import { appConfig } from "../config/app.config.js";
 import { BaseController } from "./base.controller.js";
 import { AuthService } from "../services/auth.service.js";
 import { asyncHandler } from "../utils/async-handler.util.js";
-import { clearRefreshCookie, createRefreshCookieOptions } from "../utils/token.util.js";
+import { clearPrivateMediaSessionCookie, clearRefreshCookie, createRefreshCookieOptions } from "../utils/token.util.js";
 import { logger } from "../utils/logger.util.js";
 import { AUTH_ROLES } from "../config/auth.config.js";
 
@@ -129,6 +129,7 @@ export class AuthController extends BaseController {
   shipperLogout = asyncHandler(async (req, res) => {
     await this.service.logout(req.body?.refreshToken || req.signedCookies?.[appConfig.shipperRefreshCookieName], "shipper");
     res.clearCookie(appConfig.shipperRefreshCookieName, { httpOnly: true, secure: appConfig.isProduction, sameSite: appConfig.isProduction ? "none" : "lax", signed: true, path: appConfig.shipperRefreshCookiePath });
+    clearPrivateMediaSessionCookie(res, "shipper");
     return this.sendSuccess(res, null, "Shipper signed out.");
   });
   logout = asyncHandler(async (req, res) => {
@@ -136,6 +137,7 @@ export class AuthController extends BaseController {
     const cookieName = refreshCookieNameForAudience(audience);
     await this.service.logout(req.body?.refreshToken || req.signedCookies?.[cookieName] || req.signedCookies?.[appConfig.refreshCookieName], audience);
     clearRefreshCookie(res, cookieName);
+    clearPrivateMediaSessionCookie(res, audience);
     return this.sendSuccess(res, null, "Logout successful.");
   });
   me = asyncHandler(async (req, res) => {

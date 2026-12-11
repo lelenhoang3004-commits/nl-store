@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createAuthenticationMiddleware } from "../middleware/authentication.middleware.js";
 import { signAccessToken } from "../utils/jwt.util.js";
+import { privateMediaSessionCookieName, hasCurrentPrivateMediaSession } from "../utils/token.util.js";
+import { verifyPrivateMediaSessionToken } from "../utils/jwt.util.js";
 
 function callMiddleware(middleware, token) {
   const request = { headers: token ? { authorization: `Bearer ${token}` } : {} };
@@ -74,4 +76,21 @@ test("database lookup failures propagate instead of being mislabeled as revoked 
   const result = await callMiddleware(middleware, accessToken(42, 0));
   assert.equal(result.error, databaseError);
   assert.equal(result.error?.code, undefined);
+});
+
+test("authenticated responses establish a short-lived media session cookie for the exact verified principal", async () => {
+  const cookies = [];
+  const request = { headers: { authorization: `Bearer ${accessToken(72, 3)}` }, cookies: {} };
+  const response = { locals: {}, cookie(...args) { cookies.push(args); } };
+  const middleware = createAuthenticationMiddleware({ async getAuthVersion(id) { return String(id) === "72" ? 3 : null; } });
+  const result = await new Promise((resolve) => middleware(request, response, (error) => resolve(error || null)));
+
+  assert.equal(result, null);
+  assert.equal(response.locals.authenticatedPrincipal.id, "72");
+  assert.equal(cookies.length, 1);
+  assert.equal(cookies[0][0], privateMediaSessionCookieName("customer"));
+  const session = verifyPrivateMediaSessionToken(cookies[0][1]);
+  assert.equal(session.sub, "72");
+  assert.equal(session.authVersion, 3);
+  assert.equal(hasCurrentPrivateMediaSession({ cookies: { [cookies[0][0]]: cookies[0][1] } }, response.locals.authenticatedPrincipal), true);
 });

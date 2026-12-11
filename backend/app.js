@@ -32,7 +32,7 @@ app.use("/public", express.static(appConfig.publicPath, {
   immutable: appConfig.isProduction,
   maxAge: appConfig.isProduction ? "1d" : 0
 }));
-app.use("/uploads", express.static(appConfig.uploadPath, {
+app.use("/uploads/images", express.static(appConfig.uploadImagePath, {
   fallthrough: false,
   maxAge: appConfig.isProduction ? "1y" : 0,
   setHeaders(response) {

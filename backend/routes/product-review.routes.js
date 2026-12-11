@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { AUTH_ROLES } from "../config/auth.config.js";
 import { ProductReviewController } from "../controllers/product-review.controller.js";
-import { authenticate } from "../middleware/authentication.middleware.js";
+import { authenticate, optionalAuthenticate } from "../middleware/authentication.middleware.js";
 import { authorize } from "../middleware/authorization.middleware.js";
 import { handleUploadError } from "../middleware/upload.middleware.js";
 import multer from "multer";
@@ -13,7 +13,7 @@ const admin = authorize({ roles: [AUTH_ROLES.ADMIN] });
 const receiveMedia = (req, res, next) => customerUpload(req, res, (error) => error ? handleUploadError(error, req, res, next) : next());
 
 router.get("/recent", controller.recent);
-router.get("/products/:productId", controller.listProduct);
+router.get("/products/:productId", optionalAuthenticate, controller.listProduct);
 router.get("/eligible-products/:productId", authenticate, controller.eligibleForProduct);
 router.get("/admin/stats", authenticate, admin, controller.adminStats);
 router.get("/admin", authenticate, admin, controller.adminList);

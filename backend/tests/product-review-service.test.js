@@ -51,6 +51,45 @@ test("media-only reviews are allowed but an empty comment submission is rejected
   await assert.rejects(service.review("customer-1", { orderDetailId: 18 }, []), (error) => error.code === "EMPTY_PRODUCT_REVIEW");
 });
 
+test("review media links are issued only to the review owner or Admin", async () => {
+  const repository = {
+    listProduct: async () => ({ reviews: [{ id: 1, customerId: 11, media: [{ objectKey: "private/reviews/11/11111111-1111-4111-8111-111111111111.webp", url: "private-media://private/reviews/11/11111111-1111-4111-8111-111111111111.webp" }] }] })
+  };
+  const uploader = { createPrivateMediaUrl: (key) => `/api/v1/media/private/capability/${key.includes("/11/") ? "owner" : "wrong"}` };
+  const service = new ProductReviewService(repository, uploader);
+  const hidden = await service.listProduct(2, {}, { id: 12, role: "CUSTOMER" });
+  const shipper = await service.listProduct(2, {}, { id: 13, role: "SHIPPER" });
+  const owner = await service.listProduct(2, {}, { id: 11, role: "CUSTOMER" });
+  const admin = await service.listProduct(2, {}, { id: 99, role: "ADMIN" });
+  const staffWithoutPermission = await service.listProduct(2, {}, { id: 98, role: "STAFF", permissions: [] });
+  const staffWithPermission = await service.listProduct(2, {}, { id: 97, role: "STAFF", permissions: ["review:manage"] });
+  assert.deepEqual(hidden.reviews[0].media, []);
+  assert.deepEqual(shipper.reviews[0].media, []);
+  assert.deepEqual(staffWithoutPermission.reviews[0].media, []);
+  assert.equal(staffWithPermission.reviews[0].media.length, 1);
+  assert.equal(owner.reviews[0].media[0].url, "/api/v1/media/private/capability/owner");
+  assert.equal(admin.reviews[0].media.length, 1);
+});
+
+test("legacy review media remains available to its owner through a capability URL", async () => {
+  const repository = {
+    listProduct: async () => ({ reviews: [{ id: 2, customerId: 11, media: [
+      { id: 1, url: "https://cdn.example.invalid/products/reviews/11111111-1111-4111-8111-111111111111.webp", objectKey: null }
+    ] }] })
+  };
+  const uploader = {
+    createLegacyPrivateMediaUrl: (url) => {
+      if (!url.startsWith("https://cdn.example.invalid/")) throw new Error("Legacy origin rejected");
+      return "/api/v1/media/private/legacy-capability";
+    }
+  };
+  const service = new ProductReviewService(repository, uploader);
+  const owner = await service.listProduct(2, {}, { id: 11, role: "CUSTOMER" });
+  const other = await service.listProduct(2, {}, { id: 12, role: "CUSTOMER" });
+  assert.equal(owner.reviews[0].media[0].url, "/api/v1/media/private/legacy-capability");
+  assert.deepEqual(other.reviews[0].media, []);
+});
+
 test("a customer can add a rating to an existing comment without replacing the comment", async () => {
   const calls = [];
   const repository = {
